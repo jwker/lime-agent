@@ -1,6 +1,5 @@
-# 单包项目也保留 workspace 根标记，避免 pnpm 向上找到用户主目录的
-# pnpm-workspace.yaml 后，把依赖装到项目之外。
-packages: []
+packages:
+  - "packages/*"
 
 # Vitest 依赖的 esbuild 需要执行安装脚本来放置平台二进制。
 allowBuilds:
