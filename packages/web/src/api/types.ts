@@ -50,3 +50,30 @@ export interface AgentListResponse {
 export interface AgentDetailResponse {
   agent: AgentDetail;
 }
+
+export interface AgentMeta {
+  thinkingLevels: ThinkingLevel[];
+  defaultTools: string[];
+  builtinTools: string[];
+  kinds: AgentKind[];
+  runtimes: AgentRuntimeKind[];
+  promptModes: PromptMode[];
+  defaultModel?: string;
+}
+
+export interface CreateAgentInput {
+  id: string;
+  name?: string;
+  description?: string;
+  model: string;
+  thinking?: ThinkingLevel;
+  tools?: string[];
+  prompt: string;
+  promptMode?: PromptMode;
+  extensions?: string[];
+  skills?: string[];
+  kind?: AgentKind;
+  runtime?: AgentRuntimeKind;
+  inputSchema?: Record<string, unknown>;
+  outputSchema?: Record<string, unknown>;
+}

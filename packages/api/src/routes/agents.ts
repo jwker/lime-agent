@@ -1,11 +1,14 @@
 import type { Hono } from "hono";
 import {
+  createAgent,
   listAgents,
   loadAgent,
   type AgentConfig,
   type CoreContext,
   type LoadedAgent,
 } from "@lime/core";
+import { parseCreateAgentBody } from "../http/agent-input.js";
+import { readJsonBody } from "../http/body.js";
 
 export interface AgentDetail {
   config: AgentConfig;
@@ -27,6 +30,13 @@ export function registerAgentRoutes(app: Hono, ctx: CoreContext): void {
     return c.json({ agents });
   });
 
+  app.post("/api/agents", async (c) => {
+    const body = await readJsonBody(c);
+    const input = parseCreateAgentBody(body);
+    const created = await createAgent(ctx, input);
+    const loaded = await loadAgent(ctx, created.id);
+    return c.json({ agent: toAgentDetail(loaded) }, 201);
+  });
   app.get("/api/agents/:id", async (c) => {
     const loaded = await loadAgent(ctx, c.req.param("id"));
     return c.json({ agent: toAgentDetail(loaded) });

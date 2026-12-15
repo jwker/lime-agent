@@ -1374,6 +1374,30 @@ body.avatars-mark .avatar.has-img svg {
   margin-top: 16px;
 }
 
+.create-head {
+  padding-bottom: 20px;
+}
+
+.create-error {
+  margin-bottom: 20px;
+}
+
+.form-note {
+  margin: 0 0 16px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
 .detail-card .pathlist {
   margin: 4px 0 0;
 }

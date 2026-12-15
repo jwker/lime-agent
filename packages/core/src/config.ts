@@ -111,14 +111,18 @@ export const BUILTIN_TOOLS: readonly string[] = [
   "tool_search",
 ];
 
-const AGENT_KINDS: readonly AgentKind[] = ["conversational", "tool", "program"];
-const AGENT_RUNTIME_KINDS: readonly AgentRuntimeKind[] = [
+export const AGENT_KINDS: readonly AgentKind[] = [
+  "conversational",
+  "tool",
+  "program",
+];
+export const AGENT_RUNTIME_KINDS: readonly AgentRuntimeKind[] = [
   "pi-cli",
   "pi-sdk",
   "command",
   "http",
 ];
-const PROMPT_MODES: readonly PromptMode[] = ["append", "replace"];
+export const PROMPT_MODES: readonly PromptMode[] = ["append", "replace"];
 
 const KNOWN_FIELDS = new Set<string>([
   "id",

@@ -93,14 +93,9 @@ onUnmounted(() => {
         <kbd>⌘K</kbd>
       </div>
       <template #actions>
-        <button
-          class="btn btn-primary"
-          type="button"
-          disabled
-          title="创建功能将在后续版本提供"
-        >
+        <RouterLink class="btn btn-primary" to="/agents/new">
           新建 Agent
-        </button>
+        </RouterLink>
       </template>
     </AppTopbar>
 
@@ -125,6 +120,9 @@ onUnmounted(() => {
           <p>
             在终端运行 <span class="mono">lime new &lt;id&gt;</span> 创建第一个 Agent。
           </p>
+          <RouterLink class="btn btn-primary" to="/agents/new">
+            新建 Agent
+          </RouterLink>
         </div>
 
         <section v-else class="group">
