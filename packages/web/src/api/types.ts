@@ -77,3 +77,7 @@ export interface CreateAgentInput {
   inputSchema?: Record<string, unknown>;
   outputSchema?: Record<string, unknown>;
 }
+
+export type ModelListResult =
+  | { ok: true; output: string }
+  | { ok: false; message: string };

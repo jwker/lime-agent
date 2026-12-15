@@ -602,23 +602,35 @@ body.avatars-mark .avatar.has-img svg {
   margin: 0;
 }
 
-.model-picks {
+.field-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.model-list-status,
+.model-list-error {
+  margin-top: 6px;
+}
+
+.model-list-error {
+  overflow-wrap: anywhere;
+}
+
+.model-output {
   margin-top: 8px;
-  padding: 6px;
 }
 
-.model-picks button {
-  display: block;
-  width: 100%;
-  padding: 3px 6px;
-  border-radius: 4px;
-  font-family: var(--font-mono);
+.model-output summary {
+  cursor: pointer;
+  color: var(--ink-2);
   font-size: 12px;
-  text-align: left;
+  user-select: none;
 }
 
-.model-picks button:hover {
-  background: var(--surface-3);
+.model-output-text {
+  max-height: 260px;
+  margin-top: 6px;
+  white-space: pre;
 }
 
 /* ---------- 提示、代码 ---------- */

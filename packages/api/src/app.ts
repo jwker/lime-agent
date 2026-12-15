@@ -5,6 +5,7 @@ import { createStaticMiddleware } from "./http/static.js";
 import { apiError, handleApiError } from "./http/errors.js";
 import { registerAgentRoutes } from "./routes/agents.js";
 import { registerMetaRoutes } from "./routes/meta.js";
+import { registerModelRoutes } from "./routes/models.js";
 
 export interface ApiAppOptions {
   ctx: CoreContext;
@@ -29,6 +30,7 @@ export function createApiApp(options: ApiAppOptions): Hono {
   app.get("/api/health", (c) => c.json({ ok: true }));
   app.get("/api/auth/verify", (c) => c.json({ ok: true }));
   registerMetaRoutes(app, options.env);
+  registerModelRoutes(app, options.ctx, options.env);
   registerAgentRoutes(app, options.ctx);
 
   app.all("/api", (c) => apiError(c, 404, "NOT_FOUND", "接口不存在。"));

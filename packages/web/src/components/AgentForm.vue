@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import type { ErrorDescription } from "../api/errors.js";
+import { apiRequest } from "../api/client.js";
+import { describeError, type ErrorDescription } from "../api/errors.js";
 import type {
   AgentKind,
   AgentMeta,
   AgentRuntimeKind,
   CreateAgentInput,
+  ModelListResult,
   PromptMode,
   ThinkingLevel,
 } from "../api/types.js";
@@ -57,6 +59,32 @@ const modelError = ref("");
 const promptError = ref("");
 const inputSchemaError = ref("");
 const outputSchemaError = ref("");
+
+const modelListLoading = ref(false);
+const modelListOutput = ref("");
+const modelListError = ref<ErrorDescription | null>(null);
+
+async function loadModels(): Promise<void> {
+  if (modelListLoading.value) return;
+  const keyword = model.value.trim();
+  modelListLoading.value = true;
+  modelListError.value = null;
+  modelListOutput.value = "";
+  try {
+    const result = await apiRequest<ModelListResult>(
+      `/api/models?keyword=${encodeURIComponent(keyword)}`,
+    );
+    if (result.ok) {
+      modelListOutput.value = result.output;
+    } else {
+      modelListError.value = { message: result.message };
+    }
+  } catch (caught) {
+    modelListError.value = describeError(caught, "无法列出模型。");
+  } finally {
+    modelListLoading.value = false;
+  }
+}
 
 const customTools = computed(() =>
   selectedTools.value.filter(
@@ -206,19 +234,55 @@ function handleSubmit(): void {
       <div class="field">
         <label for="model">模型</label>
         <div>
-          <input
-            id="model"
-            v-model="model"
-            name="model"
-            class="input mono"
-            type="text"
-            autocomplete="off"
-            placeholder="provider/modelId"
-            @input="modelError = ''"
-          />
+          <div class="field-row">
+            <input
+              id="model"
+              v-model="model"
+              name="model"
+              class="input mono"
+              type="text"
+              autocomplete="off"
+              placeholder="provider/modelId"
+              @input="modelError = ''"
+            />
+            <button
+              class="btn btn-sm"
+              type="button"
+              data-list-models
+              :disabled="modelListLoading"
+              @click="loadModels"
+            >
+              {{ modelListLoading ? "正在加载…" : "列出模型" }}
+            </button>
+          </div>
           <div class="hint" :class="{ 'is-error': modelError.length > 0 }">
             {{ modelError }}
           </div>
+          <div
+            v-if="modelListLoading"
+            class="hint model-list-status"
+            role="status"
+          >
+            正在加载模型列表…
+          </div>
+          <div
+            v-else-if="modelListError"
+            class="hint is-error model-list-error"
+            role="alert"
+          >
+            <div>{{ modelListError.message }}</div>
+            <div v-if="modelListError.hint" class="page-hint">
+              {{ modelListError.hint }}
+            </div>
+          </div>
+          <details
+            v-if="modelListOutput.length > 0"
+            class="model-output"
+            open
+          >
+            <summary>模型列表</summary>
+            <pre class="code model-output-text">{{ modelListOutput }}</pre>
+          </details>
         </div>
       </div>
       <div class="field">
