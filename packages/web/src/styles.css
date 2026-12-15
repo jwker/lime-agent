@@ -1264,3 +1264,145 @@ body.avatars-mark .avatar.has-img svg {
 .launcher-head .muted {
   font-size: 13px;
 }
+
+/* ---------- Agent 列表与详情 ---------- */
+
+.list-error {
+  max-width: 520px;
+  margin: 0 auto;
+  text-align: left;
+}
+
+.detail-page {
+  min-height: 100vh;
+}
+
+.topbar-back {
+  flex: none;
+}
+
+.detail-container {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 28px 24px 96px;
+}
+
+.detail-card {
+  padding: 24px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+}
+
+.detail-state {
+  padding: 72px 24px;
+  text-align: center;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.detail-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding-bottom: 24px;
+}
+
+.detail-heading {
+  min-width: 0;
+}
+
+.detail-heading h1 {
+  font-size: 28px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.detail-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.detail-desc {
+  margin-top: 8px;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.detail-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.detail-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.detail-value.mono {
+  font-size: 12px;
+}
+
+.detail-prompt {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.page-hint {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.detail-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.detail-card .pathlist {
+  margin: 4px 0 0;
+}
+
+.detail-card .pathlist .truncate {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .topbar .topbar-logout {
+    display: inline-flex;
+  }
+
+  .detail-container {
+    padding: 16px 12px 72px;
+  }
+
+  .detail-card {
+    padding: 16px;
+  }
+
+  .detail-head {
+    gap: 12px;
+    padding-bottom: 18px;
+  }
+
+  .detail-heading h1 {
+    font-size: 23px;
+  }
+}

@@ -1,0 +1,162 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from "vue";
+import { RouterLink } from "vue-router";
+import { apiRequest } from "../api/client.js";
+import { describeError, type ErrorDescription } from "../api/errors.js";
+import type { AgentListResponse, AgentSummary } from "../api/types.js";
+import AgentAvatar from "../components/AgentAvatar.vue";
+import AppTopbar from "../components/AppTopbar.vue";
+import NoticeWarn from "../components/NoticeWarn.vue";
+
+const agents = ref<AgentSummary[]>([]);
+const status = ref<"loading" | "ready" | "error">("loading");
+const error = ref<ErrorDescription | null>(null);
+const keyword = ref("");
+const searchInput = ref<HTMLInputElement | null>(null);
+let requestSeq = 0;
+
+const filteredAgents = computed(() => {
+  const query = keyword.value.trim().toLowerCase();
+  if (query.length === 0) return agents.value;
+  return agents.value.filter((agent) =>
+    [agent.name, agent.id, agent.description, agent.model].some((value) =>
+      value.toLowerCase().includes(query),
+    ),
+  );
+});
+
+async function load(): Promise<void> {
+  const seq = ++requestSeq;
+  status.value = "loading";
+  error.value = null;
+  try {
+    const response = await apiRequest<AgentListResponse>("/api/agents");
+    if (seq !== requestSeq) return;
+    agents.value = response.agents;
+    status.value = "ready";
+  } catch (caught) {
+    if (seq !== requestSeq) return;
+    error.value = describeError(caught, "无法加载 Agent 列表。");
+    status.value = "error";
+  }
+}
+
+function clearSearch(): void {
+  keyword.value = "";
+  searchInput.value?.focus();
+}
+
+function onKeydown(event: KeyboardEvent): void {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    searchInput.value?.focus();
+  }
+}
+
+onMounted(() => {
+  window.addEventListener("keydown", onKeydown);
+  void load();
+});
+
+onUnmounted(() => {
+  requestSeq += 1;
+  window.removeEventListener("keydown", onKeydown);
+});
+</script>
+
+<template>
+  <div class="list-page">
+    <AppTopbar>
+      <div class="search">
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="11" cy="11" r="6.5" />
+          <path d="M16 16l4.5 4.5" />
+        </svg>
+        <input
+          ref="searchInput"
+          v-model="keyword"
+          class="input"
+          type="search"
+          placeholder="搜索名称、id、描述或模型"
+          aria-label="搜索 Agent"
+        />
+        <kbd>⌘K</kbd>
+      </div>
+      <template #actions>
+        <button
+          class="btn btn-primary"
+          type="button"
+          disabled
+          title="创建功能将在后续版本提供"
+        >
+          新建 Agent
+        </button>
+      </template>
+    </AppTopbar>
+
+    <main class="launcher">
+      <div v-if="status === 'loading'" class="empty" role="status">
+        <b>正在加载 Agent…</b>
+        <span>请稍候。</span>
+      </div>
+
+      <div v-else-if="status === 'error'" class="empty">
+        <NoticeWarn
+          class="list-error"
+          :message="error?.message ?? '无法加载 Agent 列表。'"
+        />
+        <div v-if="error?.hint" class="page-hint">{{ error.hint }}</div>
+        <button class="btn" type="button" @click="load">重试</button>
+      </div>
+
+      <template v-else>
+        <div v-if="agents.length === 0" class="empty">
+          <b>还没有 Agent</b>
+          <p>
+            在终端运行 <span class="mono">lime new &lt;id&gt;</span> 创建第一个 Agent。
+          </p>
+        </div>
+
+        <section v-else class="group">
+          <header class="group-head">
+            <h2>全部 Agent</h2>
+            <span class="mono faint">{{ filteredAgents.length }}</span>
+          </header>
+
+          <div v-if="filteredAgents.length === 0" class="empty">
+            <b>没有匹配的 Agent</b>
+            <span>换个关键词，或者清除搜索条件。</span>
+            <div>
+              <button class="btn" type="button" @click="clearSearch">清除搜索</button>
+            </div>
+          </div>
+
+          <div v-else class="grid">
+            <div v-for="agent in filteredAgents" :key="agent.id" class="cell">
+              <RouterLink
+                class="cell-main"
+                :to="`/agents/${encodeURIComponent(agent.id)}`"
+              >
+                <AgentAvatar :id="agent.id" :size="72" />
+                <span class="cell-name">{{ agent.name }}</span>
+                <span class="cell-desc truncate" :title="agent.description">
+                  {{ agent.description }}
+                </span>
+              </RouterLink>
+            </div>
+          </div>
+        </section>
+      </template>
+    </main>
+  </div>
+</template>

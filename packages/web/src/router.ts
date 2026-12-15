@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router";
 import { hasToken } from "./composables/useToken.js";
-import HomeView from "./views/HomeView.vue";
+import AgentDetailView from "./views/AgentDetailView.vue";
+import AgentListView from "./views/AgentListView.vue";
 import LoginView from "./views/LoginView.vue";
 
 export const routes: RouteRecordRaw[] = [
@@ -12,8 +13,13 @@ export const routes: RouteRecordRaw[] = [
   },
   {
     path: "/",
-    name: "home",
-    component: HomeView,
+    name: "agents",
+    component: AgentListView,
+  },
+  {
+    path: "/agents/:id",
+    name: "agent-detail",
+    component: AgentDetailView,
   },
   {
     path: "/:pathMatch(.*)*",

@@ -57,10 +57,30 @@ export function errorStatusForCode(code: string): number {
   return 500;
 }
 
-export function handleApiError(error: unknown, c: Context) {
+function redactRoot(text: string, root: string | undefined): string {
+  if (root === undefined) return text;
+  const trimmed = root.replace(/[\\/]+$/, "");
+  if (trimmed.length === 0) return text;
+  return text
+    .split(`${trimmed}/`)
+    .join("")
+    .split(`${trimmed}\\`)
+    .join("")
+    .split(trimmed)
+    .join("");
+}
+
+export function handleApiError(error: unknown, c: Context, root?: string) {
   if (isLimeError(error)) {
     const status = errorStatusForCode(error.code);
-    return apiError(c, status, error.code, error.message, error.hint);
+    const hint = error.hint === undefined ? undefined : redactRoot(error.hint, root);
+    return apiError(
+      c,
+      status,
+      error.code,
+      redactRoot(error.message, root),
+      hint,
+    );
   }
 
   console.error(error);

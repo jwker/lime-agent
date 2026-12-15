@@ -1,0 +1,52 @@
+export type ThinkingLevel =
+  | "off"
+  | "minimal"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh"
+  | "max";
+
+export type PromptMode = "append" | "replace";
+
+export type AgentKind = "conversational" | "tool" | "program";
+
+export type AgentRuntimeKind = "pi-cli" | "pi-sdk" | "command" | "http";
+
+export interface AgentConfig {
+  id: string;
+  name: string;
+  description: string;
+  model: string;
+  thinking: ThinkingLevel;
+  tools: string[];
+  prompt: string;
+  promptMode: PromptMode;
+  extensions: string[];
+  skills: string[];
+  kind: AgentKind;
+  runtime: AgentRuntimeKind;
+  inputSchema?: Record<string, unknown>;
+  outputSchema?: Record<string, unknown>;
+}
+
+export interface AgentSummary {
+  id: string;
+  name: string;
+  description: string;
+  model: string;
+}
+
+export interface AgentDetail {
+  config: AgentConfig;
+  unknownFields: Record<string, unknown>;
+  warnings: string[];
+}
+
+export interface AgentListResponse {
+  agents: AgentSummary[];
+}
+
+export interface AgentDetailResponse {
+  agent: AgentDetail;
+}

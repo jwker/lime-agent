@@ -3,6 +3,7 @@ import type { CoreContext } from "@lime/core";
 import { authMiddleware } from "./middleware/auth.js";
 import { createStaticMiddleware } from "./http/static.js";
 import { apiError, handleApiError } from "./http/errors.js";
+import { registerAgentRoutes } from "./routes/agents.js";
 
 export interface ApiAppOptions {
   ctx: CoreContext;
@@ -26,13 +27,14 @@ export function createApiApp(options: ApiAppOptions): Hono {
 
   app.get("/api/health", (c) => c.json({ ok: true }));
   app.get("/api/auth/verify", (c) => c.json({ ok: true }));
+  registerAgentRoutes(app, options.ctx);
 
   app.all("/api", (c) => apiError(c, 404, "NOT_FOUND", "接口不存在。"));
   app.all("/api/*", (c) => apiError(c, 404, "NOT_FOUND", "接口不存在。"));
 
   app.notFound((c) => c.text("页面不存在。", 404));
 
-  app.onError(handleApiError);
+  app.onError((error, c) => handleApiError(error, c, options.ctx.root));
 
   return app;
 }
