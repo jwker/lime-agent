@@ -3,7 +3,11 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { apiRequest } from "../api/client.js";
 import { describeError, type ErrorDescription } from "../api/errors.js";
-import type { AgentListResponse, AgentSummary } from "../api/types.js";
+import type {
+  AgentDetailResponse,
+  AgentListResponse,
+  AgentSummary,
+} from "../api/types.js";
 import AgentAvatar from "../components/AgentAvatar.vue";
 import AppTopbar from "../components/AppTopbar.vue";
 import NoticeWarn from "../components/NoticeWarn.vue";
@@ -13,6 +17,9 @@ const status = ref<"loading" | "ready" | "error">("loading");
 const error = ref<ErrorDescription | null>(null);
 const keyword = ref("");
 const searchInput = ref<HTMLInputElement | null>(null);
+const syncingId = ref<string | null>(null);
+const actionError = ref<ErrorDescription | null>(null);
+const actionMessage = ref("");
 let requestSeq = 0;
 
 const filteredAgents = computed(() => {
@@ -44,6 +51,27 @@ async function load(): Promise<void> {
 function clearSearch(): void {
   keyword.value = "";
   searchInput.value?.focus();
+}
+
+async function syncAgent(agent: AgentSummary): Promise<void> {
+  if (syncingId.value !== null) return;
+  syncingId.value = agent.id;
+  actionError.value = null;
+  actionMessage.value = "";
+  try {
+    await apiRequest<AgentDetailResponse>(
+      `/api/agents/${encodeURIComponent(agent.id)}/sync`,
+      { method: "POST" },
+    );
+    await load();
+    if (status.value === "ready") {
+      actionMessage.value = `已同步 ${agent.name}。`;
+    }
+  } catch (caught) {
+    actionError.value = describeError(caught, "同步失败。");
+  } finally {
+    syncingId.value = null;
+  }
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -100,6 +128,18 @@ onUnmounted(() => {
     </AppTopbar>
 
     <main class="launcher">
+      <div v-if="actionError" class="create-error list-action-error" role="alert">
+        <NoticeWarn class="list-error" :message="actionError.message" />
+        <div v-if="actionError.hint" class="page-hint">{{ actionError.hint }}</div>
+      </div>
+      <div
+        v-if="actionMessage"
+        class="page-hint list-action-status"
+        role="status"
+      >
+        {{ actionMessage }}
+      </div>
+
       <div v-if="status === 'loading'" class="empty" role="status">
         <b>正在加载 Agent…</b>
         <span>请稍候。</span>
@@ -151,6 +191,23 @@ onUnmounted(() => {
                   {{ agent.description }}
                 </span>
               </RouterLink>
+              <div class="cell-actions">
+                <button
+                  class="btn btn-sm"
+                  type="button"
+                  data-sync-agent
+                  :disabled="syncingId !== null"
+                  @click="syncAgent(agent)"
+                >
+                  {{ syncingId === agent.id ? "同步中…" : "同步" }}
+                </button>
+                <RouterLink
+                  class="btn btn-sm btn-ghost"
+                  :to="`/agents/${encodeURIComponent(agent.id)}/edit`"
+                >
+                  编辑
+                </RouterLink>
+              </div>
             </div>
           </div>
         </section>

@@ -11,3 +11,4 @@ export * from "./runtime/pi-launch.js";
 export * from "./runtime/types.js";
 export * from "./sessions.js";
 export * from "./sync.js";
+export * from "./update.js";

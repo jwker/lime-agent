@@ -3,12 +3,19 @@ import {
   createAgent,
   listAgents,
   loadAgent,
+  syncAgent,
+  updateAgent,
   type AgentConfig,
   type CoreContext,
   type LoadedAgent,
+  type UpdateAgentSyncError,
 } from "@lime/core";
-import { parseCreateAgentBody } from "../http/agent-input.js";
+import {
+  parseCreateAgentBody,
+  parseUpdateAgentBody,
+} from "../http/agent-input.js";
 import { readJsonBody } from "../http/body.js";
+import { redactRoot } from "../http/errors.js";
 
 export interface AgentDetail {
   config: AgentConfig;
@@ -21,6 +28,19 @@ export function toAgentDetail(loaded: LoadedAgent): AgentDetail {
     config: loaded.config,
     unknownFields: loaded.unknownFields,
     warnings: loaded.warnings,
+  };
+}
+
+function redactSyncError(
+  error: UpdateAgentSyncError,
+  root: string,
+): UpdateAgentSyncError {
+  return {
+    code: error.code,
+    message: redactRoot(error.message, root),
+    ...(error.hint === undefined
+      ? {}
+      : { hint: redactRoot(error.hint, root) }),
   };
 }
 
@@ -39,6 +59,25 @@ export function registerAgentRoutes(app: Hono, ctx: CoreContext): void {
   });
   app.get("/api/agents/:id", async (c) => {
     const loaded = await loadAgent(ctx, c.req.param("id"));
+    return c.json({ agent: toAgentDetail(loaded) });
+  });
+
+  app.patch("/api/agents/:id", async (c) => {
+    const body = await readJsonBody(c);
+    const input = parseUpdateAgentBody(body);
+    const result = await updateAgent(ctx, c.req.param("id"), input);
+    return c.json({
+      agent: toAgentDetail(result.agent),
+      ...(result.syncError === undefined
+        ? {}
+        : { syncError: redactSyncError(result.syncError, ctx.root) }),
+    });
+  });
+
+  app.post("/api/agents/:id/sync", async (c) => {
+    const id = c.req.param("id");
+    await syncAgent(ctx, id);
+    const loaded = await loadAgent(ctx, id);
     return c.json({ agent: toAgentDetail(loaded) });
   });
 }

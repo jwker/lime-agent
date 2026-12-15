@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { apiRequest } from "../api/client.js";
 import { describeError, type ErrorDescription } from "../api/errors.js";
 import type {
+  AgentConfig,
   AgentKind,
   AgentMeta,
   AgentRuntimeKind,
@@ -10,19 +11,26 @@ import type {
   ModelListResult,
   PromptMode,
   ThinkingLevel,
+  UpdateAgentInput,
 } from "../api/types.js";
 import NoticeWarn from "./NoticeWarn.vue";
 
 const props = defineProps<{
   meta: AgentMeta;
+  mode?: "create" | "edit";
+  initialConfig?: AgentConfig;
   submitting?: boolean;
   serverError?: ErrorDescription | null;
 }>();
 
 const emit = defineEmits<{
   submit: [payload: CreateAgentInput];
+  update: [payload: UpdateAgentInput];
   cancel: [];
 }>();
+
+const isEdit = computed(() => props.mode === "edit");
+const initial = props.initialConfig;
 
 function defaultOption<T extends string>(
   options: readonly T[],
@@ -32,27 +40,41 @@ function defaultOption<T extends string>(
   return options[0] ?? preferred;
 }
 
-const id = ref("");
-const name = ref("");
-const description = ref("");
-const model = ref(props.meta.defaultModel ?? "");
+const id = ref(initial?.id ?? "");
+const name = ref(initial?.name ?? "");
+const description = ref(initial?.description ?? "");
+const model = ref(initial?.model ?? props.meta.defaultModel ?? "");
 const thinking = ref<ThinkingLevel>(
-  defaultOption(props.meta.thinkingLevels, "medium"),
+  initial?.thinking ?? defaultOption(props.meta.thinkingLevels, "medium"),
 );
-const prompt = ref("");
+const prompt = ref(initial?.prompt ?? "");
 const promptMode = ref<PromptMode>(
-  defaultOption(props.meta.promptModes, "append"),
+  initial?.promptMode ?? defaultOption(props.meta.promptModes, "append"),
 );
 const kind = ref<AgentKind>(
-  defaultOption(props.meta.kinds, "conversational"),
+  initial?.kind ?? defaultOption(props.meta.kinds, "conversational"),
 );
 const runtime = ref<AgentRuntimeKind>(
-  defaultOption(props.meta.runtimes, "pi-cli"),
+  initial?.runtime ?? defaultOption(props.meta.runtimes, "pi-cli"),
 );
-const selectedTools = ref<string[]>([...props.meta.defaultTools]);
+const selectedTools = ref<string[]>(
+  initial ? [...initial.tools] : [...props.meta.defaultTools],
+);
+const extensions = ref<string[]>(
+  initial ? [...initial.extensions] : [],
+);
+const skills = ref<string[]>(initial ? [...initial.skills] : []);
 const customToolInput = ref("");
-const inputSchemaText = ref("");
-const outputSchemaText = ref("");
+const inputSchemaText = ref(
+  initial?.inputSchema === undefined
+    ? ""
+    : JSON.stringify(initial.inputSchema, null, 2),
+);
+const outputSchemaText = ref(
+  initial?.outputSchema === undefined
+    ? ""
+    : JSON.stringify(initial.outputSchema, null, 2),
+);
 
 const idError = ref("");
 const modelError = ref("");
@@ -116,6 +138,22 @@ function addCustomTool(): void {
   customToolInput.value = "";
 }
 
+function addExtension(): void {
+  extensions.value = [...extensions.value, ""];
+}
+
+function removeExtension(index: number): void {
+  extensions.value = extensions.value.filter((_, itemIndex) => itemIndex !== index);
+}
+
+function addSkill(): void {
+  skills.value = [...skills.value, ""];
+}
+
+function removeSkill(index: number): void {
+  skills.value = skills.value.filter((_, itemIndex) => itemIndex !== index);
+}
+
 type ParsedSchema =
   | { ok: true; value?: Record<string, unknown> }
   | { ok: false; message: string };
@@ -144,7 +182,8 @@ function handleSubmit(): void {
   const trimmedModel = model.value.trim();
   const trimmedPrompt = prompt.value.trim();
 
-  idError.value = trimmedId.length === 0 ? "id 不能为空。" : "";
+  idError.value =
+    !isEdit.value && trimmedId.length === 0 ? "id 不能为空。" : "";
   modelError.value = trimmedModel.length === 0 ? "模型不能为空。" : "";
   promptError.value = trimmedPrompt.length === 0 ? "提示词不能为空。" : "";
 
@@ -163,9 +202,41 @@ function handleSubmit(): void {
     return;
   }
 
+  const nameValue = name.value.trim() || trimmedId;
+
+  if (isEdit.value) {
+    const payload: UpdateAgentInput = {
+      name: nameValue,
+      description: description.value.trim(),
+      model: trimmedModel,
+      thinking: thinking.value,
+      tools: [...selectedTools.value],
+      prompt: trimmedPrompt,
+      promptMode: promptMode.value,
+      extensions: extensions.value
+        .map((entry) => entry.trim())
+        .filter((entry) => entry.length > 0),
+      skills: skills.value
+        .map((entry) => entry.trim())
+        .filter((entry) => entry.length > 0),
+      kind: kind.value,
+      runtime: runtime.value,
+      inputSchema:
+        inputParsed.ok && inputParsed.value !== undefined
+          ? inputParsed.value
+          : null,
+      outputSchema:
+        outputParsed.ok && outputParsed.value !== undefined
+          ? outputParsed.value
+          : null,
+    };
+    emit("update", payload);
+    return;
+  }
+
   const payload: CreateAgentInput = {
     id: trimmedId,
-    name: name.value.trim() || trimmedId,
+    name: nameValue,
     description: description.value.trim(),
     model: trimmedModel,
     thinking: thinking.value,
@@ -206,6 +277,7 @@ function handleSubmit(): void {
             autocomplete="off"
             autocapitalize="off"
             placeholder="小写字母、数字和连字符"
+            :readonly="isEdit"
             @input="idError = ''"
           />
           <div class="hint" :class="{ 'is-error': idError.length > 0 }">
@@ -406,6 +478,72 @@ function handleSubmit(): void {
       </div>
     </div>
 
+    <div v-if="isEdit" class="form-section">
+      <h3>扩展与技能</h3>
+      <div class="field">
+        <label>扩展路径</label>
+        <div>
+          <ul v-if="extensions.length > 0" class="pathlist">
+            <li v-for="(_entry, index) in extensions" :key="index">
+              <input
+                v-model="extensions[index]"
+                name="extensions"
+                class="input mono"
+                type="text"
+                placeholder="extensions/tool.ts"
+                :aria-label="`扩展路径 ${index + 1}`"
+              />
+              <button
+                class="btn btn-sm btn-ghost"
+                type="button"
+                :aria-label="`移除扩展 ${index + 1}`"
+                @click="removeExtension(index)"
+              >
+                移除
+              </button>
+            </li>
+          </ul>
+          <button class="btn btn-sm" type="button" @click="addExtension">
+            添加扩展
+          </button>
+          <div class="hint">
+            扩展路径必须是相对 Agent 目录的路径，且位于 extensions/ 目录内。
+          </div>
+        </div>
+      </div>
+      <div class="field">
+        <label>技能路径</label>
+        <div>
+          <ul v-if="skills.length > 0" class="pathlist">
+            <li v-for="(_entry, index) in skills" :key="index">
+              <input
+                v-model="skills[index]"
+                name="skills"
+                class="input mono"
+                type="text"
+                placeholder="skills/helper/SKILL.md"
+                :aria-label="`技能路径 ${index + 1}`"
+              />
+              <button
+                class="btn btn-sm btn-ghost"
+                type="button"
+                :aria-label="`移除技能 ${index + 1}`"
+                @click="removeSkill(index)"
+              >
+                移除
+              </button>
+            </li>
+          </ul>
+          <button class="btn btn-sm" type="button" @click="addSkill">
+            添加技能
+          </button>
+          <div class="hint">
+            技能路径必须是相对 Agent 目录的路径，且位于 skills/ 目录内。
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="form-section">
       <h3>高级</h3>
       <div class="field">
@@ -428,7 +566,9 @@ function handleSubmit(): void {
           </select>
         </div>
       </div>
-      <p class="form-note">扩展和技能创建后可在编辑页配置。</p>
+      <p v-if="!isEdit" class="form-note">
+        扩展和技能创建后可在编辑页配置。
+      </p>
       <div class="field">
         <label for="inputSchema">输入模式</label>
         <div>
@@ -476,7 +616,15 @@ function handleSubmit(): void {
         取消
       </button>
       <button class="btn btn-primary" type="submit" :disabled="submitting">
-        {{ submitting ? "正在创建…" : "创建 Agent" }}
+        {{
+          submitting
+            ? isEdit
+              ? "正在保存…"
+              : "正在创建…"
+            : isEdit
+              ? "保存 Agent"
+              : "创建 Agent"
+        }}
       </button>
     </div>
   </form>

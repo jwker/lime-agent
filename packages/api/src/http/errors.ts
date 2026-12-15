@@ -58,7 +58,7 @@ export function errorStatusForCode(code: string): number {
   return 500;
 }
 
-function redactRoot(text: string, root: string | undefined): string {
+export function redactRoot(text: string, root: string | undefined): string {
   if (root === undefined) return text;
   const trimmed = root.replace(/[\\/]+$/, "");
   if (trimmed.length === 0) return text;

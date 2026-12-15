@@ -18,6 +18,9 @@ const route = useRoute();
 const agent = ref<AgentDetail | null>(null);
 const status = ref<"loading" | "ready" | "error">("loading");
 const error = ref<ErrorDescription | null>(null);
+const syncing = ref(false);
+const syncError = ref<ErrorDescription | null>(null);
+const syncSuccess = ref("");
 let requestSeq = 0;
 
 const agentId = computed(() => {
@@ -43,6 +46,8 @@ async function load(): Promise<void> {
   const seq = ++requestSeq;
   status.value = "loading";
   error.value = null;
+  syncError.value = null;
+  syncSuccess.value = "";
   try {
     const response = await apiRequest<AgentDetailResponse>(
       `/api/agents/${encodeURIComponent(id)}`,
@@ -55,6 +60,28 @@ async function load(): Promise<void> {
     agent.value = null;
     error.value = describeError(caught, "无法加载 Agent 详情。");
     status.value = "error";
+  }
+}
+
+async function syncAgent(): Promise<void> {
+  if (syncing.value) return;
+  const id = agentId.value;
+  syncing.value = true;
+  syncError.value = null;
+  syncSuccess.value = "";
+  try {
+    const response = await apiRequest<AgentDetailResponse>(
+      `/api/agents/${encodeURIComponent(id)}/sync`,
+      { method: "POST" },
+    );
+    if (id !== agentId.value) return;
+    agent.value = response.agent;
+    syncSuccess.value = "同步成功。";
+  } catch (caught) {
+    if (id !== agentId.value) return;
+    syncError.value = describeError(caught, "同步失败。");
+  } finally {
+    syncing.value = false;
   }
 }
 
@@ -117,7 +144,35 @@ onUnmounted(() => {
             </div>
             <p class="detail-desc">{{ agent.config.description }}</p>
           </div>
+          <div class="detail-head-actions">
+            <button
+              class="btn btn-sm"
+              type="button"
+              data-sync-agent
+              :disabled="syncing"
+              @click="syncAgent"
+            >
+              {{ syncing ? "同步中…" : "同步" }}
+            </button>
+            <RouterLink
+              class="btn btn-sm"
+              :to="`/agents/${encodeURIComponent(agent.config.id)}/edit`"
+            >
+              编辑
+            </RouterLink>
+          </div>
         </header>
+
+        <div v-if="syncSuccess" class="page-hint sync-status" role="status">
+          {{ syncSuccess }}
+        </div>
+
+        <div v-if="syncError" class="detail-notices">
+          <NoticeWarn
+            :message="syncError.message"
+          />
+          <div v-if="syncError.hint" class="page-hint">{{ syncError.hint }}</div>
+        </div>
 
         <div v-if="agent.warnings.length > 0" class="detail-notices">
           <NoticeWarn

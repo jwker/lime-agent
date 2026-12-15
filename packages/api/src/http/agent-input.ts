@@ -5,10 +5,27 @@ import {
   type CreateAgentInput,
   type PromptMode,
   type ThinkingLevel,
+  type UpdateAgentInput,
 } from "@lime/core";
 
 const CREATE_FIELDS = new Set([
   "id",
+  "name",
+  "description",
+  "model",
+  "thinking",
+  "tools",
+  "prompt",
+  "promptMode",
+  "extensions",
+  "skills",
+  "kind",
+  "runtime",
+  "inputSchema",
+  "outputSchema",
+]);
+
+const UPDATE_FIELDS = new Set([
   "name",
   "description",
   "model",
@@ -89,6 +106,19 @@ function optionalObject(
   return value;
 }
 
+function optionalNullableObject(
+  body: Record<string, unknown>,
+  field: string,
+): object | null | undefined {
+  const value = body[field];
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (!isPlainObject(value)) {
+    throw invalid(field, "必须是普通对象或 null。");
+  }
+  return value;
+}
+
 export function parseCreateAgentBody(
   body: Record<string, unknown>,
 ): CreateAgentInput {
@@ -128,6 +158,57 @@ export function parseCreateAgentBody(
   const inputSchema = optionalObject(body, "inputSchema");
   if (inputSchema !== undefined) input.inputSchema = inputSchema;
   const outputSchema = optionalObject(body, "outputSchema");
+  if (outputSchema !== undefined) input.outputSchema = outputSchema;
+
+  return input;
+}
+
+export function parseUpdateAgentBody(
+  body: Record<string, unknown>,
+): UpdateAgentInput {
+  if ("id" in body) {
+    throw new LimeError("字段 \"id\" 不可修改。", {
+      code: "INVALID_REQUEST_BODY",
+      hint: "id 不可修改，更新时请省略该字段。",
+    });
+  }
+
+  for (const field of Object.keys(body)) {
+    if (!UPDATE_FIELDS.has(field)) {
+      throw new LimeError(`请求体包含未知字段 "${field}"。`, {
+        code: "INVALID_REQUEST_BODY",
+        hint: "只允许提交更新 Agent 约定的字段。",
+      });
+    }
+  }
+
+  const input: UpdateAgentInput = {};
+
+  const name = optionalString(body, "name");
+  if (name !== undefined) input.name = name;
+  const description = optionalString(body, "description");
+  if (description !== undefined) input.description = description;
+  const model = optionalString(body, "model");
+  if (model !== undefined) input.model = model;
+  const thinking = optionalString(body, "thinking");
+  if (thinking !== undefined) input.thinking = thinking as ThinkingLevel;
+  const tools = optionalStringArray(body, "tools");
+  if (tools !== undefined) input.tools = tools;
+  const prompt = optionalString(body, "prompt");
+  if (prompt !== undefined) input.prompt = prompt;
+  const promptMode = optionalString(body, "promptMode");
+  if (promptMode !== undefined) input.promptMode = promptMode as PromptMode;
+  const extensions = optionalStringArray(body, "extensions");
+  if (extensions !== undefined) input.extensions = extensions;
+  const skills = optionalStringArray(body, "skills");
+  if (skills !== undefined) input.skills = skills;
+  const kind = optionalString(body, "kind");
+  if (kind !== undefined) input.kind = kind as AgentKind;
+  const runtime = optionalString(body, "runtime");
+  if (runtime !== undefined) input.runtime = runtime as AgentRuntimeKind;
+  const inputSchema = optionalNullableObject(body, "inputSchema");
+  if (inputSchema !== undefined) input.inputSchema = inputSchema;
+  const outputSchema = optionalNullableObject(body, "outputSchema");
   if (outputSchema !== undefined) input.outputSchema = outputSchema;
 
   return input;

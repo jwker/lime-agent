@@ -2,6 +2,7 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router"
 import { hasToken } from "./composables/useToken.js";
 import AgentCreateView from "./views/AgentCreateView.vue";
 import AgentDetailView from "./views/AgentDetailView.vue";
+import AgentEditView from "./views/AgentEditView.vue";
 import AgentListView from "./views/AgentListView.vue";
 import LoginView from "./views/LoginView.vue";
 
@@ -21,6 +22,11 @@ export const routes: RouteRecordRaw[] = [
     path: "/agents/new",
     name: "agent-create",
     component: AgentCreateView,
+  },
+  {
+    path: "/agents/:id/edit",
+    name: "agent-edit",
+    component: AgentEditView,
   },
   {
     path: "/agents/:id",

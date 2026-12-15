@@ -582,6 +582,11 @@ body.avatars-mark .avatar.has-img svg {
   margin-bottom: 0;
 }
 
+.pathlist li .input {
+  flex: 1;
+  min-width: 0;
+}
+
 .radios {
   display: inline-flex;
   gap: 16px;
@@ -1064,6 +1069,13 @@ body.avatars-mark .avatar.has-img svg {
   color: var(--ink-2);
 }
 
+.cell-actions {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 8px 10px;
+}
+
 .cell-more {
   position: absolute;
   top: 6px;
@@ -1324,6 +1336,13 @@ body.avatars-mark .avatar.has-img svg {
   min-width: 0;
 }
 
+.detail-head-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  margin-left: auto;
+}
+
 .detail-heading h1 {
   font-size: 28px;
   font-weight: 500;
@@ -1392,6 +1411,22 @@ body.avatars-mark .avatar.has-img svg {
 
 .create-error {
   margin-bottom: 20px;
+}
+
+.list-action-error {
+  max-width: 520px;
+  margin: 0 auto 16px;
+}
+
+.list-action-status {
+  max-width: 520px;
+  margin: 0 auto 12px;
+}
+
+.save-status,
+.sync-status {
+  margin-bottom: 12px;
+  color: var(--green-fg);
 }
 
 .form-note {
