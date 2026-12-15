@@ -1,0 +1,38 @@
+import { Hono } from "hono";
+import type { CoreContext } from "@lime/core";
+import { authMiddleware } from "./middleware/auth.js";
+import { createStaticMiddleware } from "./http/static.js";
+import { apiError, handleApiError } from "./http/errors.js";
+
+export interface ApiAppOptions {
+  ctx: CoreContext;
+  token: string;
+  webDist?: string;
+  env?: NodeJS.ProcessEnv;
+}
+
+export function createApiApp(options: ApiAppOptions): Hono {
+  const app = new Hono();
+
+  app.use("*", async (c, next) => {
+    await next();
+    c.res.headers.set("X-Content-Type-Options", "nosniff");
+    c.res.headers.set("Referrer-Policy", "no-referrer");
+    c.res.headers.set("X-Frame-Options", "DENY");
+  });
+
+  app.use("*", createStaticMiddleware(options.webDist));
+  app.use("/api/*", authMiddleware(options.token));
+
+  app.get("/api/health", (c) => c.json({ ok: true }));
+  app.get("/api/auth/verify", (c) => c.json({ ok: true }));
+
+  app.all("/api", (c) => apiError(c, 404, "NOT_FOUND", "接口不存在。"));
+  app.all("/api/*", (c) => apiError(c, 404, "NOT_FOUND", "接口不存在。"));
+
+  app.notFound((c) => c.text("页面不存在。", 404));
+
+  app.onError(handleApiError);
+
+  return app;
+}

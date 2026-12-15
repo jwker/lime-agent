@@ -203,7 +203,45 @@ describe("parseArgs", () => {
     expect(() => parseArgs(["--unknown"])).toThrow(/未知选项/);
   });
 
-  it("serve 返回尚未实现", () => {
-    expect(() => parseArgs(["serve"])).toThrow(/serve 尚未实现/);
+  it("serve 使用默认监听参数", () => {
+    expect(parseArgs(["serve"])).toEqual({
+      kind: "serve",
+      host: "0.0.0.0",
+      port: 8787,
+    });
+  });
+
+  it("serve 解析显式参数", () => {
+    expect(
+      parseArgs([
+        "serve",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "9000",
+        "--token",
+        "secret",
+      ]),
+    ).toEqual({
+      kind: "serve",
+      host: "127.0.0.1",
+      port: 9000,
+      token: "secret",
+    });
+  });
+
+  it.each([
+    [["serve", "extra"], /serve 不接受位置参数/],
+    [["serve", "--unknown"], /serve 不支持选项/],
+    [["serve", "--port"], /选项 --port 需要一个值/],
+    [["serve", "--port", "0"], /1 到 65535/],
+    [["serve", "--port", "65536"], /1 到 65535/],
+    [["serve", "--port", "abc"], /1 到 65535/],
+    [["serve", "--port", "80.5"], /1 到 65535/],
+    [["serve", "--host", "  "], /--host 不能为空/],
+    [["serve", "--token", "  "], /--token 不能为空/],
+  ])("serve 参数错误 %j", (argv, message) => {
+    expect(() => parseArgs(argv)).toThrow(LimeError);
+    expect(() => parseArgs(argv)).toThrow(message);
   });
 });

@@ -14,6 +14,7 @@ import { editCommand } from "./cli/commands/edit.js";
 import { newCommand } from "./cli/commands/new.js";
 import { removeCommand } from "./cli/commands/remove.js";
 import { runCommand } from "./cli/commands/run.js";
+import { serveCommand } from "./cli/commands/serve.js";
 import { showCommand } from "./cli/commands/show.js";
 import { syncCommand } from "./cli/commands/sync.js";
 import { HELP_TEXT } from "./cli/help.js";
@@ -81,6 +82,8 @@ async function dispatch(
       return 0;
     case "run":
       return runCommand(ctx, command);
+    case "serve":
+      return serveCommand(ctx, command);
     case "help":
     case "version":
       return 0;

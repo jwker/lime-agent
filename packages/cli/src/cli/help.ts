@@ -12,6 +12,7 @@ export const HELP_TEXT = `lime — 本地多 Agent 平台
   edit <id>            编辑 Agent 配置
   sync <id>            同步 Agent 到 .pi
   remove <id>          归档 Agent
+  serve                启动本地管理 Web 服务
 
 new 选项:
   --name <名称>
@@ -25,6 +26,11 @@ new 选项:
 
 copy 选项:
   --name <名称>         非交互环境必填
+
+serve 选项:
+  --host <主机>         监听地址，默认 0.0.0.0
+  --port <端口>         监听端口（1-65535），默认 8787
+  --token <令牌>        访问令牌；默认读取 LIME_TOKEN 或数据根目录下的 server-token
 
 运行:
   --new                创建新会话

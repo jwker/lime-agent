@@ -30,6 +30,12 @@ export type ParsedCommand =
       sessionId?: string;
       task?: string;
     }
+  | {
+      kind: "serve";
+      host: string;
+      port: number;
+      token?: string;
+    }
   | { kind: "help" }
   | { kind: "version" };
 
@@ -64,10 +70,7 @@ export function parseArgs(argv: string[]): ParsedCommand {
       case "remove":
         return parseSingleId("remove", rest);
       case "serve":
-        throw new LimeError("serve 尚未实现。", {
-          code: "COMMAND_NOT_IMPLEMENTED",
-          hint: "第一期只提供本地 CLI，serve 预留给第二期。",
-        });
+        return parseServe(rest);
       default:
         usageError(`未知子命令 "${first}"。`);
     }
@@ -146,6 +149,60 @@ function parseCopy(args: string[]): ParsedCommand {
     targetId: positionals[1],
     ...(name === undefined ? {} : { name }),
   };
+}
+
+function parseServe(args: string[]): ParsedCommand {
+  let host = "0.0.0.0";
+  let port = 8787;
+  let token: string | undefined;
+
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (!arg.startsWith("-")) {
+      usageError(`serve 不接受位置参数 "${arg}"。`);
+    }
+    switch (arg) {
+      case "--host": {
+        const value = requireValue(args, ++index, arg).trim();
+        if (value.length === 0) {
+          usageError("--host 不能为空。");
+        }
+        host = value;
+        break;
+      }
+      case "--port":
+        port = parsePort(requireValue(args, ++index, arg));
+        break;
+      case "--token": {
+        const value = requireValue(args, ++index, arg).trim();
+        if (value.length === 0) {
+          usageError("--token 不能为空。");
+        }
+        token = value;
+        break;
+      }
+      default:
+        usageError(`serve 不支持选项 "${arg}"。`);
+    }
+  }
+
+  return {
+    kind: "serve",
+    host,
+    port,
+    ...(token === undefined ? {} : { token }),
+  };
+}
+
+function parsePort(value: string): number {
+  if (!/^\d+$/.test(value)) {
+    usageError("端口必须是 1 到 65535 之间的整数。");
+  }
+  const port = Number(value);
+  if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
+    usageError("端口必须是 1 到 65535 之间的整数。");
+  }
+  return port;
 }
 
 function parseAgents(args: string[]): ParsedCommand {

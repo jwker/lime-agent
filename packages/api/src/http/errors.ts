@@ -1,0 +1,68 @@
+import type { Context } from "hono";
+import { isLimeError } from "@lime/core";
+
+const VALIDATION_CODES = new Set([
+  "INVALID_ARGS",
+  "INVALID_AGENT_ID",
+  "INVALID_AGENT_CONFIG",
+  "INVALID_AGENT_JSON",
+  "INVALID_AGENT_PATH_SEGMENT",
+  "AGENT_ID_MISMATCH",
+  "INVALID_MODEL",
+  "INVALID_SESSION_ID",
+  "INVALID_TASK_INPUT",
+  "INVALID_WORKING_DIR",
+  "CREATE_AGENT_INPUT_MISSING",
+  "EMPTY_TASK",
+  "MISSING_TASK",
+  "MISSING_SESSION_ID",
+  "COPY_NAME_REQUIRED",
+  "UNSUPPORTED_RUNTIME",
+  "RESOURCE_PATH_ESCAPE",
+  "RESOURCE_DIR_NOT_FOUND",
+  "RESOURCE_NOT_FOUND",
+  "PI_NOT_FOUND",
+  "INVALID_REQUEST",
+  "INVALID_REQUEST_BODY",
+  "INVALID_JSON",
+]);
+
+const NOT_FOUND_CODES = new Set(["AGENT_NOT_FOUND", "CONFIG_FILE_NOT_FOUND"]);
+
+const CONFLICT_CODES = new Set([
+  "AGENT_EXISTS",
+  "COPY_SAME_AGENT",
+  "COPY_SAME_NAME",
+]);
+
+export function apiError(
+  c: Context,
+  status: number,
+  code: string,
+  message: string,
+  hint?: string,
+) {
+  return c.json(
+    { error: { code, message, ...(hint === undefined ? {} : { hint }) } },
+    status as 400,
+  );
+}
+
+export function errorStatusForCode(code: string): number {
+  if (code === "UNAUTHORIZED") return 401;
+  if (NOT_FOUND_CODES.has(code)) return 404;
+  if (CONFLICT_CODES.has(code)) return 409;
+  if (code === "BODY_TOO_LARGE" || code === "PAYLOAD_TOO_LARGE") return 413;
+  if (VALIDATION_CODES.has(code)) return 400;
+  return 500;
+}
+
+export function handleApiError(error: unknown, c: Context) {
+  if (isLimeError(error)) {
+    const status = errorStatusForCode(error.code);
+    return apiError(c, status, error.code, error.message, error.hint);
+  }
+
+  console.error(error);
+  return apiError(c, 500, "INTERNAL_ERROR", "服务器内部错误。");
+}

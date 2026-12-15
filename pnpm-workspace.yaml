@@ -4,3 +4,6 @@ packages:
 # Vitest 依赖的 esbuild 需要执行安装脚本来放置平台二进制。
 allowBuilds:
   esbuild: true
+
+minimumReleaseAgeExclude:
+  - '@hono/node-server@2.1.13'

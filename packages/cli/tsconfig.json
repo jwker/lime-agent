@@ -3,6 +3,7 @@
   "compilerOptions": {
     "noEmit": true,
     "paths": {
+      "@lime/api": ["../api/src/index.ts"],
       "@lime/core": ["../core/src/index.ts"]
     }
   },
