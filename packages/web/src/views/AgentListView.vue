@@ -10,7 +10,10 @@ import type {
 } from "../api/types.js";
 import AgentAvatar from "../components/AgentAvatar.vue";
 import AppTopbar from "../components/AppTopbar.vue";
+import ArchiveAgentDialog from "../components/ArchiveAgentDialog.vue";
+import CopyAgentDialog from "../components/CopyAgentDialog.vue";
 import NoticeWarn from "../components/NoticeWarn.vue";
+import { useCopyArchiveActions } from "../composables/useCopyArchiveActions.js";
 
 const agents = ref<AgentSummary[]>([]);
 const status = ref<"loading" | "ready" | "error">("loading");
@@ -73,6 +76,38 @@ async function syncAgent(agent: AgentSummary): Promise<void> {
     syncingId.value = null;
   }
 }
+
+const {
+  copyTarget,
+  copying,
+  copyError,
+  archiveTarget,
+  archiving,
+  archiveError,
+  openCopy,
+  closeCopy,
+  submitCopy,
+  openArchive,
+  closeArchive,
+  confirmArchive,
+} = useCopyArchiveActions({
+  onStart() {
+    actionError.value = null;
+    actionMessage.value = "";
+  },
+  async onCopySuccess(copied) {
+    await load();
+    if (status.value === "ready") {
+      actionMessage.value = `已复制为 ${copied.config.name}（${copied.config.id}）。`;
+    }
+  },
+  async onArchiveSuccess(target) {
+    await load();
+    if (status.value === "ready") {
+      actionMessage.value = `已归档 ${target.name}。`;
+    }
+  },
+});
 
 function onKeydown(event: KeyboardEvent): void {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
@@ -201,17 +236,50 @@ onUnmounted(() => {
                 >
                   {{ syncingId === agent.id ? "同步中…" : "同步" }}
                 </button>
+                <button
+                  class="btn btn-sm"
+                  type="button"
+                  data-copy-agent
+                  :disabled="copying || archiving"
+                  @click="openCopy(agent)"
+                >
+                  复制
+                </button>
                 <RouterLink
                   class="btn btn-sm btn-ghost"
                   :to="`/agents/${encodeURIComponent(agent.id)}/edit`"
                 >
                   编辑
                 </RouterLink>
+                <button
+                  class="btn btn-sm btn-ghost"
+                  type="button"
+                  data-archive-agent
+                  :disabled="copying || archiving"
+                  @click="openArchive(agent)"
+                >
+                  归档
+                </button>
               </div>
             </div>
           </div>
         </section>
       </template>
     </main>
+
+    <CopyAgentDialog
+      :agent="copyTarget"
+      :submitting="copying"
+      :server-error="copyError"
+      @submit="submitCopy"
+      @close="closeCopy"
+    />
+    <ArchiveAgentDialog
+      :agent="archiveTarget"
+      :submitting="archiving"
+      :server-error="archiveError"
+      @confirm="confirmArchive"
+      @close="closeArchive"
+    />
   </div>
 </template>

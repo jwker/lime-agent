@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from "vue";
-import { RouterLink, useRoute } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import { apiRequest } from "../api/client.js";
 import { describeError, type ErrorDescription } from "../api/errors.js";
 import type { AgentDetail, AgentDetailResponse } from "../api/types.js";
 import AgentAvatar from "../components/AgentAvatar.vue";
 import AppTopbar from "../components/AppTopbar.vue";
+import ArchiveAgentDialog from "../components/ArchiveAgentDialog.vue";
+import CopyAgentDialog from "../components/CopyAgentDialog.vue";
 import NoticeWarn from "../components/NoticeWarn.vue";
+import { useCopyArchiveActions } from "../composables/useCopyArchiveActions.js";
 
 const KIND_LABELS: Record<string, string> = {
   conversational: "对话型",
@@ -15,6 +18,7 @@ const KIND_LABELS: Record<string, string> = {
 };
 
 const route = useRoute();
+const router = useRouter();
 const agent = ref<AgentDetail | null>(null);
 const status = ref<"loading" | "ready" | "error">("loading");
 const error = ref<ErrorDescription | null>(null);
@@ -85,6 +89,30 @@ async function syncAgent(): Promise<void> {
   }
 }
 
+const {
+  copyTarget,
+  copying,
+  copyError,
+  archiveTarget,
+  archiving,
+  archiveError,
+  openCopy,
+  closeCopy,
+  submitCopy,
+  openArchive,
+  closeArchive,
+  confirmArchive,
+} = useCopyArchiveActions({
+  async onCopySuccess(copied) {
+    await router.replace(
+      `/agents/${encodeURIComponent(copied.config.id)}`,
+    );
+  },
+  async onArchiveSuccess() {
+    await router.replace("/");
+  },
+});
+
 watch(
   agentId,
   () => {
@@ -154,12 +182,34 @@ onUnmounted(() => {
             >
               {{ syncing ? "同步中…" : "同步" }}
             </button>
+            <button
+              class="btn btn-sm"
+              type="button"
+              data-copy-agent
+              :disabled="copying || archiving"
+              @click="
+                openCopy({ id: agent.config.id, name: agent.config.name })
+              "
+            >
+              复制
+            </button>
             <RouterLink
               class="btn btn-sm"
               :to="`/agents/${encodeURIComponent(agent.config.id)}/edit`"
             >
               编辑
             </RouterLink>
+            <button
+              class="btn btn-sm btn-ghost"
+              type="button"
+              data-archive-agent
+              :disabled="copying || archiving"
+              @click="
+                openArchive({ id: agent.config.id, name: agent.config.name })
+              "
+            >
+              归档
+            </button>
           </div>
         </header>
 
@@ -312,5 +362,20 @@ onUnmounted(() => {
         </div>
       </article>
     </main>
+
+    <CopyAgentDialog
+      :agent="copyTarget"
+      :submitting="copying"
+      :server-error="copyError"
+      @submit="submitCopy"
+      @close="closeCopy"
+    />
+    <ArchiveAgentDialog
+      :agent="archiveTarget"
+      :submitting="archiving"
+      :server-error="archiveError"
+      @confirm="confirmArchive"
+      @close="closeArchive"
+    />
   </div>
 </template>

@@ -37,6 +37,11 @@ export interface AgentSummary {
   model: string;
 }
 
+export interface AgentTarget {
+  id: string;
+  name: string;
+}
+
 export interface AgentDetail {
   config: AgentConfig;
   unknownFields: Record<string, unknown>;
@@ -87,6 +92,15 @@ export interface CreateAgentInput {
   runtime?: AgentRuntimeKind;
   inputSchema?: Record<string, unknown>;
   outputSchema?: Record<string, unknown>;
+}
+
+export interface CopyAgentInput {
+  targetId: string;
+  name?: string;
+}
+
+export interface ArchiveAgentResponse {
+  ok: true;
 }
 
 export interface UpdateAgentInput {

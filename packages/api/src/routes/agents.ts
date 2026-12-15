@@ -1,8 +1,10 @@
 import type { Hono } from "hono";
 import {
+  copyAgent,
   createAgent,
   listAgents,
   loadAgent,
+  removeAgent,
   syncAgent,
   updateAgent,
   type AgentConfig,
@@ -11,6 +13,7 @@ import {
   type UpdateAgentSyncError,
 } from "@lime/core";
 import {
+  parseCopyAgentBody,
   parseCreateAgentBody,
   parseUpdateAgentBody,
 } from "../http/agent-input.js";
@@ -79,5 +82,23 @@ export function registerAgentRoutes(app: Hono, ctx: CoreContext): void {
     await syncAgent(ctx, id);
     const loaded = await loadAgent(ctx, id);
     return c.json({ agent: toAgentDetail(loaded) });
+  });
+
+  app.post("/api/agents/:id/copy", async (c) => {
+    const body = await readJsonBody(c);
+    const input = parseCopyAgentBody(body);
+    const config = await copyAgent(
+      ctx,
+      c.req.param("id"),
+      input.targetId,
+      input.name,
+    );
+    const loaded = await loadAgent(ctx, config.id);
+    return c.json({ agent: toAgentDetail(loaded) }, 201);
+  });
+
+  app.delete("/api/agents/:id", async (c) => {
+    await removeAgent(ctx, c.req.param("id"));
+    return c.json({ ok: true });
   });
 }

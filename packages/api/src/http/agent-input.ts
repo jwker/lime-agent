@@ -25,6 +25,8 @@ const CREATE_FIELDS = new Set([
   "outputSchema",
 ]);
 
+const COPY_FIELDS = new Set(["targetId", "name"]);
+
 const UPDATE_FIELDS = new Set([
   "name",
   "description",
@@ -46,6 +48,21 @@ function invalid(field: string, message: string, hint?: string): LimeError {
     code: "INVALID_REQUEST_BODY",
     ...(hint === undefined ? {} : { hint }),
   });
+}
+
+function assertKnownFields(
+  body: Record<string, unknown>,
+  allowed: Set<string>,
+  hint: string,
+): void {
+  for (const field of Object.keys(body)) {
+    if (!allowed.has(field)) {
+      throw new LimeError(`请求体包含未知字段 "${field}"。`, {
+        code: "INVALID_REQUEST_BODY",
+        hint,
+      });
+    }
+  }
 }
 
 function requireString(body: Record<string, unknown>, field: string): string {
@@ -122,14 +139,11 @@ function optionalNullableObject(
 export function parseCreateAgentBody(
   body: Record<string, unknown>,
 ): CreateAgentInput {
-  for (const field of Object.keys(body)) {
-    if (!CREATE_FIELDS.has(field)) {
-      throw new LimeError(`请求体包含未知字段 "${field}"。`, {
-        code: "INVALID_REQUEST_BODY",
-        hint: "只允许提交创建 Agent 约定的字段。",
-      });
-    }
-  }
+  assertKnownFields(
+    body,
+    CREATE_FIELDS,
+    "只允许提交创建 Agent 约定的字段。",
+  );
 
   const input: CreateAgentInput = {
     id: requireString(body, "id"),
@@ -163,6 +177,28 @@ export function parseCreateAgentBody(
   return input;
 }
 
+export interface CopyAgentBody {
+  targetId: string;
+  name?: string;
+}
+
+export function parseCopyAgentBody(
+  body: Record<string, unknown>,
+): CopyAgentBody {
+  assertKnownFields(
+    body,
+    COPY_FIELDS,
+    "只允许提交复制 Agent 约定的字段。",
+  );
+
+  const parsed: CopyAgentBody = {
+    targetId: requireString(body, "targetId"),
+  };
+  const name = optionalString(body, "name");
+  if (name !== undefined) parsed.name = name;
+  return parsed;
+}
+
 export function parseUpdateAgentBody(
   body: Record<string, unknown>,
 ): UpdateAgentInput {
@@ -173,14 +209,11 @@ export function parseUpdateAgentBody(
     });
   }
 
-  for (const field of Object.keys(body)) {
-    if (!UPDATE_FIELDS.has(field)) {
-      throw new LimeError(`请求体包含未知字段 "${field}"。`, {
-        code: "INVALID_REQUEST_BODY",
-        hint: "只允许提交更新 Agent 约定的字段。",
-      });
-    }
-  }
+  assertKnownFields(
+    body,
+    UPDATE_FIELDS,
+    "只允许提交更新 Agent 约定的字段。",
+  );
 
   const input: UpdateAgentInput = {};
 

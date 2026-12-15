@@ -718,9 +718,36 @@ body.avatars-mark .avatar.has-img svg {
   margin-bottom: 6px;
 }
 
+.dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dialog-head h2 {
+  margin-bottom: 0;
+}
+
+.dialog-close {
+  flex: none;
+  padding: 2px 7px;
+  font-size: 16px;
+  line-height: 1.2;
+}
+
 .dialog p {
+  margin-top: 6px;
   font-size: 13px;
   color: var(--ink-2);
+}
+
+.dialog .dialog-warning {
+  color: var(--red-fg);
+}
+
+.dialog .dialog-error {
+  margin: 14px 0 0;
 }
 
 .dialog .dialog-body {
@@ -1071,6 +1098,7 @@ body.avatars-mark .avatar.has-img svg {
 
 .cell-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: 4px;
   padding: 0 8px 10px;
