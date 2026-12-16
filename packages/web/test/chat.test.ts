@@ -551,7 +551,7 @@ describe("对话页骨架与会话侧栏", () => {
     expect(refreshed.wrapper.text()).toContain("第二个会话的回答");
   });
 
-  it("新会话地址显示空提示并聚焦输入框，不创建会话或发送请求", async () => {
+  it("新会话地址显示空提示且不自动聚焦输入框，不创建会话或发送请求", async () => {
     const fetchMock = mockFetch(standardHandlers());
     const { wrapper, router } = await mountChat("/agents/demo/chat/s1");
     expect(wrapper.find("[data-session-id=\"s1\"]").classes()).toContain(
@@ -569,7 +569,7 @@ describe("对话页骨架与会话侧栏", () => {
       "输入第一条消息开始对话",
     );
     expect(wrapper.findAll(".chat-row")).toHaveLength(0);
-    expect(document.activeElement).toBe(wrapper.find("textarea").element);
+    expect(document.activeElement).not.toBe(wrapper.find("textarea").element);
     expect(countCalls(fetchMock, "/api/agents/demo/chat/sessions")).toBe(2);
     for (const [, init] of fetchMock.mock.calls) {
       expect(init?.method ?? "GET").toBe("GET");

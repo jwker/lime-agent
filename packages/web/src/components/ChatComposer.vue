@@ -46,11 +46,6 @@ function requestStop(): void {
   emit("stop");
 }
 
-function focus(): void {
-  textarea.value?.focus();
-}
-
-defineExpose({ focus });
 </script>
 
 <template>

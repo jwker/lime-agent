@@ -4288,6 +4288,32 @@ kbd {
   font-size: 10.5px;
 }
 
+.process-item:not([open]) .process-summary {
+  border: 1px solid rgba(26, 26, 34, 0.05);
+  background: rgba(255, 255, 255, 0.5);
+  color: #8c8c98;
+  box-shadow: none;
+}
+
+.process-item:not([open]) .process-summary:hover {
+  background: rgba(255, 255, 255, 0.74);
+  color: var(--ink-2);
+}
+
+.process-item:not([open]) .process-name {
+  color: #7c7c88;
+}
+
+.process-item:not([open]) .process-meta,
+.process-item:not([open]) .process-status {
+  color: #a6a6b2;
+}
+
+.process-item:not([open]) .process-chevron,
+.process-item:not([open]) .process-kind {
+  color: #b4b4c0;
+}
+
 .process-status {
   color: var(--muted);
   font-size: 11px;

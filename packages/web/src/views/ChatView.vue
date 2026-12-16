@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { apiRequest } from "../api/client.js";
 import { describeError, type ErrorDescription } from "../api/errors.js";
@@ -17,7 +17,6 @@ const agent = ref<AgentConfig | null>(null);
 const agentStatus = ref<"loading" | "ready" | "error">("loading");
 const agentError = ref<ErrorDescription | null>(null);
 const sidebarOpen = ref(false);
-const composerRef = ref<InstanceType<typeof ChatComposer> | null>(null);
 let agentSeq = 0;
 // 新会话发送后路由替换到服务端分配的会话，跳过一次历史重载以免打断当前流。
 let pendingStreamSessionId: string | null = null;
@@ -78,10 +77,6 @@ async function loadAgent(id: string): Promise<void> {
   }
 }
 
-function focusComposer(): void {
-  void nextTick(() => composerRef.value?.focus());
-}
-
 async function openSession(id: string): Promise<void> {
   sidebarOpen.value = false;
   if (sessionId.value === id) return;
@@ -94,7 +89,6 @@ async function startNewSession(): Promise<void> {
   sidebarOpen.value = false;
   if (sessionId.value === null) {
     void loadSessions(agentId.value);
-    focusComposer();
     return;
   }
   await router.push(`/agents/${encodeURIComponent(agentId.value)}/chat`);
@@ -172,7 +166,6 @@ watch(
     void loadSessions(id);
     if (sid === null) {
       clearHistory();
-      focusComposer();
     } else if (pendingStreamSessionId === sid) {
       pendingStreamSessionId = null;
     } else {
@@ -289,7 +282,6 @@ onUnmounted(() => {
           </div>
 
           <ChatComposer
-            ref="composerRef"
             :disabled="sending || running"
             :running="running"
             :stopping="stopping || pendingStop"
