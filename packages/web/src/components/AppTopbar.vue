@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { RouterLink, useRouter } from "vue-router";
+import { useRouter } from "vue-router";
 import { clearToken } from "../composables/useToken.js";
+import BrandMark from "./BrandMark.vue";
 
 const router = useRouter();
 
@@ -12,7 +13,7 @@ async function logout(): Promise<void> {
 
 <template>
   <header class="topbar">
-    <RouterLink class="brand" to="/"><b>lime</b><span>agents</span></RouterLink>
+    <BrandMark />
     <slot />
     <span class="spacer"></span>
     <slot name="actions" />

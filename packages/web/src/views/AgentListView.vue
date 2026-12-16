@@ -9,6 +9,7 @@ import type {
   AgentSummary,
 } from "../api/types.js";
 import AgentAvatar from "../components/AgentAvatar.vue";
+import BrandMark from "../components/BrandMark.vue";
 import ArchiveAgentDialog from "../components/ArchiveAgentDialog.vue";
 import CopyAgentDialog from "../components/CopyAgentDialog.vue";
 import NoticeWarn from "../components/NoticeWarn.vue";
@@ -296,31 +297,8 @@ onUnmounted(() => {
 <template>
   <div class="list-page">
     <header class="list-header">
-      <div class="search list-search">
-        <svg
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="11" cy="11" r="6.5" />
-          <path d="M16 16l4.5 4.5" />
-        </svg>
-        <input
-          ref="searchInput"
-          v-model="keyword"
-          class="input"
-          type="search"
-          placeholder="搜索名称、id、描述或模型"
-          aria-label="搜索 Agent"
-        />
-        <kbd>⌘K</kbd>
-      </div>
+      <BrandMark />
+      <span class="spacer"></span>
       <div ref="moreMenuRef" class="list-more">
         <button
           class="btn btn-ghost btn-icon list-more-trigger"
@@ -361,6 +339,42 @@ onUnmounted(() => {
     </header>
 
     <main class="launcher list-main">
+      <div class="greeting">
+        <h1>我的 Agent</h1>
+        <p>选一个 Agent 开始对话，或者新建一个。</p>
+      </div>
+
+      <div class="search list-search">
+        <svg
+          width="22"
+          height="22"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="11" cy="11" r="6.5" />
+          <path d="M16 16l4.5 4.5" />
+        </svg>
+        <input
+          ref="searchInput"
+          v-model="keyword"
+          class="input"
+          type="search"
+          placeholder="搜索名称、id、描述或模型"
+          aria-label="搜索 Agent"
+        />
+        <kbd>⌘K</kbd>
+      </div>
+
+      <div v-if="status === 'ready' && agents.length > 0" class="section-head">
+        <h2>全部 Agent</h2>
+        <span>{{ filteredAgents.length }} / {{ agents.length }}</span>
+      </div>
+
       <div v-if="actionError" class="create-error list-action-error" role="alert">
         <NoticeWarn class="list-error" :message="actionError.message" />
         <div v-if="actionError.hint" class="page-hint">{{ actionError.hint }}</div>

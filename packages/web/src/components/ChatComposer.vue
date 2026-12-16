@@ -68,13 +68,26 @@ defineExpose({ focus });
       @compositionend="composing = false"
     ></textarea>
     <button
-      class="btn btn-primary chat-send-button"
+      class="grad-orb chat-send-button"
       type="button"
       data-send-message
       :disabled="!canSend"
+      aria-label="发送"
       @click="submit"
     >
-      发送
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.1"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M12 19V5M6 11l6-6 6 6" />
+      </svg>
     </button>
     <button
       v-if="running"
