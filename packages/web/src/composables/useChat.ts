@@ -14,8 +14,33 @@ import type {
   DisplayItem,
 } from "../api/chat-types.js";
 
+export const RUNNING_POLL_INTERVAL_MS = 1000;
+
 export interface SendMessageOptions {
   onSession?: (sessionId: string) => void;
+}
+
+function chatHistoryPath(agentId: string, sessionId: string): string {
+  return `/api/agents/${encodeURIComponent(agentId)}/chat/sessions/${encodeURIComponent(sessionId)}/messages`;
+}
+
+function isStreamInterruption(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.code === "NETWORK_ERROR" &&
+    error.status === 0 &&
+    error.phase === "stream"
+  );
+}
+
+function isTerminalRequestError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (error.status === 400 ||
+      error.status === 401 ||
+      error.status === 403 ||
+      error.status === 404)
+  );
 }
 
 export function useChat() {
@@ -38,6 +63,119 @@ export function useChat() {
   let earlierSeq = 0;
   let localErrorSeq = 0;
   let viewSeq = 0;
+  let pollGeneration = 0;
+  let pollTimer: ReturnType<typeof setTimeout> | null = null;
+  let activeStreamView: number | null = null;
+  let activeStreamController: AbortController | null = null;
+  let streamToken = 0;
+
+  function updateSessionRunning(sessionId: string, isRunning: boolean): void {
+    const index = sessions.value.findIndex(
+      (session) => session.id === sessionId,
+    );
+    if (index === -1) return;
+    const current = sessions.value[index];
+    if (current === undefined || current.running === isRunning) return;
+    const next = [...sessions.value];
+    next[index] = { ...current, running: isRunning };
+    sessions.value = next;
+  }
+
+  function abortActiveStream(): void {
+    streamToken += 1;
+    activeStreamView = null;
+    const controller = activeStreamController;
+    activeStreamController = null;
+    controller?.abort();
+  }
+
+  function stopRunningPoll(): void {
+    pollGeneration += 1;
+    if (pollTimer !== null) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  function applyHistoryReady(
+    sessionId: string,
+    response: ChatHistoryResponse,
+  ): void {
+    historyItems.value = response.items;
+    nextCursor.value = response.nextCursor ?? null;
+    running.value = response.running;
+    historyStatus.value = "ready";
+    updateSessionRunning(sessionId, response.running);
+  }
+
+  function applyFinishedHistory(
+    sessionId: string,
+    response: ChatHistoryResponse,
+  ): void {
+    stopRunningPoll();
+    viewSeq += 1;
+    historySeq += 1;
+    earlierSeq += 1;
+    currentSessionId.value = sessionId;
+    historyError.value = null;
+    earlierStatus.value = "idle";
+    earlierError.value = null;
+    running.value = false;
+    stopping.value = false;
+    historyItems.value = response.items;
+    nextCursor.value = response.nextCursor ?? null;
+    historyStatus.value = "ready";
+    updateSessionRunning(sessionId, false);
+  }
+
+  function startRunningPoll(agentId: string, sessionId: string): void {
+    stopRunningPoll();
+    const generation = pollGeneration;
+    const view = viewSeq;
+    const isCurrent = (): boolean =>
+      generation === pollGeneration && view === viewSeq;
+
+    const schedule = (): void => {
+      if (!isCurrent()) return;
+      pollTimer = setTimeout(() => {
+        pollTimer = null;
+        void tick();
+      }, RUNNING_POLL_INTERVAL_MS);
+    };
+
+    const tick = async (): Promise<void> => {
+      if (!isCurrent()) return;
+      try {
+        const response = await apiRequest<ChatHistoryResponse>(
+          chatHistoryPath(agentId, sessionId),
+        );
+        if (!isCurrent()) return;
+        if (response.running) {
+          updateSessionRunning(sessionId, true);
+          schedule();
+          return;
+        }
+        applyFinishedHistory(sessionId, response);
+      } catch (caught) {
+        if (!isCurrent()) return;
+        if (isTerminalRequestError(caught)) {
+          stopRunningPoll();
+          running.value = false;
+          stopping.value = false;
+          updateSessionRunning(sessionId, false);
+          appendRequestError(
+            caught,
+            "无法更新会话运行状态。",
+            "READ_CHAT_HISTORY_FAILED",
+          );
+          return;
+        }
+        schedule();
+      }
+    };
+
+    schedule();
+  }
 
   async function loadSessions(agentId: string): Promise<void> {
     const seq = ++sessionsSeq;
@@ -62,6 +200,8 @@ export function useChat() {
     agentId: string,
     sessionId: string,
   ): Promise<void> {
+    stopRunningPoll();
+    abortActiveStream();
     viewSeq += 1;
     const seq = ++historySeq;
     earlierSeq += 1;
@@ -73,16 +213,17 @@ export function useChat() {
     earlierStatus.value = "idle";
     earlierError.value = null;
     running.value = false;
+    sending.value = false;
     stopping.value = false;
     try {
       const response = await apiRequest<ChatHistoryResponse>(
-        `/api/agents/${encodeURIComponent(agentId)}/chat/sessions/${encodeURIComponent(sessionId)}/messages`,
+        chatHistoryPath(agentId, sessionId),
       );
       if (seq !== historySeq) return;
-      historyItems.value = response.items;
-      nextCursor.value = response.nextCursor ?? null;
-      running.value = response.running;
-      historyStatus.value = "ready";
+      applyHistoryReady(sessionId, response);
+      if (response.running && activeStreamView !== viewSeq) {
+        startRunningPoll(agentId, sessionId);
+      }
     } catch (caught) {
       if (seq !== historySeq) return;
       historyStatus.value = "error";
@@ -104,7 +245,7 @@ export function useChat() {
     try {
       const query = new URLSearchParams({ before: cursor });
       const response = await apiRequest<ChatHistoryResponse>(
-        `/api/agents/${encodeURIComponent(agentId)}/chat/sessions/${encodeURIComponent(sessionId)}/messages?${query.toString()}`,
+        `${chatHistoryPath(agentId, sessionId)}?${query.toString()}`,
       );
       if (view !== viewSeq || seq !== earlierSeq) return;
       const seen = new Set(historyItems.value.map((item) => item.id));
@@ -117,6 +258,11 @@ export function useChat() {
       historyItems.value = [...earlier, ...historyItems.value];
       nextCursor.value = response.nextCursor ?? null;
       earlierStatus.value = "idle";
+      if (response.running && activeStreamView !== view) {
+        running.value = true;
+        updateSessionRunning(sessionId, true);
+        startRunningPoll(agentId, sessionId);
+      }
     } catch (caught) {
       if (view !== viewSeq || seq !== earlierSeq) return;
       earlierStatus.value = "error";
@@ -125,6 +271,8 @@ export function useChat() {
   }
 
   function clearHistory(): void {
+    stopRunningPoll();
+    abortActiveStream();
     viewSeq += 1;
     historySeq += 1;
     earlierSeq += 1;
@@ -136,6 +284,7 @@ export function useChat() {
     historyStatus.value = "idle";
     historyError.value = null;
     running.value = false;
+    sending.value = false;
     stopping.value = false;
   }
 
@@ -202,6 +351,7 @@ export function useChat() {
         historyStatus.value = "ready";
         historyError.value = null;
         upsertItem(event.userItem);
+        updateSessionRunning(event.sessionId, true);
         if (
           context.requestedSessionId === null ||
           context.requestedSessionId !== event.sessionId
@@ -221,9 +371,13 @@ export function useChat() {
         upsertItem(event.item);
         break;
       case "turn_end": {
+        const endedSessionId = currentSessionId.value;
         running.value = false;
         sending.value = false;
         stopping.value = false;
+        if (endedSessionId !== null) {
+          updateSessionRunning(endedSessionId, false);
+        }
         if (context.requestedSessionId === null) {
           void loadSessions(context.agentId);
         }
@@ -238,6 +392,7 @@ export function useChat() {
   ): Promise<void> {
     if (stopping.value) return;
     const view = viewSeq;
+    const hasLocalStream = activeStreamView === view;
     stopping.value = true;
     try {
       const response = await apiRequest<{ cancelled: boolean }>(
@@ -245,6 +400,10 @@ export function useChat() {
         { method: "POST" },
       );
       if (view !== viewSeq) return;
+      if (!hasLocalStream) {
+        await loadHistory(agentId, sessionId);
+        return;
+      }
       if (!response.cancelled) {
         stopping.value = false;
       }
@@ -253,6 +412,42 @@ export function useChat() {
       stopping.value = false;
       appendRequestError(caught, "停止回合失败。", "CANCEL_CHAT_TURN_FAILED");
     }
+  }
+
+  async function recoverInterruptedStream(
+    agentId: string,
+    sessionId: string,
+    streamView: number,
+  ): Promise<void> {
+    let response: ChatHistoryResponse;
+    try {
+      response = await apiRequest<ChatHistoryResponse>(
+        chatHistoryPath(agentId, sessionId),
+      );
+    } catch (caught) {
+      if (viewSeq !== streamView) return;
+      if (isTerminalRequestError(caught)) {
+        running.value = false;
+        updateSessionRunning(sessionId, false);
+        appendRequestError(
+          caught,
+          "无法获取会话运行状态。",
+          "READ_CHAT_HISTORY_FAILED",
+        );
+        return;
+      }
+      running.value = true;
+      startRunningPoll(agentId, sessionId);
+      return;
+    }
+    if (viewSeq !== streamView) return;
+    if (response.running) {
+      running.value = true;
+      updateSessionRunning(sessionId, true);
+      startRunningPoll(agentId, sessionId);
+      return;
+    }
+    applyFinishedHistory(sessionId, response);
   }
 
   async function sendMessage(
@@ -264,42 +459,135 @@ export function useChat() {
     if (sending.value || running.value) return;
     if (message.trim().length === 0) return;
 
+    stopRunningPoll();
+    abortActiveStream();
     const requestedSessionId = sessionId;
     const streamView = viewSeq;
+    const token = streamToken;
+    const controller = new AbortController();
+    activeStreamView = streamView;
+    activeStreamController = controller;
     historySeq += 1;
     historyStatus.value = "ready";
     historyError.value = null;
     sending.value = true;
     running.value = true;
+    if (sessionId !== null) {
+      updateSessionRunning(sessionId, true);
+    }
 
+    let streamSessionId: string | null = sessionId;
+    let receivedTurnStart = false;
+    let interrupted = false;
+    let interruptionError: unknown;
+    let hasInterruptionError = false;
+    let failed = false;
+    let failure: unknown;
     try {
-      const { sawTurnEnd } = await streamChatMessage({
-        agentId,
-        ...(sessionId === null ? {} : { sessionId }),
-        message,
-        onEvent: (event) => {
-          if (viewSeq !== streamView) {
-            if (event.type === "turn_end") {
-              sending.value = false;
+      try {
+        const { sawTurnEnd } = await streamChatMessage({
+          agentId,
+          ...(sessionId === null ? {} : { sessionId }),
+          message,
+          signal: controller.signal,
+          onEvent: (event) => {
+            if (event.type === "turn_start") {
+              receivedTurnStart = true;
+              streamSessionId = event.sessionId;
             }
-            return;
-          }
-          applyEvent(event, { agentId, requestedSessionId, options });
-        },
-      });
-      if (!sawTurnEnd && viewSeq === streamView) {
-        appendLocalError("事件流意外结束。", "INVALID_RESPONSE");
+            if (viewSeq !== streamView) {
+              if (event.type === "turn_end") {
+                const endedSessionId = streamSessionId ?? requestedSessionId;
+                if (endedSessionId !== null) {
+                  updateSessionRunning(endedSessionId, false);
+                }
+                if (requestedSessionId === null) {
+                  void loadSessions(agentId);
+                }
+                if (token === streamToken) {
+                  sending.value = false;
+                }
+              }
+              return;
+            }
+            applyEvent(event, { agentId, requestedSessionId, options });
+          },
+        });
+        if (!sawTurnEnd) interrupted = true;
+      } catch (caught) {
+        if (
+          isStreamInterruption(caught) ||
+          (receivedTurnStart && streamSessionId !== null)
+        ) {
+          interrupted = true;
+          interruptionError = caught;
+          hasInterruptionError = true;
+        } else {
+          failed = true;
+          failure = caught;
+        }
       }
-    } catch (caught) {
-      if (viewSeq === streamView) {
-        appendRequestError(caught, "发送消息失败。", "SEND_CHAT_MESSAGE_FAILED");
+
+      if (failed) {
+        if (viewSeq === streamView) {
+          appendRequestError(
+            failure,
+            "发送消息失败。",
+            "SEND_CHAT_MESSAGE_FAILED",
+          );
+          running.value = false;
+          if (sessionId !== null) {
+            updateSessionRunning(sessionId, false);
+          }
+        }
+      } else if (interrupted && viewSeq === streamView) {
+        if (streamSessionId === null) {
+          running.value = false;
+          if (hasInterruptionError) {
+            appendRequestError(
+              interruptionError,
+              "发送消息失败。",
+              "SEND_CHAT_MESSAGE_FAILED",
+            );
+          } else {
+            appendLocalError("事件流意外结束。", "INVALID_RESPONSE");
+          }
+        } else {
+          if (activeStreamView === streamView) {
+            activeStreamView = null;
+          }
+          if (activeStreamController === controller) {
+            activeStreamController = null;
+          }
+          sending.value = false;
+          await recoverInterruptedStream(
+            agentId,
+            streamSessionId,
+            streamView,
+          );
+        }
       }
     } finally {
-      if (viewSeq === streamView) {
-        running.value = false;
+      if (token === streamToken) {
+        if (activeStreamView === streamView) {
+          activeStreamView = null;
+        }
+        if (activeStreamController === controller) {
+          activeStreamController = null;
+        }
+        sending.value = false;
       }
-      sending.value = false;
     }
+  }
+
+  function dispose(): void {
+    stopRunningPoll();
+    abortActiveStream();
+    viewSeq += 1;
+    historySeq += 1;
+    earlierSeq += 1;
+    sending.value = false;
+    stopping.value = false;
   }
 
   return {
@@ -322,5 +610,6 @@ export function useChat() {
     clearHistory,
     stopTurn,
     sendMessage,
+    dispose,
   };
 }

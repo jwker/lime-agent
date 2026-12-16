@@ -81,7 +81,20 @@ defineEmits<{
             @click="$emit('select', session.id)"
           >
             <span class="chat-session-name">{{ session.name }}</span>
-            <span class="chat-session-time mono">{{ formatChatTime(session.createdAt) }}</span>
+            <span class="chat-session-meta">
+              <span
+                v-if="session.running"
+                class="chat-session-running"
+                data-session-running
+              >
+                <span
+                  class="chat-session-running-dot"
+                  aria-hidden="true"
+                ></span>
+                运行中
+              </span>
+              <span class="chat-session-time mono">{{ formatChatTime(session.createdAt) }}</span>
+            </span>
           </button>
         </li>
       </ul>

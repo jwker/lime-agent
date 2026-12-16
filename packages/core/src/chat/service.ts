@@ -48,6 +48,7 @@ export class ChatService {
   private readonly now: () => Date;
   private readonly activeRuns = new Map<string, TurnRecord>();
   private readonly reservedKeys = new Set<string>();
+  private readonly reservationWaiters = new Map<string, Set<() => void>>();
   private closing = false;
   private readonly reservedIdsByAgent = new Map<string, Set<string>>();
 
@@ -66,13 +67,21 @@ export class ChatService {
   }
 
   isRunning(agentId: string, sessionId: string): boolean {
-    return this.activeRuns.has(runKey(agentId, sessionId));
+    const key = runKey(agentId, sessionId);
+    return this.activeRuns.has(key) || this.reservedKeys.has(key);
   }
 
   async cancelTurn(agentId: string, sessionId: string): Promise<boolean> {
     validateSessionId(sessionId);
-    const turn = this.activeRuns.get(runKey(agentId, sessionId));
+    const key = runKey(agentId, sessionId);
+    const turn = this.activeRuns.get(key);
     if (turn === undefined) {
+      if (this.reservedKeys.has(key)) {
+        await this.waitForReservation(key);
+        if (this.activeRuns.has(key)) {
+          return this.cancelTurn(agentId, sessionId);
+        }
+      }
       await loadChatScope(this.ctx, agentId);
       return false;
     }
@@ -126,6 +135,7 @@ export class ChatService {
       released = true;
       if (key !== undefined) {
         this.reservedKeys.delete(key);
+        this.notifyReservationWaiters(key);
       }
       if (sessionId !== undefined) {
         const ids = this.reservedIdsByAgent.get(input.agentId);
@@ -235,6 +245,7 @@ export class ChatService {
       const currentTurn = turn;
       this.activeRuns.set(currentKey, turn);
       activeRecorded = true;
+      this.notifyReservationWaiters(currentKey);
       const handle = await this.driver.createTurn(createInput, (event) => {
         currentTurn.onDriverEvent(event);
       });
@@ -285,6 +296,26 @@ export class ChatService {
       this.reservedIdsByAgent.set(agentId, ids);
     }
     ids.add(sessionId);
+  }
+
+  private waitForReservation(key: string): Promise<void> {
+    return new Promise((resolve) => {
+      let waiters = this.reservationWaiters.get(key);
+      if (waiters === undefined) {
+        waiters = new Set();
+        this.reservationWaiters.set(key, waiters);
+      }
+      waiters.add(resolve);
+    });
+  }
+
+  private notifyReservationWaiters(key: string): void {
+    const waiters = this.reservationWaiters.get(key);
+    if (waiters === undefined) return;
+    this.reservationWaiters.delete(key);
+    for (const resolve of waiters) {
+      resolve();
+    }
   }
 }
 

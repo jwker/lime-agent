@@ -9,6 +9,7 @@ import {
 } from "vue-router";
 import type { AgentConfig } from "../src/api/types.js";
 import ChatComposer from "../src/components/ChatComposer.vue";
+import { RUNNING_POLL_INTERVAL_MS } from "../src/composables/useChat.js";
 import { renderChatMarkdown } from "../src/lib/markdown.js";
 import { formatChatTime } from "../src/lib/time.js";
 import { createAppRouter, routes as appRoutes } from "../src/router.js";
@@ -173,6 +174,7 @@ afterEach(() => {
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("安全 Markdown 渲染", () => {
@@ -1751,5 +1753,436 @@ describe("过程条目展示", () => {
     expect(running.find(".spinner").exists()).toBe(true);
     expect(running.find(".process-meta").text()).toContain("sleep 10");
     expect(running.find("[data-tool-output]").exists()).toBe(false);
+  });
+});
+
+describe("运行中状态与断开恢复", () => {
+  const encoder = new TextEncoder();
+
+  function streamEvent(event: Record<string, unknown>): string {
+    return `event: ${String(event.type)}\ndata: ${JSON.stringify(event)}\n\n`;
+  }
+
+  function controlledStream() {
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({
+      start(next) {
+        controller = next;
+      },
+    });
+    const response = new Response(stream, {
+      status: 200,
+      headers: { "Content-Type": "text/event-stream; charset=utf-8" },
+    });
+    return {
+      response,
+      enqueue(event: Record<string, unknown>) {
+        controller.enqueue(encoder.encode(streamEvent(event)));
+      },
+      fail() {
+        controller.error(new TypeError("network down"));
+      },
+      close() {
+        try {
+          controller.close();
+        } catch {
+          // 流已关闭。
+        }
+      },
+    };
+  }
+
+  function usePollingTimers(): void {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  }
+
+  it("重新打开运行中的会话显示运行状态、不连接事件流，轮询结束后重载历史并恢复输入", async () => {
+    usePollingTimers();
+    const partialItems = [
+      {
+        type: "user_message",
+        id: "u-live",
+        text: "继续写",
+        createdAt: "2026-12-16T10:00:00",
+      },
+      {
+        type: "assistant_message",
+        id: "a-live",
+        text: "已经保存的部分",
+        createdAt: "2026-12-16T10:00:01",
+      },
+    ];
+    const finalItems = [
+      ...partialItems,
+      {
+        type: "assistant_message",
+        id: "a-final",
+        text: "完整回答",
+        createdAt: "2026-12-16T10:01:00",
+      },
+    ];
+    let running = true;
+    const historyUrl = "/api/agents/demo/chat/sessions/s1/messages";
+    const fetchMock = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/chat/sessions": jsonResponse({
+        sessions: [
+          { ...sessions[0]!, running: false },
+          { ...sessions[1]!, running: false },
+        ],
+      }),
+      [historyUrl]: () =>
+        jsonResponse({
+          items: running ? partialItems : finalItems,
+          running,
+        }),
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+
+    expect(countCalls(fetchMock, historyUrl)).toBe(1);
+    expect(wrapper.find("[data-running-notice]").exists()).toBe(true);
+    expect(wrapper.find("[data-running-notice]").text()).toContain("运行中");
+    const statusbar = wrapper.find(".chat-statusbar");
+    expect(statusbar.text()).toContain("运行中");
+    expect(statusbar.find(".chat-status-dot").classes()).toContain("is-running");
+    expect(
+      wrapper.find(".chat-composer textarea").attributes("disabled"),
+    ).toBeDefined();
+    expect(
+      wrapper.find("[data-send-message]").attributes("disabled"),
+    ).toBeDefined();
+    const stopButton = wrapper.find("[data-stop-turn]");
+    expect(stopButton.exists()).toBe(true);
+    expect(stopButton.attributes("disabled")).toBeUndefined();
+    expect(
+      wrapper.find('[data-session-id="s1"] [data-session-running]').exists(),
+    ).toBe(true);
+    expect(
+      wrapper.find('[data-session-id="s2"] [data-session-running]').exists(),
+    ).toBe(false);
+    expect(countCalls(fetchMock, "/api/agents/demo/chat/messages")).toBe(0);
+    expect(wrapper.text()).toContain("已经保存的部分");
+
+    await vi.advanceTimersByTimeAsync(RUNNING_POLL_INTERVAL_MS);
+    await flushPromises();
+    expect(countCalls(fetchMock, historyUrl)).toBe(2);
+    expect(wrapper.find("[data-running-notice]").exists()).toBe(true);
+    expect(wrapper.find("[data-stop-turn]").exists()).toBe(true);
+
+    running = false;
+    await vi.advanceTimersByTimeAsync(RUNNING_POLL_INTERVAL_MS);
+    await flushPromises();
+    expect(countCalls(fetchMock, historyUrl)).toBe(3);
+    expect(wrapper.text()).toContain("完整回答");
+    expect(wrapper.find("[data-running-notice]").exists()).toBe(false);
+    expect(wrapper.find("[data-stop-turn]").exists()).toBe(false);
+    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(
+      wrapper.find(".chat-composer textarea").attributes("disabled"),
+    ).toBeUndefined();
+    expect(
+      wrapper.find('[data-session-id="s1"] [data-session-running]').exists(),
+    ).toBe(false);
+  });
+
+  it("重新打开运行中会话停止后按已保存历史展示并恢复输入", async () => {
+    usePollingTimers();
+    const partialItems = [
+      {
+        type: "user_message",
+        id: "u-stop",
+        text: "继续写",
+        createdAt: "2026-12-16T10:00:00",
+      },
+    ];
+    const finalItems = [
+      ...partialItems,
+      {
+        type: "assistant_message",
+        id: "a-stopped",
+        text: "已停止的回答",
+        createdAt: "2026-12-16T10:00:01",
+      },
+    ];
+    let historyCalls = 0;
+    const historyUrl = "/api/agents/demo/chat/sessions/s1/messages";
+    const cancelUrl = "/api/agents/demo/chat/sessions/s1/cancel";
+    const fetchMock = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/chat/sessions": jsonResponse({
+        sessions: [
+          { ...sessions[0]!, running: false },
+          { ...sessions[1]!, running: true },
+        ],
+      }),
+      [historyUrl]: () => {
+        historyCalls += 1;
+        return jsonResponse({
+          items: historyCalls === 1 ? partialItems : finalItems,
+          running: historyCalls === 1,
+        });
+      },
+      [cancelUrl]: jsonResponse({ cancelled: true }),
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+    expect(wrapper.find("[data-running-notice]").exists()).toBe(true);
+
+    await wrapper.find("[data-stop-turn]").trigger("click");
+    await flushPromises();
+
+    const cancelCall = fetchMock.mock.calls.find(
+      ([input]) => String(input) === cancelUrl,
+    );
+    expect(cancelCall).toBeDefined();
+    expect((cancelCall![1] as RequestInit).method).toBe("POST");
+    expect(countCalls(fetchMock, cancelUrl)).toBe(1);
+    expect(historyCalls).toBe(2);
+    expect(wrapper.text()).toContain("已停止的回答");
+    expect(wrapper.find("[data-running-notice]").exists()).toBe(false);
+    expect(wrapper.find("[data-stop-turn]").exists()).toBe(false);
+    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(
+      wrapper.find(".chat-composer textarea").attributes("disabled"),
+    ).toBeUndefined();
+    expect(
+      wrapper.find('[data-session-id="s1"] [data-session-running]').exists(),
+    ).toBe(false);
+    expect(countCalls(fetchMock, "/api/agents/demo/chat/messages")).toBe(0);
+  });
+
+  it("发送后事件流网络中断不取消回合，进入运行中并轮询至结束重载历史", async () => {
+    usePollingTimers();
+    const historyUrl = "/api/agents/demo/chat/sessions/s1/messages";
+    const cancelUrl = "/api/agents/demo/chat/sessions/s1/cancel";
+    let stream: ReturnType<typeof controlledStream> | undefined;
+    const finalItems = [
+      ...historyItems,
+      {
+        type: "user_message",
+        id: "r-net:user",
+        text: "继续",
+        createdAt: "2026-12-16T10:05:00",
+      },
+      {
+        type: "assistant_message",
+        id: "a-net",
+        text: "后台完成的回答",
+        createdAt: "2026-12-16T10:05:05",
+      },
+    ];
+    let phase: "idle" | "running" | "finished" = "idle";
+    const fetchMock = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/chat/sessions": jsonResponse({ sessions }),
+      [historyUrl]: () => {
+        if (phase === "idle") {
+          return jsonResponse({ items: historyItems, running: false });
+        }
+        if (phase === "running") {
+          return jsonResponse({ items: [], running: true });
+        }
+        return jsonResponse({ items: finalItems, running: false });
+      },
+      "/api/agents/demo/chat/messages": () => {
+        stream = controlledStream();
+        return stream.response;
+      },
+      [cancelUrl]: jsonResponse({ cancelled: true }),
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+    const textarea = wrapper.find(".chat-composer textarea");
+    await textarea.setValue("继续");
+    await textarea.trigger("keydown", { key: "Enter" });
+    await flushPromises();
+
+    stream!.enqueue({
+      type: "turn_start",
+      runId: "r-net",
+      sessionId: "s1",
+      userItem: {
+        type: "user_message",
+        id: "r-net:user",
+        text: "继续",
+        createdAt: "2026-12-16T10:05:00",
+      },
+    });
+    stream!.enqueue({
+      type: "item_start",
+      item: { type: "assistant_message", id: "a-net", text: "" },
+    });
+    stream!.enqueue({
+      type: "item_delta",
+      itemId: "a-net",
+      delta: "后台输",
+    });
+    await flushPromises();
+    expect(wrapper.text()).toContain("后台输");
+
+    phase = "running";
+    stream!.fail();
+    await flushPromises();
+
+    expect(countCalls(fetchMock, cancelUrl)).toBe(0);
+    expect(wrapper.find("[data-running-notice]").exists()).toBe(true);
+    expect(wrapper.find(".chat-statusbar").text()).toContain("运行中");
+    expect(
+      wrapper.find(".chat-composer textarea").attributes("disabled"),
+    ).toBeDefined();
+    expect(wrapper.find("[data-stop-turn]").exists()).toBe(true);
+    expect(wrapper.text()).toContain("后台输");
+    expect(wrapper.findAll('[data-item-type="error"]')).toHaveLength(0);
+    expect(
+      wrapper.find('[data-session-id="s1"] [data-session-running]').exists(),
+    ).toBe(true);
+    expect(countCalls(fetchMock, historyUrl)).toBe(2);
+
+    phase = "finished";
+    await vi.advanceTimersByTimeAsync(RUNNING_POLL_INTERVAL_MS);
+    await flushPromises();
+    expect(countCalls(fetchMock, historyUrl)).toBe(3);
+    expect(wrapper.text()).toContain("后台完成的回答");
+    expect(wrapper.find("[data-running-notice]").exists()).toBe(false);
+    expect(wrapper.find("[data-stop-turn]").exists()).toBe(false);
+    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(
+      wrapper.find(".chat-composer textarea").attributes("disabled"),
+    ).toBeUndefined();
+    expect(
+      wrapper.find('[data-session-id="s1"] [data-session-running]').exists(),
+    ).toBe(false);
+    expect(countCalls(fetchMock, cancelUrl)).toBe(0);
+  });
+
+  it("事件流中断且回合已结束时按历史展示保存内容，不标记错误也不自动重试", async () => {
+    usePollingTimers();
+    const historyUrl = "/api/agents/demo/chat/sessions/s1/messages";
+    let stream: ReturnType<typeof controlledStream> | undefined;
+    const savedItems = [
+      ...historyItems,
+      {
+        type: "user_message",
+        id: "r-eof:user",
+        text: "你好",
+        createdAt: "2026-12-16T10:06:00",
+      },
+      {
+        type: "assistant_message",
+        id: "a-eof",
+        text: "已保存的回答",
+        createdAt: "2026-12-16T10:06:05",
+      },
+    ];
+    let calls = 0;
+    const fetchMock = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/chat/sessions": jsonResponse({ sessions }),
+      [historyUrl]: () => {
+        calls += 1;
+        if (calls === 1) {
+          return jsonResponse({ items: historyItems, running: false });
+        }
+        return jsonResponse({ items: savedItems, running: false });
+      },
+      "/api/agents/demo/chat/messages": () => {
+        stream = controlledStream();
+        return stream.response;
+      },
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+    const textarea = wrapper.find(".chat-composer textarea");
+    await textarea.setValue("你好");
+    await textarea.trigger("keydown", { key: "Enter" });
+    await flushPromises();
+
+    stream!.enqueue({
+      type: "turn_start",
+      runId: "r-eof",
+      sessionId: "s1",
+      userItem: {
+        type: "user_message",
+        id: "r-eof:user",
+        text: "你好",
+        createdAt: "2026-12-16T10:06:00",
+      },
+    });
+    stream!.enqueue({
+      type: "item_start",
+      item: { type: "assistant_message", id: "a-eof", text: "" },
+    });
+    stream!.enqueue({ type: "item_delta", itemId: "a-eof", delta: "半截" });
+    await flushPromises();
+    expect(wrapper.text()).toContain("半截");
+
+    stream!.close();
+    await flushPromises();
+
+    expect(countCalls(fetchMock, historyUrl)).toBe(2);
+    expect(wrapper.text()).toContain("已保存的回答");
+    expect(wrapper.findAll('[data-item-type="error"]')).toHaveLength(0);
+    expect(wrapper.find("[data-running-notice]").exists()).toBe(false);
+    expect(wrapper.find("[data-stop-turn]").exists()).toBe(false);
+    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(
+      wrapper.find(".chat-composer textarea").attributes("disabled"),
+    ).toBeUndefined();
+    expect(countCalls(fetchMock, "/api/agents/demo/chat/messages")).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(RUNNING_POLL_INTERVAL_MS * 3);
+    await flushPromises();
+    expect(countCalls(fetchMock, historyUrl)).toBe(2);
+  });
+
+  it("发送请求阶段网络失败时显示错误并恢复空闲，不残留运行标记", async () => {
+    usePollingTimers();
+    const fetchMock = mockFetch({
+      ...standardHandlers(),
+      "/api/agents/demo/chat/messages": () => {
+        throw new Error("offline");
+      },
+      "/api/agents/demo/chat/sessions/s1/cancel": jsonResponse({
+        cancelled: false,
+      }),
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+    const textarea = wrapper.find(".chat-composer textarea");
+    await textarea.setValue("离线发送");
+    await textarea.trigger("keydown", { key: "Enter" });
+    await flushPromises();
+
+    expect(wrapper.find('[data-item-type="error"]').text()).toContain(
+      "无法连接服务器",
+    );
+    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(
+      wrapper.find(".chat-composer textarea").attributes("disabled"),
+    ).toBeUndefined();
+    expect(wrapper.find("[data-running-notice]").exists()).toBe(false);
+    expect(
+      wrapper.find('[data-session-id="s1"] [data-session-running]').exists(),
+    ).toBe(false);
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/chat/sessions/s1/messages"),
+    ).toBe(1);
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/chat/sessions/s1/cancel"),
+    ).toBe(0);
+  });
+
+  it("卸载对话页后停止运行状态轮询", async () => {
+    usePollingTimers();
+    const historyUrl = "/api/agents/demo/chat/sessions/s1/messages";
+    const fetchMock = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/chat/sessions": jsonResponse({ sessions }),
+      [historyUrl]: jsonResponse({ items: [], running: true }),
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+    expect(countCalls(fetchMock, historyUrl)).toBe(1);
+
+    wrappers.pop();
+    wrapper.unmount();
+    await vi.advanceTimersByTimeAsync(RUNNING_POLL_INTERVAL_MS * 2);
+    await flushPromises();
+    expect(countCalls(fetchMock, historyUrl)).toBe(1);
   });
 });

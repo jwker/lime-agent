@@ -597,3 +597,74 @@ describe("取消接口", () => {
     });
   });
 });
+
+describe("运行中历史状态", () => {
+  it("会话列表和已有会话历史携带 running 标记，运行中未落盘的新会话返回空历史", async () => {
+    const { ctx } = await setupAgent();
+    const driver = new FakeDriver();
+    const service = new ChatService({ ctx, driver });
+    const app = createApiApp({
+      ctx,
+      token: TOKEN,
+      chatDriver: driver,
+      chatService: service,
+    });
+    const existing = await service.startTurn({
+      agentId: "demo",
+      sessionId: "s1",
+      message: "运行中",
+    });
+    const fresh = await service.startTurn({
+      agentId: "demo",
+      message: "新会话",
+    });
+
+    const listResponse = await app.request("/api/agents/demo/chat/sessions", {
+      headers: headers(),
+    });
+    expect(listResponse.status).toBe(200);
+    const listBody = (await listResponse.json()) as {
+      sessions: Array<{ id: string; running: boolean }>;
+    };
+    expect(
+      Object.fromEntries(
+        listBody.sessions.map((session) => [session.id, session.running]),
+      ),
+    ).toEqual({ s1: true, s2: false });
+
+    const existingHistory = await app.request(
+      "/api/agents/demo/chat/sessions/s1/messages",
+      { headers: headers() },
+    );
+    expect(existingHistory.status).toBe(200);
+    expect(await existingHistory.json()).toEqual({
+      items: [],
+      running: true,
+    });
+
+    const freshHistory = await app.request(
+      `/api/agents/demo/chat/sessions/${fresh.sessionId}/messages`,
+      { headers: headers() },
+    );
+    expect(freshHistory.status).toBe(200);
+    expect(await freshHistory.json()).toEqual({
+      items: [],
+      running: true,
+    });
+
+    for (const turn of [existing, fresh]) {
+      const driverTurn = driver.turns.find(
+        (entry) => entry.input.sessionId === turn.sessionId,
+      )!;
+      driverTurn.finish([
+        {
+          type: "turn_end",
+          runId: turn.runId,
+          status: "completed",
+        },
+      ]);
+    }
+    await Promise.all([existing.done, fresh.done]);
+  });
+});
+

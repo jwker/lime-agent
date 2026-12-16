@@ -32,8 +32,13 @@ export function registerChatRoutes(
     });
   const driver = options.driver ?? service.chatDriver;
 
+  const isRunning = (agentId: string, sessionId: string): boolean =>
+    service.isRunning(agentId, sessionId);
+
   app.get("/api/agents/:id/chat/sessions", async (c) => {
-    const sessions = await listChatSessions(ctx, c.req.param("id"));
+    const sessions = await listChatSessions(ctx, c.req.param("id"), {
+      isRunning,
+    });
     return c.json({ sessions });
   });
 
@@ -45,6 +50,7 @@ export function registerChatRoutes(
       agentId: c.req.param("id"),
       sessionId: c.req.param("sessionId"),
       driver,
+      isRunning,
       ...(before === undefined ? {} : { before }),
       ...(limit === undefined ? {} : { limit }),
     });

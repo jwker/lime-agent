@@ -45,6 +45,7 @@ const {
   clearHistory,
   stopTurn,
   sendMessage,
+  dispose,
 } = useChat();
 
 function routeParam(value: string | string[] | undefined): string {
@@ -186,6 +187,7 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener("keydown", onWindowKeydown);
   agentSeq += 1;
+  dispose();
 });
 </script>
 
@@ -280,6 +282,16 @@ onUnmounted(() => {
               @retry="retryHistory"
               @load-earlier="handleLoadEarlier"
             />
+          </div>
+
+          <div
+            v-if="running && !sending"
+            class="chat-running-notice"
+            data-running-notice
+            role="status"
+          >
+            <span class="chat-running-dot" aria-hidden="true"></span>
+            <span>回合运行中，刷新或断开页面不会中断任务。</span>
           </div>
 
           <ChatComposer

@@ -2,6 +2,7 @@ export interface ChatSessionSummary {
   id: string;
   name: string;
   createdAt: string;
+  running: boolean;
 }
 
 export interface ChatSessionsResponse {

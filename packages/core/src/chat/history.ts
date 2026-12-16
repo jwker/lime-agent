@@ -16,6 +16,11 @@ export interface ChatSessionSummary {
   id: string;
   name: string;
   createdAt: string;
+  running: boolean;
+}
+
+export interface ChatSessionQueryOptions {
+  isRunning?: (agentId: string, sessionId: string) => boolean;
 }
 
 export interface ChatHistoryResult {
@@ -27,6 +32,7 @@ export interface ChatHistoryResult {
 export async function listChatSessions(
   ctx: CoreContext,
   agentId: string,
+  options: ChatSessionQueryOptions = {},
 ): Promise<ChatSessionSummary[]> {
   const { workspace } = await resolveChatWorkspace(ctx, agentId);
   const sessions = await listSessions(ctx, agentId, { cwd: workspace });
@@ -34,6 +40,7 @@ export async function listChatSessions(
     id: session.id,
     name: session.name ?? session.id,
     createdAt: session.createdAt,
+    running: options.isRunning?.(agentId, session.id) ?? false,
   }));
 }
 
@@ -135,16 +142,31 @@ export async function readChatHistory(input: {
   driver: ChatDriver;
   before?: string;
   limit?: number;
+  isRunning?: (agentId: string, sessionId: string) => boolean;
 }): Promise<ChatHistoryResult> {
   normalizeHistoryLimit(input.limit);
   if (input.before !== undefined) {
     decodeHistoryCursor(input.before);
   }
-  const resolved = await resolveChatSession(
-    input.ctx,
-    input.agentId,
-    input.sessionId,
-  );
+  validateSessionId(input.sessionId);
+  const running = input.isRunning?.(input.agentId, input.sessionId) ?? false;
+  let resolved: ResolvedChatSession;
+  try {
+    resolved = await resolveChatSession(
+      input.ctx,
+      input.agentId,
+      input.sessionId,
+    );
+  } catch (error) {
+    if (
+      running &&
+      error instanceof LimeError &&
+      error.code === "CHAT_SESSION_NOT_FOUND"
+    ) {
+      return { items: [], running: true };
+    }
+    throw error;
+  }
   const page: HistoryPage = await input.driver.readHistory({
     agentId: input.agentId,
     sessionId: input.sessionId,
@@ -157,7 +179,7 @@ export async function readChatHistory(input: {
       ...(input.before === undefined ? {} : { before: input.before }),
       ...(input.limit === undefined ? {} : { limit: input.limit }),
     }),
-    running: false,
+    running,
   };
 }
 

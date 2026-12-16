@@ -1697,6 +1697,28 @@ body.avatars-mark .avatar.has-img svg {
   -webkit-line-clamp: 2;
 }
 
+.chat-session-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.chat-session-running {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--green-fg);
+}
+
+.chat-session-running-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
 .chat-session-time {
   font-size: 11px;
   color: var(--ink-3);
@@ -2196,6 +2218,25 @@ body.avatars-mark .avatar.has-img svg {
   padding: 12px 24px;
   border-top: 1px solid var(--line);
   background: var(--surface);
+}
+
+.chat-running-notice {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 24px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-2);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.chat-running-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green-fg);
 }
 
 .chat-composer-input {

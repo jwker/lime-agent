@@ -137,11 +137,13 @@ describe("对话会话列表接口", () => {
           id: "newer",
           name: "最新的消息",
           createdAt: "2026-12-15T09:30:00.000Z",
+          running: false,
         },
         {
           id: "older",
           name: "较早的消息",
           createdAt: "2026-12-14T08:00:00.000Z",
+          running: false,
         },
       ],
     });
@@ -149,7 +151,12 @@ describe("对话会话列表接口", () => {
     expect(text).not.toContain(ctx.root);
     expect(text).not.toContain(workspaceDir(ctx, "demo"));
     for (const session of body.sessions) {
-      expect(Object.keys(session).sort()).toEqual(["createdAt", "id", "name"]);
+      expect(Object.keys(session).sort()).toEqual([
+        "createdAt",
+        "id",
+        "name",
+        "running",
+      ]);
     }
   });
 

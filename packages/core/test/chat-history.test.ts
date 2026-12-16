@@ -176,16 +176,52 @@ describe("listChatSessions", () => {
         id: "newer",
         name: "命名会话",
         createdAt: "2026-12-15T10:00:00.000Z",
+        running: false,
       },
       {
         id: "older",
         name: "较早会话",
         createdAt: "2026-12-14T10:00:00.000Z",
+        running: false,
       },
     ]);
     for (const session of sessions) {
-      expect(Object.keys(session).sort()).toEqual(["createdAt", "id", "name"]);
+      expect(Object.keys(session).sort()).toEqual([
+        "createdAt",
+        "id",
+        "name",
+        "running",
+      ]);
     }
+  });
+
+  it("根据活动运行回调标记会话 running", async () => {
+    const temp = await setupAgent();
+    const workspace = await realpath(workspaceDir(temp.ctx, "demo"));
+    const root = sessionsDir(temp.ctx, "demo");
+    await mkdir(root, { recursive: true });
+    await writeSessionFile(join(root, "active.jsonl"), {
+      id: "active",
+      timestamp: "2026-12-15T10:00:00.000Z",
+      cwd: workspace,
+      userText: "运行中",
+    });
+    await writeSessionFile(join(root, "idle.jsonl"), {
+      id: "idle",
+      timestamp: "2026-12-14T10:00:00.000Z",
+      cwd: workspace,
+      userText: "空闲",
+    });
+
+    const sessions = await listChatSessions(temp.ctx, "demo", {
+      isRunning: (agentId, sessionId) =>
+        agentId === "demo" && sessionId === "active",
+    });
+
+    expect(sessions.map((session) => [session.id, session.running])).toEqual([
+      ["active", true],
+      ["idle", false],
+    ]);
   });
 
   it("Agent 不存在时返回 AGENT_NOT_FOUND", async () => {
@@ -365,6 +401,49 @@ describe("readChatHistory", () => {
       nextCursor: expect.any(String),
       running: false,
     });
+  });
+
+  it("传入活动运行回调时返回 running 标记，未落盘的新会话返回空历史", async () => {
+    const temp = await setupAgent();
+    const root = sessionsDir(temp.ctx, "demo");
+    await mkdir(root, { recursive: true });
+    const driver: ChatDriver = {
+      async readHistory() {
+        return { items: [] };
+      },
+      async createTurn() {
+        throw new Error("unexpected createTurn");
+      },
+    };
+
+    const fresh = await readChatHistory({
+      ctx: temp.ctx,
+      agentId: "demo",
+      sessionId: "agent-demo-fresh",
+      driver,
+      isRunning: (agentId, sessionId) =>
+        agentId === "demo" && sessionId === "agent-demo-fresh",
+    });
+    expect(fresh).toEqual({ items: [], running: true });
+
+    await expect(
+      readChatHistory({
+        ctx: temp.ctx,
+        agentId: "demo",
+        sessionId: "agent-demo-fresh",
+        driver,
+      }),
+    ).rejects.toMatchObject({ code: "CHAT_SESSION_NOT_FOUND" });
+
+    await expect(
+      readChatHistory({
+        ctx: temp.ctx,
+        agentId: "demo",
+        sessionId: "bad/id",
+        driver,
+        isRunning: () => true,
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_SESSION_ID" });
   });
 });
 

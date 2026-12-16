@@ -7,13 +7,21 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly hint?: string;
+  readonly phase?: "request" | "stream";
 
-  constructor(status: number, code: string, message: string, hint?: string) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    hint?: string,
+    phase?: "request" | "stream",
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.hint = hint;
+    this.phase = phase;
   }
 }
 
@@ -52,6 +60,8 @@ function networkError(): ApiError {
     0,
     "NETWORK_ERROR",
     "无法连接服务器，请确认 lime serve 正在运行。",
+    undefined,
+    "request",
   );
 }
 
@@ -158,6 +168,7 @@ export interface StreamChatMessageInput {
   message: string;
   onEvent: (event: ChatEvent) => void;
   token?: string | null;
+  signal?: AbortSignal;
 }
 
 export interface StreamChatMessageResult {
@@ -183,6 +194,7 @@ export async function streamChatMessage(
             : { sessionId: input.sessionId }),
           message: input.message,
         }),
+        ...(input.signal === undefined ? {} : { signal: input.signal }),
       },
     );
   } catch {
@@ -220,7 +232,13 @@ export async function streamChatMessage(
       try {
         result = await reader.read();
       } catch {
-        throw new ApiError(0, "NETWORK_ERROR", "事件流连接中断。");
+        throw new ApiError(
+          0,
+          "NETWORK_ERROR",
+          "事件流连接中断。",
+          undefined,
+          "stream",
+        );
       }
       if (result.done) {
         emit(parser.pushText(decoder.decode()));
