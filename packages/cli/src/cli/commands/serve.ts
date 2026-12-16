@@ -163,6 +163,10 @@ export async function serveCommand(
   }
   lines += `访问令牌：${resolved.token}\n`;
   lines += tokenSourceLine(resolved);
+  lines +=
+    "权限提示：访问令牌同时拥有 Agent 管理和运行权限，可让 Agent 按配置的工具读写文件、执行命令和访问网络。\n";
+  lines +=
+    "Web 对话不提供逐工具审批；请只在可信环境使用，并只配置可信的扩展和技能。\n";
   writeOut(lines);
 
   await waitForShutdown(signalTarget, () => running.close());

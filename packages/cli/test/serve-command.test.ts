@@ -98,6 +98,12 @@ describe("serveCommand", () => {
     expect(output).toContain(
       `令牌保存在：${join(temp.root, "server-token")}`,
     );
+    expect(output).toContain(
+      "访问令牌同时拥有 Agent 管理和运行权限，可让 Agent 按配置的工具读写文件、执行命令和访问网络",
+    );
+    expect(output).toContain(
+      "Web 对话不提供逐工具审批；请只在可信环境使用，并只配置可信的扩展和技能",
+    );
     expect(stderr.join("")).toBe("");
   });
 
