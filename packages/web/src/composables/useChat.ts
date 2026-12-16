@@ -57,6 +57,7 @@ export function useChat() {
   const sending = ref(false);
   const stopping = ref(false);
   const currentSessionId = ref<string | null>(null);
+  const retryableErrorIds = ref<string[]>([]);
 
   let sessionsSeq = 0;
   let historySeq = 0;
@@ -68,6 +69,18 @@ export function useChat() {
   let activeStreamView: number | null = null;
   let activeStreamController: AbortController | null = null;
   let streamToken = 0;
+  const retryTextById = new Map<string, string>();
+
+  function clearRetryableErrors(): void {
+    retryTextById.clear();
+    retryableErrorIds.value = [];
+  }
+
+  function registerRetryText(errorId: string, message: string): void {
+    if (retryTextById.has(errorId)) return;
+    retryTextById.set(errorId, message);
+    retryableErrorIds.value = [...retryableErrorIds.value, errorId];
+  }
 
   function updateSessionRunning(sessionId: string, isRunning: boolean): void {
     const index = sessions.value.findIndex(
@@ -101,6 +114,7 @@ export function useChat() {
     sessionId: string,
     response: ChatHistoryResponse,
   ): void {
+    clearRetryableErrors();
     historyItems.value = response.items;
     nextCursor.value = response.nextCursor ?? null;
     running.value = response.running;
@@ -113,6 +127,7 @@ export function useChat() {
     response: ChatHistoryResponse,
   ): void {
     stopRunningPoll();
+    clearRetryableErrors();
     viewSeq += 1;
     historySeq += 1;
     earlierSeq += 1;
@@ -215,6 +230,7 @@ export function useChat() {
     running.value = false;
     sending.value = false;
     stopping.value = false;
+    clearRetryableErrors();
     try {
       const response = await apiRequest<ChatHistoryResponse>(
         chatHistoryPath(agentId, sessionId),
@@ -273,6 +289,7 @@ export function useChat() {
   function clearHistory(): void {
     stopRunningPoll();
     abortActiveStream();
+    clearRetryableErrors();
     viewSeq += 1;
     historySeq += 1;
     earlierSeq += 1;
@@ -314,18 +331,24 @@ export function useChat() {
     caught: unknown,
     fallbackMessage: string,
     fallbackCode: string,
+    retryText?: string,
   ): void {
     if (caught instanceof ApiError && caught.status === 401) return;
     const description = describeError(caught, fallbackMessage);
     appendLocalError(
       description.message,
       caught instanceof ApiError ? caught.code : fallbackCode,
+      retryText,
     );
   }
 
-  function appendLocalError(message: string, code?: string): void {
+  function appendLocalError(
+    message: string,
+    code?: string,
+    retryText?: string,
+  ): string {
     const id = `local-error:${localErrorSeq++}`;
-    if (historyItems.value.some((item) => item.id === id)) return;
+    if (historyItems.value.some((item) => item.id === id)) return id;
     historyItems.value = [
       ...historyItems.value,
       {
@@ -335,6 +358,10 @@ export function useChat() {
         ...(code === undefined ? {} : { code }),
       },
     ];
+    if (retryText !== undefined) {
+      registerRetryText(id, retryText);
+    }
+    return id;
   }
 
   function applyEvent(
@@ -343,6 +370,7 @@ export function useChat() {
       agentId: string;
       requestedSessionId: string | null;
       options: SendMessageOptions;
+      retryMessage?: string;
     },
   ): void {
     switch (event.type) {
@@ -369,6 +397,9 @@ export function useChat() {
         break;
       case "error":
         upsertItem(event.item);
+        if (context.retryMessage !== undefined) {
+          registerRetryText(event.item.id, context.retryMessage);
+        }
         break;
       case "turn_end": {
         const endedSessionId = currentSessionId.value;
@@ -510,7 +541,12 @@ export function useChat() {
               }
               return;
             }
-            applyEvent(event, { agentId, requestedSessionId, options });
+            applyEvent(event, {
+              agentId,
+              requestedSessionId,
+              options,
+              retryMessage: message,
+            });
           },
         });
         if (!sawTurnEnd) interrupted = true;
@@ -534,6 +570,7 @@ export function useChat() {
             failure,
             "发送消息失败。",
             "SEND_CHAT_MESSAGE_FAILED",
+            message,
           );
           running.value = false;
           if (sessionId !== null) {
@@ -548,9 +585,10 @@ export function useChat() {
               interruptionError,
               "发送消息失败。",
               "SEND_CHAT_MESSAGE_FAILED",
+              message,
             );
           } else {
-            appendLocalError("事件流意外结束。", "INVALID_RESPONSE");
+            appendLocalError("事件流意外结束。", "INVALID_RESPONSE", message);
           }
         } else {
           if (activeStreamView === streamView) {
@@ -580,6 +618,17 @@ export function useChat() {
     }
   }
 
+  async function retryFailedTurn(
+    agentId: string,
+    errorId: string,
+    options: SendMessageOptions = {},
+  ): Promise<void> {
+    if (sending.value || running.value) return;
+    const message = retryTextById.get(errorId);
+    if (message === undefined) return;
+    await sendMessage(agentId, currentSessionId.value, message, options);
+  }
+
   function dispose(): void {
     stopRunningPoll();
     abortActiveStream();
@@ -604,12 +653,14 @@ export function useChat() {
     sending,
     stopping,
     currentSessionId,
+    retryableErrorIds,
     loadSessions,
     loadHistory,
     loadEarlier,
     clearHistory,
     stopTurn,
     sendMessage,
+    retryFailedTurn,
     dispose,
   };
 }

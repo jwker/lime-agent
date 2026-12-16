@@ -929,8 +929,13 @@ describe("对话发送与流式显示", () => {
     expect(wrapper.text()).toContain("继续问");
     const errorRow = wrapper.find('[data-item-type="error"]');
     expect(errorRow.exists()).toBe(true);
-    expect(errorRow.text()).toBe("模型调用失败。");
+    expect(errorRow.find(".error-title").text()).toBe("本回合运行失败");
+    expect(errorRow.find(".error-message").text()).toBe("模型调用失败。");
+    expect(errorRow.find(".error-code").text()).toBe("MODEL_ERROR");
+    expect(errorRow.find("[data-retry-error]").exists()).toBe(true);
+    expect(errorRow.find("[data-retry-error]").attributes("disabled")).toBeUndefined();
     expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(countCalls(fetchMock, "/api/agents/demo/chat/messages")).toBe(1);
     expect(
       countCalls(fetchMock, "/api/agents/demo/chat/sessions/s1/messages"),
     ).toBe(historyCallsBefore);
@@ -941,6 +946,292 @@ describe("对话发送与流式显示", () => {
       "user_message",
       "error",
     ]);
+  });
+
+  it("失败保留部分输出并在末尾显示错误卡片，重试以同一消息开启新回合并恢复状态", async () => {
+    const streams: Array<ReturnType<typeof sseResponse>> = [];
+    const fetchMock = mockFetch({
+      ...standardHandlers(),
+      "/api/agents/demo/chat/messages": () => {
+        const stream = sseResponse();
+        streams.push(stream);
+        return stream.response;
+      },
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+
+    const textarea = wrapper.find(".chat-composer textarea");
+    await textarea.setValue("继续问");
+    await wrapper.find("[data-send-message]").trigger("click");
+    await flushPromises();
+    expect(streams).toHaveLength(1);
+
+    streams[0]!.enqueue({
+      type: "turn_start",
+      runId: "r2",
+      sessionId: "s1",
+      userItem: {
+        type: "user_message",
+        id: "r2:user",
+        text: "继续问",
+        createdAt: "2026-12-16T10:01:00",
+      },
+    });
+    streams[0]!.enqueue({
+      type: "item_start",
+      item: { type: "assistant_message", id: "a-partial", text: "" },
+    });
+    streams[0]!.enqueue({
+      type: "item_delta",
+      itemId: "a-partial",
+      delta: "部分回答",
+    });
+    streams[0]!.enqueue({
+      type: "item_end",
+      item: { type: "assistant_message", id: "a-partial", text: "部分回答" },
+    });
+    streams[0]!.enqueue({
+      type: "error",
+      item: {
+        type: "error",
+        id: "r2:error:0",
+        message: "模型调用失败：请求超时。",
+        code: "MODEL_ERROR",
+      },
+    });
+    streams[0]!.enqueue({
+      type: "turn_end",
+      runId: "r2",
+      status: "failed",
+    });
+    streams[0]!.close();
+    await flushPromises();
+    await nextTick();
+
+    let rows = wrapper.findAll(".chat-row[data-item-type]");
+    expect(rows.map((row) => row.attributes("data-item-type"))).toEqual([
+      "user_message",
+      "assistant_message",
+      "user_message",
+      "assistant_message",
+      "error",
+    ]);
+    expect(rows[3]!.text()).toBe("部分回答");
+    expect(rows[4]!.find(".error-title").text()).toBe("本回合运行失败");
+    expect(rows[4]!.find(".error-message").text()).toBe(
+      "模型调用失败：请求超时。",
+    );
+    expect(rows[4]!.find(".error-code").text()).toBe("MODEL_ERROR");
+    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(wrapper.find(".chat-status-dot").classes()).not.toContain(
+      "is-running",
+    );
+    expect(
+      wrapper.find(".chat-composer textarea").attributes("disabled"),
+    ).toBeUndefined();
+    // 失败后不自动重试。
+    expect(countCalls(fetchMock, "/api/agents/demo/chat/messages")).toBe(1);
+
+    let retryButton = wrapper.find("[data-retry-error]");
+    expect(retryButton.attributes("disabled")).toBeUndefined();
+    await retryButton.trigger("click");
+    await flushPromises();
+
+    expect(countCalls(fetchMock, "/api/agents/demo/chat/messages")).toBe(2);
+    expect(streams).toHaveLength(2);
+    const postCalls = fetchMock.mock.calls.filter(
+      ([input]) => String(input) === "/api/agents/demo/chat/messages",
+    );
+    const retryBody = JSON.parse(
+      String((postCalls[1]![1] as RequestInit).body),
+    );
+    expect(retryBody).toEqual({ sessionId: "s1", message: "继续问" });
+    expect(Object.keys(retryBody).sort()).toEqual(["message", "sessionId"]);
+    expect(wrapper.find(".chat-statusbar").text()).toContain("运行中");
+    expect(wrapper.find(".chat-status-dot").classes()).toContain(
+      "is-running",
+    );
+    expect(
+      wrapper.find(".chat-composer textarea").attributes("disabled"),
+    ).toBeDefined();
+    retryButton = wrapper.find("[data-retry-error]");
+    expect(retryButton.attributes("disabled")).toBeDefined();
+    // 重试运行期间再次触发不会重复创建回合。
+    await retryButton.trigger("click");
+    await flushPromises();
+    expect(countCalls(fetchMock, "/api/agents/demo/chat/messages")).toBe(2);
+
+    streams[1]!.enqueue({
+      type: "turn_start",
+      runId: "r3",
+      sessionId: "s1",
+      userItem: {
+        type: "user_message",
+        id: "r3:user",
+        text: "继续问",
+        createdAt: "2026-12-16T10:02:00",
+      },
+    });
+    streams[1]!.enqueue({
+      type: "item_start",
+      item: { type: "assistant_message", id: "a-success", text: "" },
+    });
+    streams[1]!.enqueue({
+      type: "item_delta",
+      itemId: "a-success",
+      delta: "成功回答",
+    });
+    streams[1]!.enqueue({
+      type: "item_end",
+      item: { type: "assistant_message", id: "a-success", text: "成功回答" },
+    });
+    streams[1]!.enqueue({
+      type: "turn_end",
+      runId: "r3",
+      status: "completed",
+    });
+    streams[1]!.close();
+    await flushPromises();
+    await nextTick();
+
+    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(
+      wrapper.find(".chat-composer textarea").attributes("disabled"),
+    ).toBeUndefined();
+    expect(countCalls(fetchMock, "/api/agents/demo/chat/messages")).toBe(2);
+    rows = wrapper.findAll(".chat-row[data-item-type]");
+    expect(rows.map((row) => row.attributes("data-item-type"))).toEqual([
+      "user_message",
+      "assistant_message",
+      "user_message",
+      "assistant_message",
+      "error",
+      "user_message",
+      "assistant_message",
+    ]);
+    expect(wrapper.text()).toContain("部分回答");
+    expect(wrapper.text()).toContain("成功回答");
+    expect(wrapper.find("[data-retry-error]").attributes("disabled")).toBeUndefined();
+  });
+
+  it("发送前普通 JSON 失败也可以按同一消息重试并重新进入运行状态", async () => {
+    let attempts = 0;
+    let stream: ReturnType<typeof sseResponse> | undefined;
+    const fetchMock = mockFetch({
+      ...standardHandlers(),
+      "/api/agents/demo/chat/messages": () => {
+        attempts += 1;
+        if (attempts === 1) {
+          return jsonResponse(
+            {
+              error: {
+                code: "CHAT_TURN_START_FAILED",
+                message: "准备失败：模型凭据缺失。",
+              },
+            },
+            500,
+          );
+        }
+        stream = sseResponse();
+        return stream.response;
+      },
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+
+    const textarea = wrapper.find(".chat-composer textarea");
+    await textarea.setValue("准备重试");
+    await textarea.trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    await nextTick();
+
+    const errorRow = wrapper.find('[data-item-type="error"]');
+    expect(errorRow.find(".error-title").text()).toBe("本回合运行失败");
+    expect(errorRow.find(".error-message").text()).toContain(
+      "准备失败：模型凭据缺失。",
+    );
+    expect(errorRow.find(".error-code").text()).toBe("CHAT_TURN_START_FAILED");
+    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(countCalls(fetchMock, "/api/agents/demo/chat/messages")).toBe(1);
+
+    await wrapper.find("[data-retry-error]").trigger("click");
+    await flushPromises();
+    expect(countCalls(fetchMock, "/api/agents/demo/chat/messages")).toBe(2);
+    const postCalls = fetchMock.mock.calls.filter(
+      ([input]) => String(input) === "/api/agents/demo/chat/messages",
+    );
+    expect(JSON.parse(String((postCalls[1]![1] as RequestInit).body))).toEqual({
+      sessionId: "s1",
+      message: "准备重试",
+    });
+    expect(wrapper.find(".chat-statusbar").text()).toContain("运行中");
+
+    stream!.enqueue({
+      type: "turn_start",
+      runId: "r2",
+      sessionId: "s1",
+      userItem: {
+        type: "user_message",
+        id: "r2:user",
+        text: "准备重试",
+        createdAt: "2026-12-16T10:03:00",
+      },
+    });
+    stream!.enqueue({ type: "turn_end", runId: "r2", status: "completed" });
+    stream!.close();
+    await flushPromises();
+    await nextTick();
+    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+  });
+
+  it("重新加载会话历史后不保留之前页面的错误项和重试入口", async () => {
+    let stream: ReturnType<typeof sseResponse> | undefined;
+    const fetchMock = mockFetch({
+      ...standardHandlers(),
+      "/api/agents/demo/chat/messages": () => {
+        stream = sseResponse();
+        return stream.response;
+      },
+    });
+    const { wrapper, router } = await mountChat("/agents/demo/chat/s1");
+    const textarea = wrapper.find(".chat-composer textarea");
+    await textarea.setValue("失败一次");
+    await textarea.trigger("keydown", { key: "Enter" });
+    await flushPromises();
+
+    stream!.enqueue({
+      type: "turn_start",
+      runId: "r2",
+      sessionId: "s1",
+      userItem: {
+        type: "user_message",
+        id: "r2:user",
+        text: "失败一次",
+        createdAt: "2026-12-16T10:04:00",
+      },
+    });
+    stream!.enqueue({
+      type: "error",
+      item: {
+        type: "error",
+        id: "r2:error:0",
+        message: "模型调用失败。",
+        code: "MODEL_ERROR",
+      },
+    });
+    stream!.enqueue({ type: "turn_end", runId: "r2", status: "failed" });
+    stream!.close();
+    await flushPromises();
+    expect(wrapper.find('[data-item-type="error"]').exists()).toBe(true);
+
+    await router.push("/agents/demo/chat/s2");
+    await flushPromises();
+    expect(wrapper.find('[data-item-type="error"]').exists()).toBe(false);
+    await router.push("/agents/demo/chat/s1");
+    await flushPromises();
+    expect(wrapper.find('[data-item-type="error"]').exists()).toBe(false);
+    expect(wrapper.find("[data-retry-error]").exists()).toBe(false);
+    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(countCalls(fetchMock, "/api/agents/demo/chat/messages")).toBe(1);
   });
 
   it("流式发送中切换会话后，原会话事件不会写入当前会话", async () => {

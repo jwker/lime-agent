@@ -2,12 +2,18 @@ import type { CoreContext } from "../context.js";
 import { LimeError, errorMessage } from "../errors.js";
 import { createRunLogger, type RunLogger } from "../logs.js";
 import { logsDir } from "../paths.js";
+import { resolveUserPiDir } from "../runtime/launch-config.js";
 import {
   listSessions,
   newSessionId,
   validateSessionId,
 } from "../sessions.js";
 import { findChatSession, loadChatScope } from "./history.js";
+import {
+  sanitizeChatError,
+  sanitizeChatErrorMessage,
+  type SanitizeChatErrorOptions,
+} from "./sanitize.js";
 import type {
   ChatDriver,
   ChatEvent,
@@ -152,6 +158,16 @@ export class ChatService {
     let loggerStarted = false;
     let turn: TurnRecord | undefined;
     let activeRecorded = false;
+    const env = this.env ?? process.env;
+    const baseSanitizeOptions: SanitizeChatErrorOptions = {
+      env,
+      paths: [
+        this.ctx.root,
+        this.userConfigDir,
+        ...(this.userConfigDir === undefined ? [resolveUserPiDir(env)] : []),
+      ],
+    };
+    let sanitizeOptions: SanitizeChatErrorOptions = baseSanitizeOptions;
 
     try {
       if (sessionId !== undefined) {
@@ -163,6 +179,15 @@ export class ChatService {
       const scope = await loadChatScope(this.ctx, input.agentId);
       this.ensureOpen();
       const { config, runContext, workspace, sessionDir } = scope;
+      sanitizeOptions = {
+        ...baseSanitizeOptions,
+        paths: [
+          ...(baseSanitizeOptions.paths ?? []),
+          workspace,
+          sessionDir,
+          runContext.workingDirectory,
+        ],
+      };
       let sessionPath: string | undefined;
 
       const sessions = await listSessions(this.ctx, input.agentId, {
@@ -216,6 +241,7 @@ export class ChatService {
         ...(sessionPath === undefined ? {} : { sessionPath }),
         logger: currentLogger,
         userItem: runUserItem,
+        sanitizeOptions,
         onFinished: () => {
           if (this.activeRuns.get(currentKey) === turn) {
             this.activeRuns.delete(currentKey);
@@ -273,7 +299,7 @@ export class ChatService {
         }
         releaseReservation();
       }
-      throw error;
+      throw sanitizeChatError(error, sanitizeOptions);
     }
   }
 
@@ -328,6 +354,7 @@ class TurnRecord implements ChatTurn {
 
   private readonly logger: RunLogger;
   private readonly userItem: UserMessageItem;
+  private readonly sanitizeOptions: SanitizeChatErrorOptions;
   private readonly onFinished: () => void;
   private readonly published: ChatEvent[] = [];
   private readonly incoming: ChatEvent[] = [];
@@ -347,6 +374,7 @@ class TurnRecord implements ChatTurn {
     sessionPath?: string;
     logger: RunLogger;
     userItem: UserMessageItem;
+    sanitizeOptions: SanitizeChatErrorOptions;
     onFinished: () => void;
   }) {
     this.runId = input.runId;
@@ -357,6 +385,7 @@ class TurnRecord implements ChatTurn {
     }
     this.logger = input.logger;
     this.userItem = input.userItem;
+    this.sanitizeOptions = input.sanitizeOptions;
     this.onFinished = input.onFinished;
     let resolveDone = (): void => {};
     this.done = new Promise<void>((resolve) => {
@@ -387,11 +416,24 @@ class TurnRecord implements ChatTurn {
 
   onDriverEvent(event: ChatEvent): void {
     if (event.type === "turn_start") return;
+    const sanitized =
+      event.type === "error"
+        ? {
+            ...event,
+            item: {
+              ...event.item,
+              message: sanitizeChatErrorMessage(
+                event.item.message,
+                this.sanitizeOptions,
+              ),
+            },
+          }
+        : event;
     if (!this.started) {
-      this.incoming.push(event);
+      this.incoming.push(sanitized);
       return;
     }
-    this.publish(event);
+    this.publish(sanitized);
   }
 
   start(): void {
@@ -445,10 +487,11 @@ class TurnRecord implements ChatTurn {
       });
       return;
     }
-    const message =
+    const rawMessage =
       error === undefined
         ? "对话回合未正常结束。"
         : `对话回合失败：${errorMessage(error)}`;
+    const message = sanitizeChatErrorMessage(rawMessage, this.sanitizeOptions);
     this.publish({
       type: "error",
       item: {

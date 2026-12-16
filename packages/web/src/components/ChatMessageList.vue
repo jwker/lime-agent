@@ -5,17 +5,33 @@ import type { ErrorDescription } from "../api/errors.js";
 import ChatMarkdown from "./ChatMarkdown.vue";
 import ChatProcessItem from "./ChatProcessItem.vue";
 
-const props = defineProps<{
-  items: DisplayItem[];
-  status: ChatLoadStatus;
-  error: ErrorDescription | null;
-  hasSession: boolean;
-  hasEarlier: boolean;
-  loadingEarlier: boolean;
-  earlierError: ErrorDescription | null;
+const props = withDefaults(
+  defineProps<{
+    items: DisplayItem[];
+    status: ChatLoadStatus;
+    error: ErrorDescription | null;
+    hasSession: boolean;
+    hasEarlier: boolean;
+    loadingEarlier: boolean;
+    earlierError: ErrorDescription | null;
+    retryableErrorIds?: string[];
+    retryDisabled?: boolean;
+  }>(),
+  {
+    retryableErrorIds: () => [],
+    retryDisabled: false,
+  },
+);
+
+const emit = defineEmits<{
+  retry: [];
+  loadEarlier: [];
+  retryError: [itemId: string];
 }>();
 
-const emit = defineEmits<{ retry: []; loadEarlier: [] }>();
+function isRetryableError(itemId: string): boolean {
+  return props.retryableErrorIds.includes(itemId);
+}
 
 const scroller = ref<HTMLElement | null>(null);
 
@@ -206,8 +222,60 @@ function handleScroll(): void {
           class="chat-row chat-row-error"
           data-item-type="error"
         >
-          <div class="chat-bubble chat-bubble-error" role="alert">
-            {{ item.message }}
+          <div class="error-item" role="alert">
+            <svg
+              class="icon error-icon"
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M12 9v4" />
+              <path d="M12 17h.01" />
+              <path
+                d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"
+              />
+            </svg>
+            <div class="error-content">
+              <div class="error-title">本回合运行失败</div>
+              <div class="error-message">{{ item.message }}</div>
+              <div
+                v-if="item.code || isRetryableError(item.id)"
+                class="error-foot"
+              >
+                <span v-if="item.code" class="mono error-code">
+                  {{ item.code }}
+                </span>
+                <button
+                  v-if="isRetryableError(item.id)"
+                  type="button"
+                  class="btn btn-sm retry-btn"
+                  data-retry-error
+                  :disabled="retryDisabled"
+                  @click="emit('retryError', item.id)"
+                >
+                  <svg
+                    class="icon"
+                    width="14"
+                    height="14"
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M21 12a9 9 0 1 1-2.6-6.4" />
+                    <path d="M21 3v6h-6" />
+                  </svg>
+                  重试
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </template>

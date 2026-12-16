@@ -1949,6 +1949,14 @@ body.avatars-mark .avatar.has-img svg {
   justify-content: flex-start;
 }
 
+.chat-row-error {
+  justify-content: flex-start;
+}
+
+.chat-row-error > .error-item {
+  width: 100%;
+}
+
 .chat-row-process > .process-item {
   width: 100%;
 }
@@ -2123,10 +2131,62 @@ body.avatars-mark .avatar.has-img svg {
   color: #fff;
 }
 
-.chat-bubble-error {
-  border: 1px solid #e7b4b4;
-  background: #fdf0f0;
-  color: #9a2f2f;
+.error-item {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid #f1c9c8;
+  border-radius: 10px;
+  background: var(--red-bg);
+  color: var(--red-fg);
+}
+
+.error-icon {
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+}
+
+.error-content {
+  min-width: 0;
+  flex: 1;
+}
+
+.error-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.error-message {
+  margin-top: 3px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: #7d2a28;
+}
+
+.error-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.error-code {
+  font-size: 10.5px;
+  opacity: 0.72;
+}
+
+.retry-btn {
+  margin-left: auto;
+  border-color: #f1c9c8;
+  background: var(--surface);
+  color: var(--red-fg);
+}
+
+.retry-btn:hover {
+  border-color: #e8b5b4;
+  background: #fff7f7;
 }
 
 .chat-bubble-assistant {

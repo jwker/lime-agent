@@ -155,10 +155,12 @@ export class SdkChatEventMapper {
     }
 
     let status: ChatTurnStatus = "completed";
-    if (options.aborted === true || this.sawAborted) {
+    if (options.aborted === true) {
       status = "cancelled";
     } else if (this.failure !== undefined) {
       status = "failed";
+    } else if (this.sawAborted) {
+      status = "cancelled";
     }
 
     if (status === "failed" && this.failure !== undefined && !this.errorEmitted) {

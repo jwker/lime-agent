@@ -39,12 +39,14 @@ const {
   sending,
   stopping,
   currentSessionId,
+  retryableErrorIds,
   loadSessions,
   loadHistory,
   loadEarlier,
   clearHistory,
   stopTurn,
   sendMessage,
+  retryFailedTurn,
   dispose,
 } = useChat();
 
@@ -138,15 +140,26 @@ watch([currentSessionId, running], ([sid, isRunning]) => {
   }
 });
 
+function streamSessionHandler(id: string) {
+  return (nextSessionId: string): void => {
+    pendingStreamSessionId = nextSessionId;
+    void router.replace(
+      `/agents/${encodeURIComponent(id)}/chat/${encodeURIComponent(nextSessionId)}`,
+    );
+  };
+}
+
 function handleSend(text: string): void {
   const id = agentId.value;
   void sendMessage(id, sessionId.value, text, {
-    onSession: (nextSessionId) => {
-      pendingStreamSessionId = nextSessionId;
-      void router.replace(
-        `/agents/${encodeURIComponent(id)}/chat/${encodeURIComponent(nextSessionId)}`,
-      );
-    },
+    onSession: streamSessionHandler(id),
+  });
+}
+
+function handleRetryError(errorId: string): void {
+  const id = agentId.value;
+  void retryFailedTurn(id, errorId, {
+    onSession: streamSessionHandler(id),
   });
 }
 
@@ -279,8 +292,11 @@ onUnmounted(() => {
               :has-earlier="nextCursor !== null"
               :loading-earlier="earlierStatus === 'loading'"
               :earlier-error="earlierError"
+              :retryable-error-ids="retryableErrorIds"
+              :retry-disabled="sending || running"
               @retry="retryHistory"
               @load-earlier="handleLoadEarlier"
+              @retry-error="handleRetryError"
             />
           </div>
 

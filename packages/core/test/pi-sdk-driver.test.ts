@@ -16,6 +16,10 @@ interface FakeSessionOptions {
     session: FakeSession,
     message: string,
   ) => Promise<void>;
+  onBind?: (
+    session: FakeSession,
+    bindings: unknown,
+  ) => Promise<void> | void;
   onAbort?: (session: FakeSession) => void;
 }
 
@@ -42,6 +46,9 @@ class FakeSession {
 
   async bindExtensions(bindings: unknown): Promise<void> {
     this.bindings.push(bindings);
+    if (this.options.onBind !== undefined) {
+      await this.options.onBind(this, bindings);
+    }
   }
 
   async prompt(message: string): Promise<void> {
@@ -230,7 +237,11 @@ describe("PiSdkDriver.createTurn", () => {
       tools: [],
       noTools: "all",
     });
-    expect(session.bindings).toEqual([{ mode: "print" }]);
+    expect(session.bindings).toHaveLength(1);
+    expect(session.bindings[0]).toMatchObject({ mode: "print" });
+    expect(
+      (session.bindings[0] as { uiContext?: unknown }).uiContext,
+    ).toBeDefined();
     expect(session.prompts).toEqual(["你好"]);
     expect(session.disposeCalls).toBe(1);
     expect(session.listeners.size).toBe(0);
@@ -620,6 +631,358 @@ describe("PiSdkDriver.createTurn", () => {
       },
       { type: "turn_end", runId: "run-1", status: "failed" },
     ]);
+  });
+
+  it("扩展请求交互确认时中止回合并产生错误事件和失败结束，且不挂起", async () => {
+    const message = { role: "assistant" };
+    const session = new FakeSession({
+      async onPrompt(current) {
+        current.emit({ type: "message_start", message });
+        current.emit({
+          type: "message_update",
+          message,
+          assistantMessageEvent: {
+            type: "text_delta",
+            contentIndex: 0,
+            delta: "部分",
+          },
+        });
+        const bindings = current.bindings[0] as {
+          uiContext?: {
+            confirm(title: string, text: string): Promise<boolean>;
+          };
+        };
+        expect(bindings.uiContext).toBeDefined();
+        expect(
+          await bindings.uiContext!.confirm("危险操作", "是否继续？"),
+        ).toBe(false);
+        await new Promise(() => {});
+      },
+    });
+    const { sdk } = makeSdk(session);
+    const events: ChatEvent[] = [];
+    const driver = new PiSdkDriver({
+      loadSdk: async () => sdk,
+      resolveSessionConfig: async () => makeSdkConfig(),
+    });
+
+    const handle = await driver.createTurn(makeInput(), collect(events));
+    await handle.done;
+
+    expect(session.abortCalls).toBe(1);
+    expect(session.disposeCalls).toBe(1);
+    expect(events).toEqual([
+      {
+        type: "item_start",
+        item: { type: "assistant_message", id: "run-1:assistant:0", text: "" },
+      },
+      { type: "item_delta", itemId: "run-1:assistant:0", delta: "部分" },
+      {
+        type: "item_end",
+        item: {
+          type: "assistant_message",
+          id: "run-1:assistant:0",
+          text: "部分",
+        },
+      },
+      {
+        type: "error",
+        item: {
+          type: "error",
+          id: "run-1:error:0",
+          message: "扩展请求交互确认，Web 对话无法回答：危险操作。",
+          code: "EXTENSION_INTERACTION_REQUIRED",
+        },
+      },
+      { type: "turn_end", runId: "run-1", status: "failed" },
+    ]);
+  });
+
+  it("绑定扩展阶段请求交互确认时不调用 prompt，直接以失败回合收尾", async () => {
+    const session = new FakeSession({
+      async onBind(_current, bindings) {
+        const ui = (
+          bindings as {
+            uiContext: {
+              select(title: string, options: string[]): Promise<string | undefined>;
+              theme: { fg(color: string, text: string): string };
+            };
+          }
+        ).uiContext;
+        expect(ui.theme.fg("accent", "文本")).toBe("文本");
+        expect(await ui.select("选择操作", ["A", "B"])).toBeUndefined();
+      },
+    });
+    const { sdk } = makeSdk(session);
+    const events: ChatEvent[] = [];
+    const driver = new PiSdkDriver({
+      loadSdk: async () => sdk,
+      resolveSessionConfig: async () => makeSdkConfig(),
+    });
+
+    const handle = await driver.createTurn(makeInput(), collect(events));
+    await handle.done;
+
+    expect(session.prompts).toEqual([]);
+    expect(session.disposeCalls).toBe(1);
+    expect(events).toEqual([
+      {
+        type: "error",
+        item: {
+          type: "error",
+          id: "run-1:error:0",
+          message: "扩展请求交互确认，Web 对话无法回答：选择操作。",
+          code: "EXTENSION_INTERACTION_REQUIRED",
+        },
+      },
+      { type: "turn_end", runId: "run-1", status: "failed" },
+    ]);
+  });
+
+  it("新会话在扩展交互失败收尾时保留用户消息，后续可按同一会话重试", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lime-sdk-driver-bind-fail-"));
+    const workspace = await mkdtemp(join(tmpdir(), "lime-sdk-workspace-bind-"));
+    try {
+      const sessionDir = join(root, "sessions");
+      const session = new FakeSession({
+        async onBind(_current, bindings) {
+          const ui = (
+            bindings as {
+              uiContext: {
+                confirm(title: string, text: string): Promise<boolean>;
+                theme: { fg(color: string, text: string): string };
+              };
+            }
+          ).uiContext;
+          expect(ui.theme.fg("accent", "文本")).toBe("文本");
+          await ui.confirm("危险操作", "是否继续？");
+        },
+      });
+      const sdk = {
+        SessionManager,
+        async createAgentSession() {
+          return { session };
+        },
+      } as unknown as PiSdkModule;
+      const events: ChatEvent[] = [];
+      const driver = new PiSdkDriver({
+        loadSdk: async () => sdk,
+        resolveSessionConfig: async () =>
+          makeSdkConfig({ cwd: workspace, sessionDir }),
+      });
+
+      const handle = await driver.createTurn(
+        makeInput({
+          cwd: workspace,
+          sessionDir,
+          sessionId: "agent-demo-bind-fail",
+          sessionPath: undefined,
+        }),
+        collect(events),
+      );
+      await handle.done;
+
+      expect(session.prompts).toEqual([]);
+      expect(events.at(-1)).toEqual({
+        type: "turn_end",
+        runId: "run-1",
+        status: "failed",
+      });
+      const files = await readdir(sessionDir);
+      expect(files).toHaveLength(1);
+      const sessionPath = join(sessionDir, files[0]!);
+      const raw = await readFile(sessionPath, "utf8");
+      expect(raw).not.toContain("EXTENSION_INTERACTION_REQUIRED");
+      expect(raw).not.toContain('"type":"error"');
+
+      const history = await driver.readHistory({
+        agentId: "demo",
+        sessionId: "agent-demo-bind-fail",
+        sessionPath,
+        sessionDir,
+        cwd: workspace,
+      });
+      expect(history.items).toEqual([
+        expect.objectContaining({ type: "user_message", text: "你好" }),
+      ]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it("读取历史加载 SDK 失败时脱敏路径和凭据", async () => {
+    const secret = "sk-history-secret-123456";
+    const driver = new PiSdkDriver({
+      loadSdk: async () => {
+        throw new Error(`加载失败 ${secret} /tmp/sessions/old.jsonl`);
+      },
+    });
+
+    let caught: unknown;
+    try {
+      await driver.readHistory({
+        agentId: "demo",
+        sessionId: "agent-demo-1",
+        sessionPath: "/tmp/sessions/old.jsonl",
+        sessionDir: "/tmp/sessions",
+        cwd: "/tmp/workspace",
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toMatchObject({ code: "READ_CHAT_HISTORY_FAILED" });
+    const error = caught as Error;
+    expect(error.message).not.toContain(secret);
+    expect(error.message).not.toContain("/tmp/sessions");
+    expect(error.cause).toBeUndefined();
+  });
+
+  it("失败错误信息脱敏服务器绝对路径和模型凭据", async () => {
+    const secret = "sk-driver-secret-123456";
+    const session = new FakeSession({
+      async onPrompt() {
+        throw new Error(
+          `调用失败：${secret} 路径 /tmp/lime-root/agents/demo 配置 /tmp/user-config/auth.json`,
+        );
+      },
+    });
+    const { sdk } = makeSdk(session);
+    const events: ChatEvent[] = [];
+    const driver = new PiSdkDriver({
+      loadSdk: async () => sdk,
+      resolveSessionConfig: async () => makeSdkConfig(),
+    });
+
+    const handle = await driver.createTurn(
+      makeInput({
+        env: { ANTHROPIC_API_KEY: secret },
+        userConfigDir: "/tmp/user-config",
+      }),
+      collect(events),
+    );
+    await handle.done;
+
+    const errorEvent = events.find((event) => event.type === "error");
+    expect(errorEvent).toBeDefined();
+    if (errorEvent?.type !== "error") throw new Error("missing error event");
+    expect(errorEvent.item.message).toContain("调用失败");
+    expect(errorEvent.item.message).not.toContain(secret);
+    expect(errorEvent.item.message).not.toContain("/tmp/lime-root");
+    expect(errorEvent.item.message).not.toContain("/tmp/user-config");
+    expect(errorEvent.item.code).toBe("CHAT_TURN_FAILED");
+    expect(events.at(-1)).toEqual({
+      type: "turn_end",
+      runId: "run-1",
+      status: "failed",
+    });
+  });
+
+  it("失败回合不把错误展示项写入会话文件，历史读取不返回错误项", async () => {
+    const root = await mkdtemp(join(tmpdir(), "lime-sdk-driver-fail-"));
+    const workspace = await mkdtemp(join(tmpdir(), "lime-sdk-workspace-fail-"));
+    try {
+      const sessionDir = join(root, "sessions");
+      let manager: SessionManager | undefined;
+      const session = new FakeSession({
+        async onPrompt(current) {
+          manager?.appendMessage({
+            role: "user",
+            content: "请回答",
+            timestamp: Date.now(),
+          });
+          manager?.appendMessage({
+            role: "assistant",
+            content: [{ type: "text", text: "部分" }],
+            api: "anthropic-messages",
+            provider: "anthropic",
+            model: "claude-sonnet-5",
+            usage: {
+              input: 0,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 0,
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+            },
+            stopReason: "error",
+            errorMessage: "模型调用失败：内部错误",
+            timestamp: Date.now(),
+          });
+          current.emit({
+            type: "message_end",
+            message: {
+              role: "assistant",
+              content: [{ type: "text", text: "部分" }],
+              stopReason: "error",
+              errorMessage: "模型调用失败：内部错误",
+            },
+          });
+        },
+      });
+      const sdk = {
+        SessionManager,
+        async createAgentSession(options: { sessionManager?: SessionManager }) {
+          manager = options.sessionManager;
+          return { session };
+        },
+      } as unknown as PiSdkModule;
+      const events: ChatEvent[] = [];
+      const driver = new PiSdkDriver({
+        loadSdk: async () => sdk,
+        resolveSessionConfig: async () =>
+          makeSdkConfig({ cwd: workspace, sessionDir }),
+      });
+
+      const handle = await driver.createTurn(
+        makeInput({
+          cwd: workspace,
+          sessionDir,
+          sessionId: "agent-demo-1",
+          sessionPath: undefined,
+        }),
+        collect(events),
+      );
+      await handle.done;
+
+      expect(events.at(-1)).toEqual({
+        type: "turn_end",
+        runId: "run-1",
+        status: "failed",
+      });
+      expect(
+        events.some(
+          (event) => event.type === "error" && event.item.code === "MODEL_ERROR",
+        ),
+      ).toBe(true);
+
+      const files = await readdir(sessionDir);
+      expect(files).toHaveLength(1);
+      const sessionPath = join(sessionDir, files[0]!);
+      const raw = await readFile(sessionPath, "utf8");
+      expect(raw).not.toContain("MODEL_ERROR");
+      expect(raw).not.toContain('"type":"error"');
+
+      const history = await driver.readHistory({
+        agentId: "demo",
+        sessionId: "agent-demo-1",
+        sessionPath,
+        sessionDir,
+        cwd: workspace,
+      });
+      expect(history.items.some((item) => item.type === "error")).toBe(false);
+      expect(history.items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: "assistant_message",
+            text: "部分",
+          }),
+        ]),
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(workspace, { recursive: true, force: true });
+    }
   });
 
   it("已有会话使用 SessionManager.open 打开现有文件", async () => {

@@ -1,7 +1,15 @@
+import { existsSync } from "node:fs";
+import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { LimeError, errorMessage, isLimeError } from "../errors.js";
+import { resolveUserPiDir } from "../runtime/launch-config.js";
 import { loadPiSdk, type PiSdkModule } from "./pi-sdk.js";
 import { SdkChatEventMapper, sdkMessageText } from "./pi-sdk-events.js";
 import { formatToolOutput, formatToolValue } from "./pi-sdk-format.js";
+import {
+  sanitizeChatError,
+  sanitizeChatErrorMessage,
+  type SanitizeChatErrorOptions,
+} from "./sanitize.js";
 import {
   resolveSdkSessionConfig,
   type ResolveSdkSessionConfigInput,
@@ -50,9 +58,9 @@ export class PiSdkDriver implements ChatDriver {
     if (input.sessionPath === undefined) {
       return { items: [] };
     }
-    const sdk = await this.loadSdk();
     let branch: unknown[];
     try {
+      const sdk = await this.loadSdk();
       const manager = sdk.SessionManager.open(
         input.sessionPath,
         input.sessionDir,
@@ -60,11 +68,16 @@ export class PiSdkDriver implements ChatDriver {
       );
       branch = manager.getBranch();
     } catch (error) {
-      throw new LimeError(`读取会话历史失败：${errorMessage(error)}`, {
-        code: "READ_CHAT_HISTORY_FAILED",
-        hint: "检查会话文件是否完整且可读。",
-        cause: error,
-      });
+      throw new LimeError(
+        `读取会话历史失败：${sanitizeChatErrorMessage(errorMessage(error), {
+          paths: [input.sessionPath, input.sessionDir, input.cwd],
+          env: process.env,
+        })}`,
+        {
+          code: "READ_CHAT_HISTORY_FAILED",
+          hint: "检查会话文件是否完整且可读。",
+        },
+      );
     }
     return { items: displayItemsFromBranch(branch) };
   }
@@ -73,16 +86,72 @@ export class PiSdkDriver implements ChatDriver {
     input: CreateTurnInput,
     listener: (event: ChatEvent) => void,
   ): Promise<ChatTurnHandle> {
-    const sdkConfig = await this.resolveSessionConfig({
-      ctx: input.ctx,
-      config: input.config,
-      runContext: input.runContext,
-      ...(input.env === undefined ? {} : { env: input.env }),
-      ...(input.userConfigDir === undefined
-        ? {}
-        : { userConfigDir: input.userConfigDir }),
-    });
-    const sdk = await this.loadSdk();
+    const env = input.env ?? process.env;
+    const baseSanitizeOptions: SanitizeChatErrorOptions = {
+      env,
+      paths: [
+        input.ctx.root,
+        input.cwd,
+        input.sessionDir,
+        input.runContext.workingDirectory,
+        input.runContext.sessionDir,
+        input.userConfigDir,
+        ...(input.userConfigDir === undefined ? [resolveUserPiDir(env)] : []),
+      ],
+    };
+
+    let sdkConfig: SdkSessionConfig;
+    try {
+      sdkConfig = await this.resolveSessionConfig({
+        ctx: input.ctx,
+        config: input.config,
+        runContext: input.runContext,
+        ...(input.env === undefined ? {} : { env: input.env }),
+        ...(input.userConfigDir === undefined
+          ? {}
+          : { userConfigDir: input.userConfigDir }),
+      });
+    } catch (error) {
+      throw sanitizeChatError(error, baseSanitizeOptions);
+    }
+    const sanitizeOptions: SanitizeChatErrorOptions = {
+      ...baseSanitizeOptions,
+      paths: [
+        ...(baseSanitizeOptions.paths ?? []),
+        sdkConfig.cwd,
+        sdkConfig.sessionDir,
+        sdkConfig.userConfigDir,
+      ],
+    };
+    const sanitizeEvent = (event: ChatEvent): ChatEvent =>
+      event.type === "error"
+        ? {
+            ...event,
+            item: {
+              ...event.item,
+              message: sanitizeChatErrorMessage(
+                event.item.message,
+                sanitizeOptions,
+              ),
+            },
+          }
+        : event;
+    const deliver = (events: readonly ChatEvent[]): void => {
+      for (const event of events) {
+        try {
+          listener(sanitizeEvent(event));
+        } catch {
+          // 事件接收方异常不能破坏回合清理。
+        }
+      }
+    };
+
+    let sdk: PiSdkModule;
+    try {
+      sdk = await this.loadSdk();
+    } catch (error) {
+      throw sanitizeChatError(error, sanitizeOptions);
+    }
 
     let sessionManager;
     try {
@@ -97,7 +166,7 @@ export class PiSdkDriver implements ChatDriver {
               sdkConfig.cwd,
             );
     } catch (error) {
-      throw sessionStartError(error);
+      throw sessionStartError(error, sanitizeOptions);
     }
 
     let session;
@@ -118,7 +187,7 @@ export class PiSdkDriver implements ChatDriver {
       });
       session = result.session;
     } catch (error) {
-      throw sessionStartError(error);
+      throw sessionStartError(error, sanitizeOptions);
     }
 
     const mapper = new SdkChatEventMapper({
@@ -126,46 +195,112 @@ export class PiSdkDriver implements ChatDriver {
       ...(this.now === undefined ? {} : { now: this.now }),
     });
     const unsubscribe = session.subscribe((event: unknown) => {
-      for (const mapped of mapper.handle(event)) {
-        listener(mapped);
-      }
+      deliver(mapper.handle(event));
     });
-
-    try {
-      await session.bindExtensions({ mode: "print" });
-    } catch (error) {
-      releaseSession(session, unsubscribe);
-      throw sessionStartError(error);
-    }
 
     let abortRequested = false;
     let settled = false;
-    const promptTask = (async (): Promise<void> => {
-      let finalEvents: ChatEvent[];
-      try {
+    let binding = true;
+    let extensionFailure:
+      | { message: string; code: string }
+      | undefined;
+    let resolveExtensionFailure: () => void = () => {};
+    const extensionFailurePromise = new Promise<void>((resolve) => {
+      resolveExtensionFailure = resolve;
+    });
+    const recordInteraction = (rawTitle: string): void => {
+      if (extensionFailure !== undefined) return;
+      const title =
+        sanitizeChatErrorMessage(rawTitle, sanitizeOptions).trim() || "未命名交互";
+      extensionFailure = {
+        message: `扩展请求交互确认，Web 对话无法回答：${title}。`,
+        code: "EXTENSION_INTERACTION_REQUIRED",
+      };
+      resolveExtensionFailure();
+      if (!binding && !settled) {
         try {
-          await session.prompt(input.message);
-          finalEvents = mapper.finalize({ aborted: abortRequested });
-        } catch (error) {
+          void Promise.resolve(session.abort()).catch(() => {
+            // 中止失败由失败结束事件收尾。
+          });
+        } catch {
+          // 中止失败由失败结束事件收尾。
+        }
+      }
+    };
+    const uiContext = createWebExtensionUiContext(recordInteraction);
+
+    try {
+      await session.bindExtensions({ mode: "print", uiContext });
+    } catch (error) {
+      releaseSession(session, unsubscribe);
+      throw sessionStartError(error, sanitizeOptions);
+    }
+    binding = false;
+
+    const promptTask = (async (): Promise<void> => {
+      let finalEvents: ChatEvent[] = [];
+      try {
+        if (extensionFailure !== undefined) {
           finalEvents = mapper.finalize({
             aborted: abortRequested,
-            failure: {
-              message: errorMessage(error) || "对话回合运行失败。",
-              code: isLimeError(error) ? error.code : "CHAT_TURN_FAILED",
-            },
+            failure: extensionFailure,
           });
+        } else {
+          let caughtError: unknown;
+          let hasError = false;
+          try {
+            const promptOutcome = await Promise.race([
+              session.prompt(input.message).then(
+                () => ({ kind: "resolved" as const }),
+                (error: unknown) => ({ kind: "rejected" as const, error }),
+              ),
+              extensionFailurePromise.then(() => ({
+                kind: "interaction" as const,
+              })),
+            ]);
+            if (promptOutcome.kind === "rejected") {
+              caughtError = promptOutcome.error;
+              hasError = true;
+            }
+          } catch (error) {
+            caughtError = error;
+            hasError = true;
+          }
+          if (!abortRequested && extensionFailure !== undefined) {
+            finalEvents = mapper.finalize({
+              aborted: abortRequested,
+              failure: extensionFailure,
+            });
+          } else if (hasError) {
+            finalEvents = mapper.finalize({
+              aborted: abortRequested,
+              failure: {
+                message: sanitizeChatErrorMessage(
+                  errorMessage(caughtError) || "对话回合运行失败。",
+                  sanitizeOptions,
+                ),
+                code: isLimeError(caughtError)
+                  ? caughtError.code
+                  : "CHAT_TURN_FAILED",
+              },
+            });
+          } else {
+            finalEvents = mapper.finalize({ aborted: abortRequested });
+          }
         }
       } finally {
         settled = true;
+        const finalEvent = finalEvents.at(-1);
+        if (finalEvent?.type === "turn_end" && finalEvent.status !== "completed") {
+          ensureSessionPersistedOnUnfinishedTurn(
+            sessionManager,
+            input.sessionPath,
+            input.message,
+          );
+        }
         releaseSession(session, unsubscribe);
       }
-      for (const event of finalEvents) {
-        try {
-          listener(event);
-        } catch {
-          // 事件接收方异常不能破坏回合清理。
-        }
-      }
+      deliver(finalEvents);
     })();
 
     return {
@@ -202,13 +337,101 @@ function releaseSession(
   }
 }
 
-function sessionStartError(error: unknown): Error {
-  if (isLimeError(error)) return error;
-  return new LimeError(`准备对话回合失败：${errorMessage(error)}`, {
-    code: "CHAT_TURN_START_FAILED",
-    hint: "检查 Agent 配置、模型凭据、会话文件和用户配置。",
-    cause: error,
-  });
+function sessionStartError(
+  error: unknown,
+  sanitizeOptions: SanitizeChatErrorOptions,
+): Error {
+  if (isLimeError(error)) return sanitizeChatError(error, sanitizeOptions);
+  return new LimeError(
+    `准备对话回合失败：${sanitizeChatErrorMessage(errorMessage(error), sanitizeOptions)}`,
+    {
+      code: "CHAT_TURN_START_FAILED",
+      hint: "检查 Agent 配置、模型凭据、会话文件和用户配置。",
+    },
+  );
+}
+
+interface PersistableSessionManager {
+  getSessionFile?(): string | undefined;
+  appendMessage?(message: unknown): unknown;
+}
+
+function ensureSessionPersistedOnUnfinishedTurn(
+  sessionManager: unknown,
+  sessionPath: string | undefined,
+  message: string,
+): void {
+  if (sessionPath !== undefined) return;
+  const manager = sessionManager as PersistableSessionManager;
+  if (
+    typeof manager.getSessionFile !== "function" ||
+    typeof manager.appendMessage !== "function"
+  ) {
+    return;
+  }
+  try {
+    const file = manager.getSessionFile();
+    if (file === undefined || existsSync(file)) return;
+    manager.appendMessage({
+      role: "user",
+      content: message,
+      timestamp: Date.now(),
+    });
+  } catch {
+    // 收尾持久化失败不能阻止失败回合结束事件。
+  }
+}
+
+function createWebExtensionUiContext(
+  onInteraction: (title: string) => void,
+): ExtensionUIContext {
+  const ui = {
+    select: (title: string) => {
+      onInteraction(title);
+      return Promise.resolve(undefined);
+    },
+    confirm: (title: string) => {
+      onInteraction(title);
+      return Promise.resolve(false);
+    },
+    input: (title: string) => {
+      onInteraction(title);
+      return Promise.resolve(undefined);
+    },
+    editor: (title: string) => {
+      onInteraction(title);
+      return Promise.resolve(undefined);
+    },
+    custom: (titleOrFactory: unknown) => {
+      onInteraction("自定义界面");
+      void titleOrFactory;
+      return Promise.resolve(undefined);
+    },
+    notify: () => {},
+    onTerminalInput: () => () => {},
+    setStatus: () => {},
+    setWorkingMessage: () => {},
+    setWorkingVisible: () => {},
+    setWorkingIndicator: () => {},
+    setHiddenThinkingLabel: () => {},
+    setWidget: () => {},
+    setFooter: () => {},
+    setHeader: () => {},
+    setTitle: () => {},
+    pasteToEditor: () => {},
+    setEditorText: () => {},
+    getEditorText: () => "",
+    addAutocompleteProvider: () => {},
+    setEditorComponent: () => {},
+    getEditorComponent: () => undefined,
+    theme: createWebExtensionTheme(),
+    getAllThemes: () => [],
+    getTheme: () => undefined,
+    setTheme: () => ({ success: false, error: "Web 对话不支持主题设置。" }),
+    getToolsExpanded: () => false,
+    setToolsExpanded: () => {},
+  };
+  return ui as unknown as ExtensionUIContext;
 }
 
 type ToolCallItem = Extract<DisplayItem, { type: "tool_call" }>;
@@ -336,4 +559,52 @@ function appendAssistantItems(
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function createWebExtensionTheme(): ExtensionUIContext["theme"] {
+  const identity = (text: string): string => text;
+  const theme = new Proxy(
+    {},
+    {
+      get(_target, property: string | symbol): unknown {
+        if (property === "appearance") return "dark";
+        if (property === "name") return "web";
+        if (property === "colors") {
+          return new Proxy(
+            {},
+            {
+              get() {
+                return "";
+              },
+            },
+          );
+        }
+        if (property === "style") return (text: string) => text;
+        if (property === "fg" || property === "bg") {
+          return (_color: string, text: string) => text;
+        }
+        if (
+          property === "bold" ||
+          property === "italic" ||
+          property === "underline" ||
+          property === "inverse" ||
+          property === "strikethrough"
+        ) {
+          return identity;
+        }
+        if (
+          property === "getThinkingBorderColor" ||
+          property === "getBashModeBorderColor"
+        ) {
+          return () => identity;
+        }
+        if (property === "getFgAnsi" || property === "getBgAnsi") {
+          return () => "";
+        }
+        if (property === "getColorMode") return () => "truecolor";
+        return undefined;
+      },
+    },
+  );
+  return theme as unknown as ExtensionUIContext["theme"];
 }

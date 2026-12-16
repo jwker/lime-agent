@@ -434,6 +434,132 @@ describe("发送消息接口", () => {
     expect(events[2]!.data).toMatchObject({ status: "failed" });
   });
 
+  it("事件流失败错误经过路径和凭据脱敏，日志非零退出且不记录凭据", async () => {
+    const { ctx, workspace } = await setupAgent();
+    const secret = "sk-api-secret-987654321";
+    const driver = new FakeDriver();
+    const app = createApiApp({
+      ctx,
+      token: TOKEN,
+      chatDriver: driver,
+      env: { ANTHROPIC_API_KEY: secret },
+    });
+    const pending = app.request("/api/agents/demo/chat/messages", {
+      method: "POST",
+      headers: { ...headers(), "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId: "s1", message: "失败测试" }),
+    });
+    await waitFor(async () => driver.turns.length === 1);
+    const response = await pending;
+    const textPromise = readStreamText(response);
+    const turn = driver.turns[0]!;
+    turn.finish([
+      {
+        type: "item_start",
+        item: { type: "assistant_message", id: "a1", text: "" },
+      },
+      { type: "item_delta", itemId: "a1", delta: "部分" },
+      {
+        type: "item_end",
+        item: { type: "assistant_message", id: "a1", text: "部分" },
+      },
+      {
+        type: "error",
+        item: {
+          type: "error",
+          id: "e1",
+          message: `模型调用失败：${secret} 路径 ${ctx.root}/agents/demo 工作区 ${workspace}`,
+          code: "MODEL_ERROR",
+        },
+      },
+      { type: "turn_end", runId: turn.input.runId, status: "failed" },
+    ]);
+
+    const events = parseSse(await textPromise);
+    expect(events.map((entry) => entry.event)).toEqual([
+      "turn_start",
+      "item_start",
+      "item_delta",
+      "item_end",
+      "error",
+      "turn_end",
+    ]);
+    expect(events[3]!.data).toEqual({
+      type: "item_end",
+      item: { type: "assistant_message", id: "a1", text: "部分" },
+    });
+    const errorData = events[4]!.data;
+    if (errorData.type !== "error") throw new Error("missing error event");
+    expect(errorData.item.message).toContain("模型调用失败");
+    expect(errorData.item.message).not.toContain(secret);
+    expect(errorData.item.message).not.toContain(ctx.root);
+    expect(errorData.item.message).not.toContain(workspace);
+    expect(errorData.item.code).toBe("MODEL_ERROR");
+    expect(events[5]!.data).toMatchObject({ status: "failed" });
+
+    const dir = logsDir(ctx, "demo");
+    const files = await readdir(dir);
+    const contents: string[] = [];
+    const records: Record<string, unknown>[] = [];
+    for (const file of files) {
+      const content = await readFile(join(dir, file), "utf8");
+      contents.push(content);
+      for (const line of content.trim().split("\n")) {
+        if (line.length > 0) {
+          records.push(JSON.parse(line) as Record<string, unknown>);
+        }
+      }
+    }
+    const finish = records.find((record) => record.event === "run_end");
+    expect(finish).toBeDefined();
+    expect(finish!.exitCode).not.toBe(0);
+    const logsText = contents.join("\n");
+    expect(logsText).not.toContain(secret);
+    expect(logsText).not.toContain("模型调用失败");
+  });
+
+  it("发送前准备失败返回普通 JSON 错误，脱敏路径与凭据且不输出事件流", async () => {
+    const { ctx } = await setupAgent();
+    const secret = "sk-api-prep-secret-987654321";
+    const driver = new FakeDriver();
+    driver.prepareError = new LimeError(
+      `准备失败：${ctx.root}/agents/demo ${secret}`,
+      {
+        code: "CHAT_TURN_START_FAILED",
+        hint: `检查 ${ctx.root} 和 ${secret}`,
+      },
+    );
+    const app = createApiApp({
+      ctx,
+      token: TOKEN,
+      chatDriver: driver,
+      env: { ANTHROPIC_API_KEY: secret },
+    });
+
+    const response = await app.request("/api/agents/demo/chat/messages", {
+      method: "POST",
+      headers: { ...headers(), "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId: "s1", message: "准备失败" }),
+    });
+    expect(response.status).toBe(500);
+    expect(response.headers.get("content-type")).toContain("application/json");
+    expect(response.headers.get("content-type")).not.toContain(
+      "text/event-stream",
+    );
+    const text = await response.text();
+    expect(text).not.toContain("event:");
+    expect(text).not.toContain(ctx.root);
+    expect(text).not.toContain(secret);
+    const body = JSON.parse(text) as {
+      error: { code: string; message: string; hint?: string };
+    };
+    expect(body.error.code).toBe("CHAT_TURN_START_FAILED");
+    expect(body.error.message).toContain("准备失败");
+    expect(body.error.hint).not.toContain(ctx.root);
+    expect(body.error.hint).not.toContain(secret);
+    expect(driver.turns).toHaveLength(0);
+  });
+
   it("客户端断开事件流只取消订阅，不中止驱动回合", async () => {
     const { ctx, workspace } = await setupAgent();
     const driver = new FakeDriver();

@@ -10,6 +10,7 @@ export * from "./chat/history.js";
 export * from "./chat/pi-sdk-events.js";
 export * from "./chat/pi-sdk.js";
 export * from "./chat/pi-sdk-driver.js";
+export * from "./chat/sanitize.js";
 export * from "./chat/sdk-options.js";
 export * from "./chat/service.js";
 export * from "./chat/types.js";

@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import { isLimeError } from "@lime/core";
+import { isLimeError, sanitizeChatErrorMessage } from "@lime/core";
 
 const VALIDATION_CODES = new Set([
   "INVALID_ARGS",
@@ -70,13 +70,7 @@ export function redactRoot(text: string, root: string | undefined): string {
   if (root === undefined) return text;
   const trimmed = root.replace(/[\\/]+$/, "");
   if (trimmed.length === 0) return text;
-  return text
-    .split(`${trimmed}/`)
-    .join("")
-    .split(`${trimmed}\\`)
-    .join("")
-    .split(trimmed)
-    .join("");
+  return sanitizeChatErrorMessage(text, { paths: [trimmed] });
 }
 
 export function handleApiError(error: unknown, c: Context, root?: string) {

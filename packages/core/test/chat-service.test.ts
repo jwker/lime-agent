@@ -702,6 +702,148 @@ describe("ChatService", () => {
     expect(events.at(-1)).toMatchObject({ status: "failed" });
   });
 
+  it("运行失败错误事件脱敏，保留部分输出并写入非零退出日志", async () => {
+    const { ctx, root, workspace } = await setupAgent();
+    const secret = "sk-service-secret-123456";
+    const driver = new FakeDriver();
+    const service = new ChatService({
+      ctx,
+      driver,
+      env: { ANTHROPIC_API_KEY: secret },
+    });
+    const turn = await service.startTurn({
+      agentId: "demo",
+      message: "失败保留部分",
+    });
+    const events: ChatEvent[] = [];
+    turn.subscribe((event) => events.push(event));
+
+    const fakeTurn = driver.turns[0]!;
+    fakeTurn.listener({
+      type: "item_start",
+      item: { type: "assistant_message", id: "a1", text: "" },
+    });
+    fakeTurn.listener({ type: "item_delta", itemId: "a1", delta: "部分" });
+    fakeTurn.listener({
+      type: "item_end",
+      item: { type: "assistant_message", id: "a1", text: "部分" },
+    });
+    fakeTurn.listener({
+      type: "error",
+      item: {
+        type: "error",
+        id: "e1",
+        message: `模型调用失败：${secret} 路径 ${ctx.root}/agents/demo 工作区 ${workspace}`,
+        code: "MODEL_ERROR",
+      },
+    });
+    fakeTurn.listener({
+      type: "turn_end",
+      runId: turn.runId,
+      status: "failed",
+    });
+    await turn.done;
+
+    expect(events.map((event) => event.type)).toEqual([
+      "turn_start",
+      "item_start",
+      "item_delta",
+      "item_end",
+      "error",
+      "turn_end",
+    ]);
+    expect(events[3]).toEqual({
+      type: "item_end",
+      item: { type: "assistant_message", id: "a1", text: "部分" },
+    });
+    const errorEvent = events.find((event) => event.type === "error");
+    if (errorEvent?.type !== "error") throw new Error("missing error event");
+    expect(errorEvent.item.message).toContain("模型调用失败");
+    expect(errorEvent.item.message).not.toContain(secret);
+    expect(errorEvent.item.message).not.toContain(ctx.root);
+    expect(errorEvent.item.message).not.toContain(workspace);
+    expect(errorEvent.item.code).toBe("MODEL_ERROR");
+    expect(events.at(-1)).toEqual({
+      type: "turn_end",
+      runId: turn.runId,
+      status: "failed",
+    });
+    expect(service.isRunning("demo", turn.sessionId)).toBe(false);
+
+    const records = await readRunLogs(root);
+    const runEnd = records.find((record) => record.event === "run_end");
+    expect(runEnd).toBeDefined();
+    expect(runEnd?.exitCode).not.toBe(0);
+    const logsText = JSON.stringify(records);
+    expect(logsText).not.toContain(secret);
+    expect(logsText).not.toContain("模型调用失败");
+  });
+
+  it("驱动 done 拒绝时合成的错误信息脱敏且日志不记录凭据", async () => {
+    const { ctx, root } = await setupAgent();
+    const secret = "sk-service-done-secret-123456";
+    const driver = new FakeDriver();
+    const service = new ChatService({
+      ctx,
+      driver,
+      env: { ANTHROPIC_API_KEY: secret },
+    });
+    const turn = await service.startTurn({
+      agentId: "demo",
+      message: "异常结束",
+    });
+    const events: ChatEvent[] = [];
+    turn.subscribe((event) => events.push(event));
+
+    driver.turns[0]!.rejectDone(
+      new Error(`运行异常 ${ctx.root}/agents/demo 密钥 ${secret}`),
+    );
+    await turn.done;
+
+    const errorEvent = events.find((event) => event.type === "error");
+    if (errorEvent?.type !== "error") throw new Error("missing error event");
+    expect(errorEvent.item.message).toContain("对话回合失败");
+    expect(errorEvent.item.message).not.toContain(ctx.root);
+    expect(errorEvent.item.message).not.toContain(secret);
+    expect(errorEvent.item.code).toBe("CHAT_TURN_FAILED");
+    expect(events.at(-1)).toMatchObject({ type: "turn_end", status: "failed" });
+    const records = await readRunLogs(root);
+    expect(JSON.stringify(records)).not.toContain(secret);
+  });
+
+  it("准备失败错误在抛出前脱敏，凭据不进入日志", async () => {
+    const { ctx, root, workspace } = await setupAgent();
+    const secret = "sk-service-prep-secret-123456";
+    const driver = new FakeDriver();
+    driver.prepareError = new LimeError(
+      `准备失败：${ctx.root}/agents/demo ${secret}`,
+      {
+        code: "CHAT_TURN_START_FAILED",
+        hint: `检查配置 ${workspace} 和 ${secret}`,
+      },
+    );
+    const service = new ChatService({
+      ctx,
+      driver,
+      env: { ANTHROPIC_API_KEY: secret },
+    });
+
+    const caught = await service
+      .startTurn({ agentId: "demo", message: "准备失败" })
+      .catch((error: unknown) => error);
+    expect(caught).toBeInstanceOf(LimeError);
+    if (!(caught instanceof LimeError)) throw new Error("expected LimeError");
+    expect(caught.code).toBe("CHAT_TURN_START_FAILED");
+    expect(caught.message).not.toContain(ctx.root);
+    expect(caught.message).not.toContain(secret);
+    expect(caught.hint).not.toContain(workspace);
+    expect(caught.hint).not.toContain(secret);
+    const records = await readRunLogs(root);
+    expect(JSON.stringify(records)).not.toContain(secret);
+    const runEnd = records.find((record) => record.event === "run_end");
+    expect(runEnd?.exitCode).not.toBe(0);
+  });
+
   it("准备阶段预先产生的事件按顺序缓冲并以 turn_start 开头", async () => {
     const { ctx } = await setupAgent();
     const driver = new FakeDriver();
