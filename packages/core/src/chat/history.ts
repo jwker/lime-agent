@@ -1,8 +1,12 @@
-import { loadAgent } from "../config.js";
+import { loadAgent, type AgentConfig } from "../config.js";
 import type { CoreContext } from "../context.js";
 import { LimeError } from "../errors.js";
-import { resolveRunContext } from "../run-context.js";
-import { listSessions, validateSessionId } from "../sessions.js";
+import { resolveRunContext, type ResolvedRunContext } from "../run-context.js";
+import {
+  listSessions,
+  validateSessionId,
+  type SessionSummary,
+} from "../sessions.js";
 import type { ChatDriver, DisplayItem, HistoryPage } from "./types.js";
 
 export const DEFAULT_HISTORY_LIMIT = 50;
@@ -39,6 +43,38 @@ export interface ResolvedChatSession {
   sessionPath: string;
 }
 
+export interface ChatScope {
+  config: AgentConfig;
+  runContext: ResolvedRunContext;
+  workspace: string;
+  sessionDir: string;
+}
+
+export async function loadChatScope(
+  ctx: CoreContext,
+  agentId: string,
+): Promise<ChatScope> {
+  const loaded = await loadAgent(ctx, agentId);
+  const runContext = await resolveRunContext(ctx, agentId);
+  return {
+    config: loaded.config,
+    runContext,
+    workspace: runContext.workingDirectory,
+    sessionDir: runContext.sessionDir,
+  };
+}
+
+export function findChatSession(
+  sessions: readonly SessionSummary[],
+  sessionId: string,
+): SessionSummary {
+  const session = sessions.find((entry) => entry.id === sessionId);
+  if (session === undefined) {
+    throw sessionNotFound(sessionId);
+  }
+  return session;
+}
+
 export async function resolveChatSession(
   ctx: CoreContext,
   agentId: string,
@@ -47,10 +83,7 @@ export async function resolveChatSession(
   const { workspace, sessionDir } = await resolveChatWorkspace(ctx, agentId);
   validateSessionId(sessionId);
   const sessions = await listSessions(ctx, agentId, { cwd: workspace });
-  const session = sessions.find((entry) => entry.id === sessionId);
-  if (session === undefined) {
-    throw sessionNotFound(sessionId);
-  }
+  const session = findChatSession(sessions, sessionId);
   return { workspace, sessionDir, sessionPath: session.path };
 }
 
@@ -132,12 +165,8 @@ async function resolveChatWorkspace(
   ctx: CoreContext,
   agentId: string,
 ): Promise<{ workspace: string; sessionDir: string }> {
-  await loadAgent(ctx, agentId);
-  const runContext = await resolveRunContext(ctx, agentId);
-  return {
-    workspace: runContext.workingDirectory,
-    sessionDir: runContext.sessionDir,
-  };
+  const { workspace, sessionDir } = await loadChatScope(ctx, agentId);
+  return { workspace, sessionDir };
 }
 
 function encodeHistoryCursor(itemId: string): string {

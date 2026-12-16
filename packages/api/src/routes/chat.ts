@@ -1,15 +1,21 @@
 import type { Hono } from "hono";
 import {
+  ChatService,
   LimeError,
   listChatSessions,
-  readChatHistory,
   PiSdkDriver,
+  readChatHistory,
   type ChatDriver,
+  type ChatEvent,
+  type ChatTurn,
   type CoreContext,
 } from "@lime/core";
+import { readJsonBody } from "../http/body.js";
 
 export interface ChatRouteOptions {
   driver?: ChatDriver;
+  service?: ChatService;
+  env?: NodeJS.ProcessEnv;
 }
 
 export function registerChatRoutes(
@@ -18,6 +24,13 @@ export function registerChatRoutes(
   options: ChatRouteOptions = {},
 ): void {
   const driver = options.driver ?? new PiSdkDriver();
+  const service =
+    options.service ??
+    new ChatService({
+      ctx,
+      driver,
+      ...(options.env === undefined ? {} : { env: options.env }),
+    });
 
   app.get("/api/agents/:id/chat/sessions", async (c) => {
     const sessions = await listChatSessions(ctx, c.req.param("id"));
@@ -43,6 +56,132 @@ export function registerChatRoutes(
       running: result.running,
     });
   });
+
+  app.post("/api/agents/:id/chat/messages", async (c) => {
+    const body = await readJsonBody(c);
+    const input = parseSendMessageBody(body);
+    const turn = await service.startTurn({
+      agentId: c.req.param("id"),
+      ...(input.sessionId === undefined
+        ? {}
+        : { sessionId: input.sessionId }),
+      message: input.message,
+    });
+    const stream = createEventStream(turn, c.req.raw.signal);
+    return new Response(stream, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache",
+        "X-Accel-Buffering": "no",
+      },
+    });
+  });
+}
+
+interface SendMessageBody {
+  sessionId?: string;
+  message: string;
+}
+
+function parseSendMessageBody(body: Record<string, unknown>): SendMessageBody {
+  for (const key of Object.keys(body)) {
+    if (key !== "sessionId" && key !== "message") {
+      throw invalidRequestBody(`请求体包含未知字段：${key}。`);
+    }
+  }
+  if (typeof body.message !== "string") {
+    throw invalidRequestBody("message 必须是字符串。");
+  }
+  if (body.sessionId !== undefined && typeof body.sessionId !== "string") {
+    throw invalidRequestBody("sessionId 必须是字符串。");
+  }
+  return {
+    ...(body.sessionId === undefined
+      ? {}
+      : { sessionId: body.sessionId as string }),
+    message: body.message,
+  };
+}
+
+function createEventStream(
+  turn: ChatTurn,
+  signal?: AbortSignal,
+): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  let unsubscribe: (() => void) | undefined;
+  let closed = false;
+  let removeAbortListener: (() => void) | undefined;
+
+  const stop = (): void => {
+    if (closed) return;
+    closed = true;
+    const current = unsubscribe;
+    unsubscribe = undefined;
+    current?.();
+    removeAbortListener?.();
+    removeAbortListener = undefined;
+  };
+
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      const closeStream = (): void => {
+        try {
+          controller.close();
+        } catch {
+          // 流已经关闭或取消。
+        }
+      };
+
+      const onAbort = (): void => {
+        if (closed) return;
+        stop();
+        closeStream();
+      };
+      if (signal !== undefined) {
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
+        signal.addEventListener("abort", onAbort, { once: true });
+        removeAbortListener = () => {
+          signal.removeEventListener("abort", onAbort);
+        };
+      }
+
+      unsubscribe = turn.subscribe((event) => {
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(formatSseEvent(event)));
+        } catch {
+          stop();
+          return;
+        }
+        if (event.type === "turn_end") {
+          stop();
+          closeStream();
+        }
+      });
+      if (closed) {
+        unsubscribe?.();
+        unsubscribe = undefined;
+      }
+    },
+    cancel() {
+      stop();
+    },
+  });
+}
+
+function formatSseEvent(event: ChatEvent): string {
+  return `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+}
+
+function invalidRequestBody(message: string): LimeError {
+  return new LimeError(message, {
+    code: "INVALID_REQUEST_BODY",
+    hint: "请求体应为 {\"sessionId\"?: string, \"message\": string}。",
+  });
 }
 
 function parseHistoryLimit(raw: string | undefined): number | undefined {
@@ -63,3 +202,4 @@ function invalidHistoryLimit(): LimeError {
     hint: "limit 必须是大于等于 1 的整数。",
   });
 }
+

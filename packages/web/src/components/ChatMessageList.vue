@@ -16,7 +16,11 @@ defineEmits<{ retry: [] }>();
 const scroller = ref<HTMLElement | null>(null);
 
 watch(
-  () => [props.items.length, props.status],
+  () => [
+    props.items.length,
+    props.items[props.items.length - 1],
+    props.status,
+  ],
   async () => {
     if (props.status !== "ready") return;
     await nextTick();
@@ -67,6 +71,15 @@ watch(
         >
           <div class="chat-bubble chat-bubble-assistant">
             <ChatMarkdown :text="item.text" />
+          </div>
+        </div>
+        <div
+          v-else-if="item.type === 'error'"
+          class="chat-row chat-row-error"
+          data-item-type="error"
+        >
+          <div class="chat-bubble chat-bubble-error" role="alert">
+            {{ item.message }}
           </div>
         </div>
       </template>

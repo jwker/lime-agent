@@ -1,0 +1,435 @@
+import { mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  ChatService,
+  LimeError,
+  createAgent,
+  logsDir,
+  sessionsDir,
+  workspaceDir,
+  type ChatDriver,
+  type ChatEvent,
+  type ChatTurnHandle,
+  type CreateTurnInput,
+  type HistoryPage,
+  type ReadHistoryInput,
+} from "../src/index.js";
+import { createTempRoot } from "./helpers.js";
+
+async function setupAgent() {
+  const temp = await createTempRoot("lime-chat-service-");
+  await createAgent(temp.ctx, {
+    id: "demo",
+    model: "anthropic/claude-sonnet-5",
+    prompt: "测试",
+  });
+  const workspace = await realpath(workspaceDir(temp.ctx, "demo"));
+  return { ...temp, workspace };
+}
+
+interface FakeTurn {
+  input: CreateTurnInput;
+  listener: (event: ChatEvent) => void;
+  abortCalls: number;
+  finish: (events?: ChatEvent[]) => void;
+  rejectDone: (error: unknown) => void;
+  resolveDone: () => void;
+}
+
+class FakeDriver implements ChatDriver {
+  readonly turns: FakeTurn[] = [];
+  prepareEvents: ChatEvent[] = [];
+  prepareError: unknown;
+  onPrepare?: (input: CreateTurnInput) => Promise<void> | void;
+
+  async readHistory(_input: ReadHistoryInput): Promise<HistoryPage> {
+    return { items: [] };
+  }
+
+  async createTurn(
+    input: CreateTurnInput,
+    listener: (event: ChatEvent) => void,
+  ): Promise<ChatTurnHandle> {
+    if (this.onPrepare !== undefined) {
+      await this.onPrepare(input);
+    }
+    for (const event of this.prepareEvents) {
+      listener(event);
+    }
+    if (this.prepareError !== undefined) {
+      throw this.prepareError;
+    }
+    let resolveDone = (): void => {};
+    let rejectDone = (_error: unknown): void => {};
+    const done = new Promise<void>((resolve, reject) => {
+      resolveDone = resolve;
+      rejectDone = reject;
+    });
+    const turn: FakeTurn = {
+      input,
+      listener,
+      abortCalls: 0,
+      finish: (events = []) => {
+        for (const event of events) {
+          listener(event);
+        }
+        resolveDone();
+      },
+      rejectDone: (error) => rejectDone(error),
+      resolveDone: () => resolveDone(),
+    };
+    this.turns.push(turn);
+    return {
+      abort: async () => {
+        turn.abortCalls += 1;
+      },
+      done,
+    };
+  }
+}
+
+async function readRunLogs(root: string, agentId = "demo") {
+  const dir = logsDir({ root, ownerId: "local" }, agentId);
+  const files = (await readdir(dir)).filter((name) => name.endsWith(".jsonl"));
+  const records: Record<string, unknown>[] = [];
+  for (const file of files) {
+    const content = await readFile(join(dir, file), "utf8");
+    for (const line of content.trim().split("\n")) {
+      if (line.length > 0) {
+        records.push(JSON.parse(line) as Record<string, unknown>);
+      }
+    }
+  }
+  return records;
+}
+
+function userTextEvent(id: string, text: string): ChatEvent {
+  return {
+    type: "item_end",
+    item: { type: "assistant_message", id, text },
+  };
+}
+
+describe("ChatService", () => {
+  it("新会话分配 id，先发出 turn_start，等待日志收尾后再发 turn_end", async () => {
+    const { ctx, root, workspace } = await setupAgent();
+    const driver = new FakeDriver();
+    const fixedNow = new Date("2026-12-16T10:11:12");
+    const service = new ChatService({ ctx, driver, now: () => fixedNow });
+
+    const turn = await service.startTurn({
+      agentId: "demo",
+      message: "你好",
+    });
+    expect(turn.sessionId).toBe("agent-demo-20261216101112");
+    expect(driver.turns).toHaveLength(1);
+    const fakeTurn = driver.turns[0]!;
+    expect(fakeTurn.input.sessionId).toBe(turn.sessionId);
+    expect(fakeTurn.input.sessionPath).toBeUndefined();
+    expect(fakeTurn.input.message).toBe("你好");
+    expect(fakeTurn.input.cwd).toBe(workspace);
+    expect(fakeTurn.input.userItem).toEqual({
+      type: "user_message",
+      id: `${turn.runId}:user`,
+      text: "你好",
+      createdAt: fixedNow.toISOString(),
+    });
+
+    const events: ChatEvent[] = [];
+    turn.subscribe((event) => events.push(event));
+    expect(events.map((event) => event.type)).toEqual(["turn_start"]);
+    expect(events[0]).toMatchObject({
+      sessionId: turn.sessionId,
+      userItem: fakeTurn.input.userItem,
+    });
+
+    fakeTurn.listener({
+      type: "item_start",
+      item: { type: "assistant_message", id: "a1", text: "" },
+    });
+    fakeTurn.listener({ type: "item_delta", itemId: "a1", delta: "你" });
+    fakeTurn.listener({ type: "item_delta", itemId: "a1", delta: "好" });
+    fakeTurn.listener(userTextEvent("a1", "你好！"));
+    fakeTurn.listener({ type: "turn_end", runId: turn.runId, status: "completed" });
+
+    expect(events.at(-1)?.type).not.toBe("turn_end");
+    await turn.done;
+    expect(events.map((event) => event.type)).toEqual([
+      "turn_start",
+      "item_start",
+      "item_delta",
+      "item_delta",
+      "item_end",
+      "turn_end",
+    ]);
+    expect(events.at(-1)).toEqual({
+      type: "turn_end",
+      runId: turn.runId,
+      status: "completed",
+    });
+
+    const records = await readRunLogs(root);
+    expect(records).toHaveLength(2);
+    expect(records[0]).toMatchObject({
+      runId: turn.runId,
+      event: "run_start",
+      mode: "web",
+      agentId: "demo",
+      sessionId: turn.sessionId,
+      cwd: workspace,
+      projectTrust: "ignore",
+    });
+    expect(typeof records[0]!.startedAt).toBe("string");
+    expect(records[1]).toMatchObject({
+      runId: turn.runId,
+      event: "run_end",
+      exitCode: 0,
+    });
+    expect(typeof records[1]!.endedAt).toBe("string");
+    expect(records[1]!.stdoutPath).toBeUndefined();
+    expect(records[1]!.stderrPath).toBeUndefined();
+  });
+
+  it("并发创建新会话时先占位，分配不同 id", async () => {
+    const { ctx } = await setupAgent();
+    const driver = new FakeDriver();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    driver.onPrepare = async () => {
+      await gate;
+    };
+    const fixedNow = new Date("2026-12-16T10:11:12");
+    const service = new ChatService({ ctx, driver, now: () => fixedNow });
+
+    const first = service.startTurn({ agentId: "demo", message: "一" });
+    const second = service.startTurn({ agentId: "demo", message: "二" });
+    release();
+    const [turnA, turnB] = await Promise.all([first, second]);
+
+    expect(turnA.sessionId).not.toBe(turnB.sessionId);
+    expect(turnA.sessionId).toBe("agent-demo-20261216101112");
+    expect(turnB.sessionId.startsWith("agent-demo-20261216101112-")).toBe(true);
+  });
+
+  it("已有会话打开现有文件；找不到会话返回 CHAT_SESSION_NOT_FOUND", async () => {
+    const { ctx, workspace } = await setupAgent();
+    const driver = new FakeDriver();
+    const service = new ChatService({ ctx, driver });
+    const sessionsRoot = sessionsDir(ctx, "demo");
+    await mkdir(sessionsRoot, { recursive: true });
+    await writeFile(
+      join(sessionsRoot, "existing.jsonl"),
+      `${JSON.stringify({
+        type: "session",
+        version: 3,
+        id: "existing",
+        timestamp: "2026-12-16T00:00:00.000Z",
+        cwd: workspace,
+      })}\n`,
+      "utf8",
+    );
+
+    const turn = await service.startTurn({
+      agentId: "demo",
+      sessionId: "existing",
+      message: "继续",
+    });
+    expect(turn.sessionPath).toBe(join(sessionsRoot, "existing.jsonl"));
+    expect(driver.turns[0]!.input.sessionPath).toBe(turn.sessionPath);
+
+    await expect(
+      service.startTurn({
+        agentId: "demo",
+        sessionId: "missing",
+        message: "继续",
+      }),
+    ).rejects.toMatchObject({ code: "CHAT_SESSION_NOT_FOUND" });
+  });
+
+  it("空消息、非法会话 id 和同一会话并发冲突", async () => {
+    const { ctx, workspace } = await setupAgent();
+    const driver = new FakeDriver();
+    const service = new ChatService({ ctx, driver });
+    const sessionsRoot = sessionsDir(ctx, "demo");
+    await mkdir(sessionsRoot, { recursive: true });
+    for (const id of ["s1", "s2"]) {
+      await writeFile(
+        join(sessionsRoot, `${id}.jsonl`),
+        `${JSON.stringify({
+          type: "session",
+          version: 3,
+          id,
+          timestamp: "2026-12-16T00:00:00.000Z",
+          cwd: workspace,
+        })}\n`,
+        "utf8",
+      );
+    }
+
+    await expect(
+      service.startTurn({ agentId: "demo", sessionId: "s1", message: "   \n" }),
+    ).rejects.toMatchObject({ code: "EMPTY_CHAT_MESSAGE" });
+    await expect(
+      service.startTurn({ agentId: "demo", sessionId: "bad/id", message: "你好" }),
+    ).rejects.toMatchObject({ code: "INVALID_SESSION_ID" });
+
+    const first = await service.startTurn({
+      agentId: "demo",
+      sessionId: "s1",
+      message: "一",
+    });
+    await expect(
+      service.startTurn({ agentId: "demo", sessionId: "s1", message: "二" }),
+    ).rejects.toMatchObject({ code: "SESSION_BUSY" });
+    await expect(
+      service.startTurn({ agentId: "demo", sessionId: "s1", message: "三" }),
+    ).rejects.toMatchObject({ code: "SESSION_BUSY" });
+    expect(driver.turns).toHaveLength(1);
+    expect(service.isRunning("demo", "s1")).toBe(true);
+
+    const other = await service.startTurn({
+      agentId: "demo",
+      sessionId: "s2",
+      message: "并行",
+    });
+    expect(service.isRunning("demo", "s2")).toBe(true);
+    driver.turns[1]!.listener({
+      type: "turn_end",
+      runId: other.runId,
+      status: "completed",
+    });
+    await other.done;
+    expect(service.isRunning("demo", "s2")).toBe(false);
+
+    driver.turns[0]!.listener({
+      type: "turn_end",
+      runId: first.runId,
+      status: "completed",
+    });
+    await first.done;
+    expect(service.isRunning("demo", "s1")).toBe(false);
+  });
+
+  it("准备失败不发布事件并释放占位，写入失败结束日志", async () => {
+    const { ctx, root, workspace } = await setupAgent();
+    const driver = new FakeDriver();
+    const service = new ChatService({ ctx, driver });
+    const sessionsRoot = sessionsDir(ctx, "demo");
+    await mkdir(sessionsRoot, { recursive: true });
+    await writeFile(
+      join(sessionsRoot, "s1.jsonl"),
+      `${JSON.stringify({
+        type: "session",
+        version: 3,
+        id: "s1",
+        timestamp: "2026-12-16T00:00:00.000Z",
+        cwd: workspace,
+      })}\n`,
+      "utf8",
+    );
+
+    driver.prepareEvents = [
+      { type: "item_start", item: { type: "assistant_message", id: "a", text: "" } },
+    ];
+    driver.prepareError = new LimeError("准备失败", {
+      code: "CHAT_TURN_START_FAILED",
+    });
+    await expect(
+      service.startTurn({ agentId: "demo", sessionId: "s1", message: "你好" }),
+    ).rejects.toMatchObject({ code: "CHAT_TURN_START_FAILED" });
+
+    const records = await readRunLogs(root);
+    expect(records.map((record) => record.event)).toEqual([
+      "run_start",
+      "run_end",
+    ]);
+    expect(records[1]!.exitCode).not.toBe(0);
+
+    driver.prepareError = undefined;
+    driver.prepareEvents = [];
+    const retry = await service.startTurn({
+      agentId: "demo",
+      sessionId: "s1",
+      message: "重试",
+    });
+    expect(retry.sessionId).toBe("s1");
+  });
+
+  it("取消并释放订阅后运行继续，结束时日志记非零退出码", async () => {
+    const { ctx, root } = await setupAgent();
+    const driver = new FakeDriver();
+    const service = new ChatService({ ctx, driver });
+    const turn = await service.startTurn({
+      agentId: "demo",
+      message: "取消我",
+    });
+    const seen: ChatEvent[] = [];
+    const unsubscribe = turn.subscribe((event) => seen.push(event));
+    unsubscribe();
+
+    const fakeTurn = driver.turns[0]!;
+    await turn.abort();
+    expect(fakeTurn.abortCalls).toBe(1);
+    fakeTurn.listener({
+      type: "turn_end",
+      runId: turn.runId,
+      status: "cancelled",
+    });
+    await turn.done;
+
+    expect(seen).toHaveLength(1);
+    expect(service.isRunning("demo", turn.sessionId)).toBe(false);
+    const records = await readRunLogs(root);
+    const finish = records.find((record) => record.event === "run_end");
+    expect(finish!.exitCode).not.toBe(0);
+  });
+
+  it("驱动 done 在没有 turn_end 时合成失败错误和结束事件", async () => {
+    const { ctx } = await setupAgent();
+    const driver = new FakeDriver();
+    const service = new ChatService({ ctx, driver });
+    const turn = await service.startTurn({
+      agentId: "demo",
+      message: "异常结束",
+    });
+    const events: ChatEvent[] = [];
+    turn.subscribe((event) => events.push(event));
+
+    driver.turns[0]!.resolveDone();
+    await turn.done;
+
+    expect(events.map((event) => event.type)).toEqual([
+      "turn_start",
+      "error",
+      "turn_end",
+    ]);
+    expect(events.at(-1)).toMatchObject({ status: "failed" });
+  });
+
+  it("准备阶段预先产生的事件按顺序缓冲并以 turn_start 开头", async () => {
+    const { ctx } = await setupAgent();
+    const driver = new FakeDriver();
+    driver.prepareEvents = [
+      { type: "item_start", item: { type: "assistant_message", id: "a", text: "" } },
+      { type: "item_delta", itemId: "a", delta: "早" },
+    ];
+    const service = new ChatService({ ctx, driver });
+    const turn = await service.startTurn({ agentId: "demo", message: "预准备" });
+    const events: ChatEvent[] = [];
+    turn.subscribe((event) => events.push(event));
+    expect(events.map((event) => event.type)).toEqual([
+      "turn_start",
+      "item_start",
+      "item_delta",
+    ]);
+    driver.turns[0]!.listener({
+      type: "turn_end",
+      runId: turn.runId,
+      status: "completed",
+    });
+    await turn.done;
+  });
+});

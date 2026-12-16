@@ -338,6 +338,9 @@ describe("readChatHistory", () => {
           items: ["a", "b", "c"].map((id) => display(id, "assistant_message")),
         };
       },
+      async createTurn() {
+        throw new Error("unexpected createTurn");
+      },
     };
 
     const result = await readChatHistory({

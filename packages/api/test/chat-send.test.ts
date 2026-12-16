@@ -1,0 +1,469 @@
+import { mkdir, mkdtemp, realpath, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { onTestFinished, describe, expect, it } from "vitest";
+import {
+  ChatService,
+  LimeError,
+  createAgent,
+  logsDir,
+  sessionsDir,
+  workspaceDir,
+  type ChatDriver,
+  type ChatEvent,
+  type ChatTurnHandle,
+  type CoreContext,
+  type CreateTurnInput,
+  type HistoryPage,
+  type ReadHistoryInput,
+} from "@lime/core";
+import { createApiApp } from "../src/app.js";
+
+const TOKEN = "send-test-token";
+
+async function tempContext(): Promise<CoreContext> {
+  const root = await mkdtemp(join(tmpdir(), "lime-api-send-"));
+  onTestFinished(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+  return { root, ownerId: "local" };
+}
+
+function headers(): Record<string, string> {
+  return { Authorization: `Bearer ${TOKEN}` };
+}
+
+function sessionFile(id: string, cwd: string): string {
+  return (
+    JSON.stringify({
+      type: "session",
+      version: 3,
+      id,
+      timestamp: "2026-12-16T00:00:00.000Z",
+      cwd,
+    }) + "\n"
+  );
+}
+
+interface DriverTurn {
+  input: CreateTurnInput;
+  listener: (event: ChatEvent) => void;
+  abortCalls: number;
+  doneResolve: () => void;
+  doneReject: (error: unknown) => void;
+  finish: (events: ChatEvent[]) => void;
+}
+
+class FakeDriver implements ChatDriver {
+  readonly turns: DriverTurn[] = [];
+  prepareError: unknown;
+  holdDone = false;
+
+  async readHistory(_input: ReadHistoryInput): Promise<HistoryPage> {
+    return { items: [] };
+  }
+
+  async createTurn(
+    input: CreateTurnInput,
+    listener: (event: ChatEvent) => void,
+  ): Promise<ChatTurnHandle> {
+    if (this.prepareError !== undefined) {
+      throw this.prepareError;
+    }
+    let doneResolve = (): void => {};
+    let doneReject = (_error: unknown): void => {};
+    const done = new Promise<void>((resolve, reject) => {
+      doneResolve = resolve;
+      doneReject = reject;
+    });
+    const turn: DriverTurn = {
+      input,
+      listener,
+      abortCalls: 0,
+      doneResolve,
+      doneReject,
+      finish: (events) => {
+        for (const event of events) {
+          listener(event);
+        }
+        doneResolve();
+      },
+    };
+    this.turns.push(turn);
+    return {
+      abort: async () => {
+        turn.abortCalls += 1;
+      },
+      done,
+    };
+  }
+}
+
+async function setupAgent() {
+  const ctx = await tempContext();
+  await createAgent(ctx, {
+    id: "demo",
+    model: "anthropic/claude-sonnet-5",
+    prompt: "测试",
+  });
+  const workspace = await realpath(workspaceDir(ctx, "demo"));
+  const sessionsRoot = sessionsDir(ctx, "demo");
+  await mkdir(sessionsRoot, { recursive: true });
+  for (const id of ["s1", "s2"]) {
+    await writeFile(
+      join(sessionsRoot, `${id}.jsonl`),
+      sessionFile(id, workspace),
+      "utf8",
+    );
+  }
+  return { ctx, workspace, sessionsRoot };
+}
+
+async function readStreamText(response: Response): Promise<string> {
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  for (;;) {
+    const result = await reader.read();
+    if (result.done) break;
+    text += decoder.decode(result.value, { stream: true });
+  }
+  text += decoder.decode();
+  return text;
+}
+
+function parseSse(text: string): Array<{ event: string; data: ChatEvent }> {
+  return text
+    .split("\n\n")
+    .filter((block) => block.trim().length > 0)
+    .map((block) => {
+      const lines = block.split("\n");
+      expect(lines[0]!.startsWith("event: ")).toBe(true);
+      expect(lines[1]!.startsWith("data: ")).toBe(true);
+      expect(lines).toHaveLength(2);
+      return {
+        event: lines[0]!.slice("event: ".length),
+        data: JSON.parse(lines[1]!.slice("data: ".length)) as ChatEvent,
+      };
+    });
+}
+
+async function waitFor(predicate: () => Promise<boolean>): Promise<void> {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (await predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error("condition not met");
+}
+
+describe("发送消息接口", () => {
+  it("要求 Bearer 令牌", async () => {
+    const { ctx } = await setupAgent();
+    const driver = new FakeDriver();
+    const app = createApiApp({ ctx, token: TOKEN, chatDriver: driver });
+
+    const response = await app.request("/api/agents/demo/chat/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "你好" }),
+    });
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({
+      error: { code: "UNAUTHORIZED", message: "访问令牌无效或缺失。" },
+    });
+  });
+
+  it("请求体、空消息、非法会话 id、未知字段返回 400", async () => {
+    const { ctx } = await setupAgent();
+    const driver = new FakeDriver();
+    const app = createApiApp({ ctx, token: TOKEN, chatDriver: driver });
+
+    const cases: Array<{ body: string; code: string }> = [
+      { body: "[]", code: "INVALID_REQUEST_BODY" },
+      { body: "not json", code: "INVALID_REQUEST_BODY" },
+      { body: JSON.stringify({ message: 123 }), code: "INVALID_REQUEST_BODY" },
+      {
+        body: JSON.stringify({ message: "你好", sessionId: 5 }),
+        code: "INVALID_REQUEST_BODY",
+      },
+      {
+        body: JSON.stringify({ message: "你好", extra: true }),
+        code: "INVALID_REQUEST_BODY",
+      },
+      {
+        body: JSON.stringify({ message: "   \n\t" }),
+        code: "EMPTY_CHAT_MESSAGE",
+      },
+      {
+        body: JSON.stringify({ message: "你好", sessionId: "bad/id" }),
+        code: "INVALID_SESSION_ID",
+      },
+    ];
+
+    for (const item of cases) {
+      const response = await app.request("/api/agents/demo/chat/messages", {
+        method: "POST",
+        headers: { ...headers(), "Content-Type": "application/json" },
+        body: item.body,
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({
+        error: { code: item.code },
+      });
+    }
+    expect(driver.turns).toHaveLength(0);
+  });
+
+  it("Agent 或会话不存在返回 404，错误信息经过根目录脱敏", async () => {
+    const { ctx } = await setupAgent();
+    const driver = new FakeDriver();
+    const app = createApiApp({ ctx, token: TOKEN, chatDriver: driver });
+
+    const missingAgent = await app.request(
+      "/api/agents/missing/chat/messages",
+      {
+        method: "POST",
+        headers: { ...headers(), "Content-Type": "application/json" },
+        body: JSON.stringify({ message: "你好" }),
+      },
+    );
+    expect(missingAgent.status).toBe(404);
+    expect(await missingAgent.json()).toMatchObject({
+      error: { code: "AGENT_NOT_FOUND" },
+    });
+
+    const missingSession = await app.request(
+      "/api/agents/demo/chat/messages",
+      {
+        method: "POST",
+        headers: { ...headers(), "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: "missing", message: "你好" }),
+      },
+    );
+    expect(missingSession.status).toBe(404);
+    expect(await missingSession.json()).toMatchObject({
+      error: { code: "CHAT_SESSION_NOT_FOUND" },
+    });
+
+    driver.prepareError = new LimeError(`准备失败：${ctx.root}/agents/demo`, {
+      code: "CHAT_TURN_START_FAILED",
+      hint: `检查 ${ctx.root}`,
+    });
+    const failed = await app.request("/api/agents/demo/chat/messages", {
+      method: "POST",
+      headers: { ...headers(), "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId: "s1", message: "你好" }),
+    });
+    expect(failed.status).toBe(500);
+    const failedBody = (await failed.json()) as {
+      error: { message: string; hint?: string };
+    };
+    expect(failedBody.error.message).not.toContain(ctx.root);
+    expect(failedBody.error.hint).not.toContain(ctx.root);
+  });
+
+  it("成功返回 SSE 响应，事件格式正确且按顺序结束", async () => {
+    const { ctx, workspace } = await setupAgent();
+    const driver = new FakeDriver();
+    const app = createApiApp({ ctx, token: TOKEN, chatDriver: driver });
+    const pending = app.request("/api/agents/demo/chat/messages", {
+      method: "POST",
+      headers: { ...headers(), "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "请回答" }),
+    });
+
+    await waitFor(async () => driver.turns.length === 1);
+    const response = await pending;
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe(
+      "text/event-stream; charset=utf-8",
+    );
+    expect(response.headers.get("cache-control")).toBe("no-cache");
+    expect(response.headers.get("content-encoding")).toBeNull();
+    expect(response.headers.get("access-control-allow-origin")).toBeNull();
+
+    const turn = driver.turns[0]!;
+    expect(turn.input.message).toBe("请回答");
+    expect(turn.input.sessionId).toBe(
+      `agent-demo-${turn.input.sessionId.slice(11)}`,
+    );
+    expect(turn.input.cwd).toBe(workspace);
+    expect(turn.input.sessionPath).toBeUndefined();
+
+    const textPromise = readStreamText(response);
+    turn.finish([
+      {
+        type: "item_start",
+        item: { type: "assistant_message", id: "a1", text: "" },
+      },
+      { type: "item_delta", itemId: "a1", delta: "你好" },
+      {
+        type: "item_end",
+        item: { type: "assistant_message", id: "a1", text: "你好！" },
+      },
+      { type: "turn_end", runId: turn.input.runId, status: "completed" },
+    ]);
+    const text = await textPromise;
+    const events = parseSse(text);
+    expect(events.map((entry) => entry.event)).toEqual([
+      "turn_start",
+      "item_start",
+      "item_delta",
+      "item_end",
+      "turn_end",
+    ]);
+    expect(events[0]!.data).toMatchObject({
+      type: "turn_start",
+      runId: turn.input.runId,
+      sessionId: turn.input.sessionId,
+      userItem: {
+        type: "user_message",
+        text: "请回答",
+      },
+    });
+    expect(events[4]!.data).toEqual({
+      type: "turn_end",
+      runId: turn.input.runId,
+      status: "completed",
+    });
+    expect(text.endsWith("\n\n")).toBe(true);
+
+    await waitFor(async () => {
+      const dir = logsDir(ctx, "demo");
+      try {
+        const files = await readdir(dir);
+        if (files.length === 0) return false;
+        const content = await readFile(join(dir, files[0]!), "utf8");
+        return content.includes("run_end");
+      } catch {
+        return false;
+      }
+    });
+  });
+
+  it("已有会话发送携带 sessionId，打开现有会话文件", async () => {
+    const { ctx, sessionsRoot } = await setupAgent();
+    const driver = new FakeDriver();
+    const app = createApiApp({ ctx, token: TOKEN, chatDriver: driver });
+    const pending = app.request("/api/agents/demo/chat/messages", {
+      method: "POST",
+      headers: { ...headers(), "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId: "s1", message: "继续" }),
+    });
+    await waitFor(async () => driver.turns.length === 1);
+    const response = await pending;
+    expect(response.status).toBe(200);
+    const turn = driver.turns[0]!;
+    expect(turn.input.sessionId).toBe("s1");
+    expect(turn.input.sessionPath).toBe(join(sessionsRoot, "s1.jsonl"));
+
+    const textPromise = readStreamText(response);
+    turn.finish([
+      { type: "turn_end", runId: turn.input.runId, status: "completed" },
+    ]);
+    const events = parseSse(await textPromise);
+    expect(events[0]!.data).toMatchObject({
+      type: "turn_start",
+      sessionId: "s1",
+    });
+  });
+
+  it("同一会话并发返回 409 SESSION_BUSY", async () => {
+    const { ctx } = await setupAgent();
+    const driver = new FakeDriver();
+    const app = createApiApp({ ctx, token: TOKEN, chatDriver: driver });
+
+    const firstPending = app.request("/api/agents/demo/chat/messages", {
+      method: "POST",
+      headers: { ...headers(), "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId: "s1", message: "一" }),
+    });
+    await waitFor(async () => driver.turns.length === 1);
+    const first = await firstPending;
+    expect(first.status).toBe(200);
+
+    const second = await app.request("/api/agents/demo/chat/messages", {
+      method: "POST",
+      headers: { ...headers(), "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId: "s1", message: "二" }),
+    });
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({
+      error: { code: "SESSION_BUSY" },
+    });
+
+    const textPromise = readStreamText(first);
+    driver.turns[0]!.finish([
+      { type: "turn_end", runId: driver.turns[0]!.input.runId, status: "completed" },
+    ]);
+    await textPromise;
+  });
+
+  it("事件流中的错误事件和失败结束正确输出", async () => {
+    const { ctx } = await setupAgent();
+    const driver = new FakeDriver();
+    const app = createApiApp({ ctx, token: TOKEN, chatDriver: driver });
+    const pending = app.request("/api/agents/demo/chat/messages", {
+      method: "POST",
+      headers: { ...headers(), "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId: "s1", message: "失败测试" }),
+    });
+    await waitFor(async () => driver.turns.length === 1);
+    const response = await pending;
+    const textPromise = readStreamText(response);
+    const turn = driver.turns[0]!;
+    turn.finish([
+      {
+        type: "error",
+        item: {
+          type: "error",
+          id: "e1",
+          message: "模型调用失败。",
+          code: "MODEL_ERROR",
+        },
+      },
+      { type: "turn_end", runId: turn.input.runId, status: "failed" },
+    ]);
+    const events = parseSse(await textPromise);
+    expect(events.map((entry) => entry.event)).toEqual([
+      "turn_start",
+      "error",
+      "turn_end",
+    ]);
+    expect(events[2]!.data).toMatchObject({ status: "failed" });
+  });
+
+  it("客户端断开事件流只取消订阅，不中止驱动回合", async () => {
+    const { ctx, workspace } = await setupAgent();
+    const driver = new FakeDriver();
+    const service = new ChatService({ ctx, driver });
+    const app = createApiApp({
+      ctx,
+      token: TOKEN,
+      chatDriver: driver,
+      chatService: service,
+    });
+    const pending = app.request("/api/agents/demo/chat/messages", {
+      method: "POST",
+      headers: { ...headers(), "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId: "s1", message: "断开测试" }),
+    });
+    await waitFor(async () => driver.turns.length === 1);
+    const response = await pending;
+    const reader = response.body!.getReader();
+    const first = await reader.read();
+    expect(first.done).toBe(false);
+    expect(new TextDecoder().decode(first.value)).toContain("event: turn_start");
+    await reader.cancel();
+
+    const turn = driver.turns[0]!;
+    expect(turn.abortCalls).toBe(0);
+    turn.finish([
+      { type: "turn_end", runId: turn.input.runId, status: "completed" },
+    ]);
+    await waitFor(async () => !service.isRunning("demo", "s1"));
+    expect(turn.abortCalls).toBe(0);
+    expect(turn.input.cwd).toBe(workspace);
+  });
+});

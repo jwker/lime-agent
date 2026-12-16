@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { CoreContext } from "@lime/core";
+import type { ChatService, CoreContext } from "@lime/core";
 import { authMiddleware } from "./middleware/auth.js";
 import { createStaticMiddleware } from "./http/static.js";
 import { apiError, handleApiError } from "./http/errors.js";
@@ -14,6 +14,7 @@ export interface ApiAppOptions {
   webDist?: string;
   env?: NodeJS.ProcessEnv;
   chatDriver?: ChatRouteOptions["driver"];
+  chatService?: ChatService;
 }
 
 export function createApiApp(options: ApiAppOptions): Hono {
@@ -34,7 +35,13 @@ export function createApiApp(options: ApiAppOptions): Hono {
   registerMetaRoutes(app, options.env);
   registerModelRoutes(app, options.ctx, options.env);
   registerAgentRoutes(app, options.ctx);
-  registerChatRoutes(app, options.ctx, { driver: options.chatDriver });
+  registerChatRoutes(app, options.ctx, {
+    ...(options.chatDriver === undefined ? {} : { driver: options.chatDriver }),
+    ...(options.chatService === undefined
+      ? {}
+      : { service: options.chatService }),
+    ...(options.env === undefined ? {} : { env: options.env }),
+  });
 
   app.all("/api", (c) => apiError(c, 404, "NOT_FOUND", "接口不存在。"));
   app.all("/api/*", (c) => apiError(c, 404, "NOT_FOUND", "接口不存在。"));

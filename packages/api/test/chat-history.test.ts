@@ -193,6 +193,9 @@ describe("对话历史接口", () => {
         driverInput = input;
         return { items };
       },
+      async createTurn() {
+        throw new Error("unexpected createTurn");
+      },
     };
     const app = createApiApp({ ctx, token: TOKEN, chatDriver: driver });
 
@@ -238,6 +241,9 @@ describe("对话历史接口", () => {
       async readHistory() {
         return { items: [] };
       },
+      async createTurn() {
+        throw new Error("unexpected createTurn");
+      },
     };
     const app = createApiApp({ ctx, token: TOKEN, chatDriver: driver });
 
@@ -266,6 +272,9 @@ describe("对话历史接口", () => {
       async readHistory() {
         return { items: [] };
       },
+      async createTurn() {
+        throw new Error("unexpected createTurn");
+      },
     };
     const app = createApiApp({ ctx, token: TOKEN, chatDriver: driver });
 
@@ -292,6 +301,9 @@ describe("对话历史接口", () => {
         throw new LimeError(`读取失败：${ctx.root}/agents/demo/sessions/newer.jsonl`, {
           code: "READ_CHAT_HISTORY_FAILED",
         });
+      },
+      async createTurn() {
+        throw new Error("unexpected createTurn");
       },
     };
     const app = createApiApp({ ctx, token: TOKEN, chatDriver: driver });

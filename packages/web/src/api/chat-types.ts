@@ -41,3 +41,23 @@ export interface ChatHistoryResponse {
 }
 
 export type ChatLoadStatus = "idle" | "loading" | "ready" | "error";
+
+export type UserMessageItem = Extract<DisplayItem, { type: "user_message" }>;
+export type ErrorDisplayItem = Extract<DisplayItem, { type: "error" }>;
+
+export type ChatEvent =
+  | {
+      type: "turn_start";
+      runId: string;
+      sessionId: string;
+      userItem: UserMessageItem;
+    }
+  | { type: "item_start"; item: DisplayItem }
+  | { type: "item_delta"; itemId: string; delta: string }
+  | { type: "item_end"; item: DisplayItem }
+  | { type: "error"; item: ErrorDisplayItem }
+  | {
+      type: "turn_end";
+      runId: string;
+      status: "completed" | "cancelled" | "failed";
+    };

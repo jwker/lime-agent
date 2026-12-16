@@ -20,6 +20,8 @@ const agentError = ref<ErrorDescription | null>(null);
 const sidebarOpen = ref(false);
 const composerRef = ref<InstanceType<typeof ChatComposer> | null>(null);
 let agentSeq = 0;
+// 新会话发送后路由替换到服务端分配的会话，跳过一次历史重载以免打断当前流。
+let pendingStreamSessionId: string | null = null;
 
 const {
   sessions,
@@ -29,9 +31,11 @@ const {
   historyStatus,
   historyError,
   running,
+  sending,
   loadSessions,
   loadHistory,
   clearHistory,
+  sendMessage,
 } = useChat();
 
 function routeParam(value: string | string[] | undefined): string {
@@ -99,8 +103,16 @@ async function retryHistory(): Promise<void> {
   await loadHistory(agentId.value, sessionId.value);
 }
 
-function handleSend(_text: string): void {
-  // 发送与流式回合将在后续工单接入。
+function handleSend(text: string): void {
+  const id = agentId.value;
+  void sendMessage(id, sessionId.value, text, {
+    onSession: (nextSessionId) => {
+      pendingStreamSessionId = nextSessionId;
+      void router.replace(
+        `/agents/${encodeURIComponent(id)}/chat/${encodeURIComponent(nextSessionId)}`,
+      );
+    },
+  });
 }
 
 function onWindowKeydown(event: KeyboardEvent): void {
@@ -115,6 +127,7 @@ watch(
     if (id.length === 0) return;
     const agentChanged = previous === undefined || previous[0] !== id;
     if (agentChanged) {
+      pendingStreamSessionId = null;
       void loadAgent(id);
     }
     sidebarOpen.value = false;
@@ -122,7 +135,10 @@ watch(
     if (sid === null) {
       clearHistory();
       focusComposer();
+    } else if (pendingStreamSessionId === sid) {
+      pendingStreamSessionId = null;
     } else {
+      pendingStreamSessionId = null;
       void loadHistory(id, sid);
     }
   },
@@ -228,7 +244,11 @@ onUnmounted(() => {
             />
           </div>
 
-          <ChatComposer ref="composerRef" @send="handleSend" />
+          <ChatComposer
+            ref="composerRef"
+            :disabled="sending || running"
+            @send="handleSend"
+          />
         </template>
       </section>
     </div>

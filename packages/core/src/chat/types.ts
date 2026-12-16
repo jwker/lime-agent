@@ -1,3 +1,7 @@
+import type { AgentConfig } from "../config.js";
+import type { CoreContext } from "../context.js";
+import type { ResolvedRunContext } from "../run-context.js";
+
 export type DisplayItem =
   | {
       type: "user_message";
@@ -24,22 +28,30 @@ export type DisplayItem =
     }
   | { type: "error"; id: string; message: string; code?: string };
 
+export type UserMessageItem = Extract<DisplayItem, { type: "user_message" }>;
+export type ErrorDisplayItem = Extract<DisplayItem, { type: "error" }>;
+
 export type ChatEvent =
   | {
       type: "turn_start";
       runId: string;
       sessionId: string;
-      userItem: Extract<DisplayItem, { type: "user_message" }>;
+      userItem: UserMessageItem;
     }
   | { type: "item_start"; item: DisplayItem }
   | { type: "item_delta"; itemId: string; delta: string }
   | { type: "item_end"; item: DisplayItem }
-  | { type: "error"; item: Extract<DisplayItem, { type: "error" }> }
+  | { type: "error"; item: ErrorDisplayItem }
   | {
       type: "turn_end";
       runId: string;
       status: "completed" | "cancelled" | "failed";
     };
+
+export type ChatTurnStatus = Extract<
+  ChatEvent,
+  { type: "turn_end" }
+>["status"];
 
 export interface ReadHistoryInput {
   agentId: string;
@@ -53,6 +65,31 @@ export interface HistoryPage {
   items: DisplayItem[];
 }
 
+export interface CreateTurnInput {
+  ctx: CoreContext;
+  runId: string;
+  agentId: string;
+  sessionId: string;
+  sessionPath?: string;
+  sessionDir: string;
+  cwd: string;
+  message: string;
+  userItem: UserMessageItem;
+  config: AgentConfig;
+  runContext: ResolvedRunContext;
+  env?: NodeJS.ProcessEnv;
+  userConfigDir?: string;
+}
+
+export interface ChatTurnHandle {
+  abort(): Promise<void>;
+  done: Promise<void>;
+}
+
 export interface ChatDriver {
   readHistory(input: ReadHistoryInput): Promise<HistoryPage>;
+  createTurn(
+    input: CreateTurnInput,
+    listener: (event: ChatEvent) => void,
+  ): Promise<ChatTurnHandle>;
 }
