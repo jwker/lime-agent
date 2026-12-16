@@ -3,6 +3,10 @@ import { useRouter } from "vue-router";
 import { clearToken } from "../composables/useToken.js";
 import BrandMark from "./BrandMark.vue";
 
+defineProps<{
+  hideBrand?: boolean;
+}>();
+
 const router = useRouter();
 
 async function logout(): Promise<void> {
@@ -13,7 +17,7 @@ async function logout(): Promise<void> {
 
 <template>
   <header class="topbar">
-    <BrandMark />
+    <BrandMark v-if="!hideBrand" />
     <slot />
     <span class="spacer"></span>
     <slot name="actions" />

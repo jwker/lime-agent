@@ -2779,7 +2779,10 @@ kbd {
 }
 
 .topbar .topbar-back {
-  padding: 0 15px 0 11px;
+  width: 40px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 50%;
 }
 
 .topbar .topbar-back:hover,

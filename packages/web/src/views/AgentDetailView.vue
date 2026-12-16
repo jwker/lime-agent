@@ -128,11 +128,18 @@ onUnmounted(() => {
 
 <template>
   <div class="detail-page">
-    <AppTopbar>
-      <RouterLink class="btn btn-sm topbar-back" to="/">
+    <AppTopbar hide-brand>
+      <button
+        class="btn btn-sm topbar-back"
+        type="button"
+        aria-label="返回上一页"
+        title="返回上一页"
+        data-back
+        @click="router.back()"
+      >
         <svg
-          width="15"
-          height="15"
+          width="17"
+          height="17"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -143,8 +150,7 @@ onUnmounted(() => {
         >
           <path d="M19 12H5M11 6l-6 6 6 6" />
         </svg>
-        <span>返回列表</span>
-      </RouterLink>
+      </button>
     </AppTopbar>
 
     <main class="detail-container">
