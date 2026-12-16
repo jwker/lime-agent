@@ -9,7 +9,6 @@ import ChatMessageList from "../components/ChatMessageList.vue";
 import ChatSessionSidebar from "../components/ChatSessionSidebar.vue";
 import NoticeWarn from "../components/NoticeWarn.vue";
 import { useChat } from "../composables/useChat.js";
-import { formatChatTime } from "../lib/time.js";
 
 const route = useRoute();
 const router = useRouter();
@@ -58,15 +57,6 @@ const agentId = computed(() => routeParam(route.params.id));
 const sessionId = computed(() => {
   const raw = routeParam(route.params.sessionId);
   return raw.length > 0 ? raw : null;
-});
-
-const currentSession = computed(
-  () => sessions.value.find((session) => session.id === sessionId.value) ?? null,
-);
-
-const titleText = computed(() => {
-  if (sessionId.value === null) return "新会话";
-  return currentSession.value?.name ?? sessionId.value;
 });
 
 async function loadAgent(id: string): Promise<void> {
@@ -205,7 +195,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="chat-page">
+  <div class="chat-page" :data-chat-running="running ? 'true' : 'false'">
     <div class="chat-body">
       <div
         v-if="sidebarOpen"
@@ -250,18 +240,6 @@ onUnmounted(() => {
         </div>
 
         <template v-else>
-          <header class="chat-titlebar">
-            <div class="chat-title">
-              <h1 class="serif">{{ titleText }}</h1>
-              <span
-                v-if="currentSession"
-                class="chat-title-time mono"
-              >
-                {{ formatChatTime(currentSession.createdAt) }}
-              </span>
-            </div>
-          </header>
-
           <div class="chat-message-region">
             <button
               class="chat-sidebar-toggle"
@@ -321,19 +299,5 @@ onUnmounted(() => {
         </template>
       </section>
     </div>
-
-    <footer v-if="agentStatus !== 'error'" class="chat-statusbar">
-      <span class="chat-status-left">
-        <span
-          class="chat-status-dot"
-          :class="{ 'is-running': running }"
-          aria-hidden="true"
-        ></span>
-        <span>{{ running ? "运行中" : "空闲" }}</span>
-      </span>
-      <span class="chat-status-hint">
-        {{ running ? "当前回合运行中" : "Enter 发送 · Shift + Enter 换行" }}
-      </span>
-    </footer>
   </div>
 </template>

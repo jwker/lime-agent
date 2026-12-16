@@ -284,18 +284,17 @@ describe("对话页骨架与会话侧栏", () => {
 
     expect(wrapper.find(".topbar").exists()).toBe(false);
     expect(wrapper.find(".chat-sidebar").exists()).toBe(true);
-    expect(wrapper.find(".chat-titlebar").exists()).toBe(true);
+    expect(wrapper.find(".chat-titlebar").exists()).toBe(false);
     expect(wrapper.find(".chat-messages").exists()).toBe(true);
     expect(wrapper.find(".chat-composer").exists()).toBe(true);
-    expect(wrapper.find(".chat-page > .chat-statusbar").exists()).toBe(true);
+    expect(wrapper.find(".chat-statusbar").exists()).toBe(false);
     expect(wrapper.find(".chat-message-region").exists()).toBe(true);
     expect(
       wrapper.find(".chat-message-region > [data-open-sidebar]").exists(),
     ).toBe(true);
-    const titlebar = wrapper.find(".chat-titlebar");
-    expect(titlebar.find(".chat-title h1").text()).toBe("第一个会话");
-    expect(titlebar.text()).toContain("2026-12-14 08:00");
-    expect(titlebar.text()).not.toContain("演示 Agent");
+    expect(
+      wrapper.find(".chat-session-item.is-active .chat-session-name").text(),
+    ).toBe("第一个会话");
 
     const footer = wrapper.find(".chat-sidebar-foot");
     expect(footer.find(".avatar").exists()).toBe(true);
@@ -305,15 +304,12 @@ describe("对话页骨架与会话侧栏", () => {
     expect(footer.find("[data-agent-detail]").attributes("href")).toBe(
       "/agents/demo",
     );
-    expect(footer.text()).toContain("workspace");
-    expect(footer.text()).toContain("作用域");
+    expect(footer.text()).not.toContain("workspace");
+    expect(footer.text()).not.toContain("作用域");
 
-    const statusbar = wrapper.find(".chat-statusbar");
-    expect(statusbar.text()).toContain("空闲");
-    expect(statusbar.find(".chat-status-dot").classes()).not.toContain(
-      "is-running",
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "false",
     );
-    expect(statusbar.find(".chat-status-hint").text()).toContain("Enter 发送");
   });
 
   it("会话列表加载中显示提示，加载完成后显示会话列表", async () => {
@@ -528,7 +524,9 @@ describe("对话页骨架与会话侧栏", () => {
     await flushPromises();
 
     expect(router.currentRoute.value.path).toBe("/agents/demo/chat/s2");
-    expect(wrapper.find(".chat-title h1").text()).toBe("第二个会话");
+    expect(
+      wrapper.find(".chat-session-item.is-active .chat-session-name").text(),
+    ).toBe("第二个会话");
     expect(wrapper.text()).toContain("第二个会话的回答");
     expect(wrapper.find(".chat-session-item.is-active").attributes("data-session-id")).toBe("s2");
     expect(
@@ -547,9 +545,9 @@ describe("对话页骨架与会话侧栏", () => {
     ).toBeGreaterThanOrEqual(3);
 
     const refreshed = await mountChat("/agents/demo/chat/s2");
-    expect(refreshed.wrapper.find(".chat-title h1").text()).toBe(
-      "第二个会话",
-    );
+    expect(
+      refreshed.wrapper.find(".chat-session-item.is-active .chat-session-name").text(),
+    ).toBe("第二个会话");
     expect(refreshed.wrapper.text()).toContain("第二个会话的回答");
   });
 
@@ -565,7 +563,8 @@ describe("对话页骨架与会话侧栏", () => {
     await nextTick();
 
     expect(router.currentRoute.value.path).toBe("/agents/demo/chat");
-    expect(wrapper.find(".chat-title h1").text()).toBe("新会话");
+    expect(wrapper.find(".chat-titlebar").exists()).toBe(false);
+    expect(wrapper.find(".chat-session-item.is-active").exists()).toBe(false);
     expect(wrapper.find("[data-empty-chat]").text()).toContain(
       "输入第一条消息开始对话",
     );
@@ -589,7 +588,7 @@ describe("对话页骨架与会话侧栏", () => {
     expect(sidebar.classes()).toContain("is-open");
     expect(wrapper.find("[data-sidebar-backdrop]").exists()).toBe(true);
     expect(wrapper.find(".chat-composer textarea").exists()).toBe(true);
-    expect(wrapper.find(".chat-statusbar").exists()).toBe(true);
+    expect(wrapper.find(".chat-statusbar").exists()).toBe(false);
 
     await wrapper.find("[data-sidebar-backdrop]").trigger("click");
     expect(sidebar.classes()).not.toContain("is-open");
@@ -776,9 +775,8 @@ describe("对话发送与流式显示", () => {
       "Bearer test-token",
     );
     expect(JSON.parse(String(init.body))).toEqual({ message: "你好" });
-    expect(wrapper.find(".chat-statusbar").text()).toContain("运行中");
-    expect(wrapper.find(".chat-status-dot").classes()).toContain(
-      "is-running",
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "true",
     );
     expect(textarea.attributes("disabled")).toBeDefined();
     expect(
@@ -805,7 +803,9 @@ describe("对话发送与流式显示", () => {
       "/agents/demo/chat/new-session",
     );
     expect(wrapper.text()).toContain("你好");
-    expect(wrapper.find(".chat-statusbar").text()).toContain("运行中");
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "true",
+    );
     expect(
       countCalls(fetchMock, "/api/agents/demo/chat/sessions/new-session/messages"),
     ).toBe(0);
@@ -847,9 +847,8 @@ describe("对话发送与流式显示", () => {
     await flushPromises();
     await nextTick();
 
-    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
-    expect(wrapper.find(".chat-status-dot").classes()).not.toContain(
-      "is-running",
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "false",
     );
     expect(wrapper.find(".chat-composer textarea").attributes("disabled")).toBeUndefined();
     expect(
@@ -894,7 +893,9 @@ describe("对话发送与流式显示", () => {
       sessionId: "s1",
       message: "继续问",
     });
-    expect(wrapper.find(".chat-statusbar").text()).toContain("运行中");
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "true",
+    );
 
     stream!.enqueue({
       type: "turn_start",
@@ -934,7 +935,9 @@ describe("对话发送与流式显示", () => {
     expect(errorRow.find(".error-code").text()).toBe("MODEL_ERROR");
     expect(errorRow.find("[data-retry-error]").exists()).toBe(true);
     expect(errorRow.find("[data-retry-error]").attributes("disabled")).toBeUndefined();
-    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "false",
+    );
     expect(countCalls(fetchMock, "/api/agents/demo/chat/messages")).toBe(1);
     expect(
       countCalls(fetchMock, "/api/agents/demo/chat/sessions/s1/messages"),
@@ -1022,9 +1025,8 @@ describe("对话发送与流式显示", () => {
       "模型调用失败：请求超时。",
     );
     expect(rows[4]!.find(".error-code").text()).toBe("MODEL_ERROR");
-    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
-    expect(wrapper.find(".chat-status-dot").classes()).not.toContain(
-      "is-running",
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "false",
     );
     expect(
       wrapper.find(".chat-composer textarea").attributes("disabled"),
@@ -1047,9 +1049,8 @@ describe("对话发送与流式显示", () => {
     );
     expect(retryBody).toEqual({ sessionId: "s1", message: "继续问" });
     expect(Object.keys(retryBody).sort()).toEqual(["message", "sessionId"]);
-    expect(wrapper.find(".chat-statusbar").text()).toContain("运行中");
-    expect(wrapper.find(".chat-status-dot").classes()).toContain(
-      "is-running",
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "true",
     );
     expect(
       wrapper.find(".chat-composer textarea").attributes("disabled"),
@@ -1094,7 +1095,9 @@ describe("对话发送与流式显示", () => {
     await flushPromises();
     await nextTick();
 
-    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "false",
+    );
     expect(
       wrapper.find(".chat-composer textarea").attributes("disabled"),
     ).toBeUndefined();
@@ -1150,7 +1153,9 @@ describe("对话发送与流式显示", () => {
       "准备失败：模型凭据缺失。",
     );
     expect(errorRow.find(".error-code").text()).toBe("CHAT_TURN_START_FAILED");
-    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "false",
+    );
     expect(countCalls(fetchMock, "/api/agents/demo/chat/messages")).toBe(1);
 
     await wrapper.find("[data-retry-error]").trigger("click");
@@ -1163,7 +1168,9 @@ describe("对话发送与流式显示", () => {
       sessionId: "s1",
       message: "准备重试",
     });
-    expect(wrapper.find(".chat-statusbar").text()).toContain("运行中");
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "true",
+    );
 
     stream!.enqueue({
       type: "turn_start",
@@ -1180,7 +1187,9 @@ describe("对话发送与流式显示", () => {
     stream!.close();
     await flushPromises();
     await nextTick();
-    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "false",
+    );
   });
 
   it("重新加载会话历史后不保留之前页面的错误项和重试入口", async () => {
@@ -1230,7 +1239,9 @@ describe("对话发送与流式显示", () => {
     await flushPromises();
     expect(wrapper.find('[data-item-type="error"]').exists()).toBe(false);
     expect(wrapper.find("[data-retry-error]").exists()).toBe(false);
-    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "false",
+    );
     expect(countCalls(fetchMock, "/api/agents/demo/chat/messages")).toBe(1);
   });
 
@@ -1292,7 +1303,9 @@ describe("对话发送与流式显示", () => {
     expect(wrapper.text()).not.toContain("串台");
     expect(wrapper.text()).not.toContain("继续问");
     expect(wrapper.findAll(".chat-row[data-item-type]")).toHaveLength(1);
-    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "false",
+    );
     expect(wrapper.find(".chat-composer textarea").attributes("disabled")).toBeUndefined();
     expect(
       countCalls(fetchMock, "/api/agents/demo/chat/sessions/s1/messages"),
@@ -1324,7 +1337,9 @@ describe("对话发送与流式显示", () => {
     expect(wrapper.find('[data-item-type="error"]').text()).toContain(
       "当前会话已有运行中的回合。",
     );
-    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "false",
+    );
     expect(wrapper.find(".chat-composer textarea").attributes("disabled")).toBeUndefined();
     expect(router.currentRoute.value.path).toBe("/agents/demo/chat/s1");
     expect(
@@ -1383,7 +1398,9 @@ describe("对话发送与流式显示", () => {
     await flushPromises();
 
     expect(wrapper.text()).toContain("已经输出的部分");
-    expect(wrapper.find(".chat-statusbar").text()).toContain("运行中");
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "true",
+    );
     const stopButton = wrapper.find("[data-stop-turn]");
     expect(stopButton.exists()).toBe(true);
     expect(stopButton.text()).toBe("停止");
@@ -1430,7 +1447,9 @@ describe("对话发送与流式显示", () => {
       '[data-item-type="assistant_message"]',
     );
     expect(assistantRows.at(-1)!.text()).toBe("已经输出的部分");
-    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "false",
+    );
     expect(wrapper.find(".chat-composer textarea").attributes("disabled")).toBeUndefined();
     expect(wrapper.find("[data-stop-turn]").exists()).toBe(false);
     expect(
@@ -1498,7 +1517,9 @@ describe("对话发送与流式显示", () => {
     await flushPromises();
     await nextTick();
 
-    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "false",
+    );
     expect(wrapper.find("[data-stop-turn]").exists()).toBe(false);
     expect(wrapper.find(".chat-composer textarea").attributes("disabled")).toBeUndefined();
   });
@@ -1545,7 +1566,9 @@ describe("对话发送与流式显示", () => {
     stream!.close();
     await flushPromises();
     await nextTick();
-    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "false",
+    );
     expect(wrapper.find("[data-stop-turn]").exists()).toBe(false);
   });
 
@@ -1680,7 +1703,9 @@ describe("对话发送与流式显示", () => {
     stream!.close();
     await flushPromises();
     await nextTick();
-    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "false",
+    );
     expect(countCalls(fetchMock, "/api/agents/demo/chat/messages")).toBe(1);
   });
 });
@@ -2133,9 +2158,9 @@ describe("运行中状态与断开恢复", () => {
     expect(countCalls(fetchMock, historyUrl)).toBe(1);
     expect(wrapper.find("[data-running-notice]").exists()).toBe(true);
     expect(wrapper.find("[data-running-notice]").text()).toContain("运行中");
-    const statusbar = wrapper.find(".chat-statusbar");
-    expect(statusbar.text()).toContain("运行中");
-    expect(statusbar.find(".chat-status-dot").classes()).toContain("is-running");
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "true",
+    );
     expect(
       wrapper.find(".chat-composer textarea").attributes("disabled"),
     ).toBeDefined();
@@ -2167,7 +2192,9 @@ describe("运行中状态与断开恢复", () => {
     expect(wrapper.text()).toContain("完整回答");
     expect(wrapper.find("[data-running-notice]").exists()).toBe(false);
     expect(wrapper.find("[data-stop-turn]").exists()).toBe(false);
-    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "false",
+    );
     expect(
       wrapper.find(".chat-composer textarea").attributes("disabled"),
     ).toBeUndefined();
@@ -2231,7 +2258,9 @@ describe("运行中状态与断开恢复", () => {
     expect(wrapper.text()).toContain("已停止的回答");
     expect(wrapper.find("[data-running-notice]").exists()).toBe(false);
     expect(wrapper.find("[data-stop-turn]").exists()).toBe(false);
-    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "false",
+    );
     expect(
       wrapper.find(".chat-composer textarea").attributes("disabled"),
     ).toBeUndefined();
@@ -2315,7 +2344,9 @@ describe("运行中状态与断开恢复", () => {
 
     expect(countCalls(fetchMock, cancelUrl)).toBe(0);
     expect(wrapper.find("[data-running-notice]").exists()).toBe(true);
-    expect(wrapper.find(".chat-statusbar").text()).toContain("运行中");
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "true",
+    );
     expect(
       wrapper.find(".chat-composer textarea").attributes("disabled"),
     ).toBeDefined();
@@ -2334,7 +2365,9 @@ describe("运行中状态与断开恢复", () => {
     expect(wrapper.text()).toContain("后台完成的回答");
     expect(wrapper.find("[data-running-notice]").exists()).toBe(false);
     expect(wrapper.find("[data-stop-turn]").exists()).toBe(false);
-    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "false",
+    );
     expect(
       wrapper.find(".chat-composer textarea").attributes("disabled"),
     ).toBeUndefined();
@@ -2412,7 +2445,9 @@ describe("运行中状态与断开恢复", () => {
     expect(wrapper.findAll('[data-item-type="error"]')).toHaveLength(0);
     expect(wrapper.find("[data-running-notice]").exists()).toBe(false);
     expect(wrapper.find("[data-stop-turn]").exists()).toBe(false);
-    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "false",
+    );
     expect(
       wrapper.find(".chat-composer textarea").attributes("disabled"),
     ).toBeUndefined();
@@ -2443,7 +2478,9 @@ describe("运行中状态与断开恢复", () => {
     expect(wrapper.find('[data-item-type="error"]').text()).toContain(
       "无法连接服务器",
     );
-    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
+      "false",
+    );
     expect(
       wrapper.find(".chat-composer textarea").attributes("disabled"),
     ).toBeUndefined();

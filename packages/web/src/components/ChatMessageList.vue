@@ -150,7 +150,7 @@ function handleScroll(): void {
     </div>
 
     <div v-else-if="items.length === 0" class="chat-empty" data-empty-chat>
-      <div class="chat-empty-mark" aria-hidden="true">···</div>
+      <div class="chat-empty-mark" aria-hidden="true"></div>
       <p v-if="hasSession">这个会话还没有消息。</p>
       <p v-else>还没有消息，输入第一条消息开始对话。</p>
     </div>

@@ -115,7 +115,6 @@ defineEmits<{
       >
         Agent 详情
       </RouterLink>
-      <p class="chat-scope-hint">仅显示 workspace 目录作用域会话</p>
     </div>
   </div>
 </template>

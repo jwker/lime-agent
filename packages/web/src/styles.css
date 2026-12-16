@@ -3163,16 +3163,16 @@ kbd {
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .cell {
   position: relative;
-  min-height: 176px;
-  border-radius: 28px;
+  min-height: 140px;
+  border-radius: 22px;
   overflow: hidden;
-  box-shadow: 0 12px 28px rgba(50, 40, 90, 0.08);
+  box-shadow: 0 10px 24px rgba(50, 40, 90, 0.08);
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
@@ -3236,36 +3236,36 @@ kbd {
   flex-direction: column;
   align-items: flex-start;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  min-height: 176px;
-  padding: 18px;
+  min-height: 140px;
+  padding: 14px;
   text-align: left;
 }
 
 .cell-main .avatar {
-  width: 64px !important;
-  height: 64px !important;
+  width: 46px !important;
+  height: 46px !important;
   margin-bottom: auto;
-  border-radius: 22px;
-  box-shadow: 0 8px 18px rgba(50, 40, 90, 0.14),
+  border-radius: 16px;
+  box-shadow: 0 6px 14px rgba(50, 40, 90, 0.14),
     inset 0 0 0 1px rgba(0, 0, 0, 0.04);
 }
 
 .cell-main::after {
   content: "↗";
   position: absolute;
-  top: 14px;
-  right: 14px;
+  top: 10px;
+  right: 10px;
   z-index: 1;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.82);
   color: #1b1a22;
-  font-size: 16px;
+  font-size: 13px;
   line-height: 1;
   box-shadow: 0 4px 12px rgba(50, 40, 90, 0.1);
   transition: transform 0.18s ease, background 0.18s ease;
@@ -3279,7 +3279,7 @@ kbd {
 .cell-name {
   max-width: 100%;
   color: #1b1a22;
-  font-size: 18px;
+  font-size: 14.5px;
   font-weight: 680;
   letter-spacing: -0.02em;
   line-height: 1.25;
@@ -4197,13 +4197,8 @@ kbd {
   width: 56px;
   height: 56px;
   margin-bottom: 2px;
-  padding-bottom: 8px;
   border-radius: 50%;
   background: var(--pastel-rainbow);
-  color: #241a3a;
-  font-size: 20px;
-  line-height: 1;
-  letter-spacing: 1px;
   box-shadow: 0 10px 24px rgba(170, 145, 255, 0.26);
 }
 
@@ -4617,6 +4612,28 @@ kbd {
 
   .chat-messages {
     padding: 52px 16px 16px;
+  }
+
+  .process-summary {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .process-meta {
+    flex: 1 0 100%;
+    order: 5;
+    margin-top: 2px;
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    text-overflow: clip;
+  }
+
+  .process-status {
+    margin-left: auto;
   }
 
   .chat-composer {
