@@ -91,6 +91,11 @@ async function mountDetail(): Promise<{ wrapper: VueWrapper; router: Router }> {
   ]);
 }
 
+async function openCellMenu(wrapper: VueWrapper, index = 0) {
+  await wrapper.findAll(".cell")[index].trigger("contextmenu");
+  return wrapper.find(".cell-menu");
+}
+
 describe("CopyAgentDialog", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -233,7 +238,8 @@ describe("列表页复制与归档", () => {
     const { wrapper } = await mountList();
     await flushPromises();
 
-    await wrapper.findAll("[data-copy-agent]")[0].trigger("click");
+    const menu = await openCellMenu(wrapper);
+    await menu.find("[data-copy-agent]").trigger("click");
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true);
     await wrapper.find('input[name="targetId"]').setValue("writer-copy");
     await wrapper.find('input[name="name"]').setValue("写作助手副本");
@@ -301,7 +307,8 @@ describe("列表页复制与归档", () => {
     const { wrapper } = await mountList();
     await flushPromises();
 
-    await wrapper.findAll("[data-copy-agent]")[0].trigger("click");
+    const menu = await openCellMenu(wrapper);
+    await menu.find("[data-copy-agent]").trigger("click");
     await wrapper.find('input[name="targetId"]').setValue("coder");
     await wrapper.find('[role="dialog"] form').trigger("submit");
     await flushPromises();
@@ -335,7 +342,8 @@ describe("列表页复制与归档", () => {
     const { wrapper } = await mountList();
     await flushPromises();
 
-    await wrapper.findAll("[data-archive-agent]")[0].trigger("click");
+    let menu = await openCellMenu(wrapper);
+    await menu.find("[data-archive-agent]").trigger("click");
     const dialogText = wrapper.find('[role="alertdialog"]').text();
     expect(dialogText).toContain(".trash/");
     expect(dialogText).toContain("第二期不提供恢复功能");
@@ -353,7 +361,8 @@ describe("列表页复制与归档", () => {
       ),
     ).toBe(false);
 
-    await wrapper.findAll("[data-archive-agent]")[0].trigger("click");
+    menu = await openCellMenu(wrapper);
+    await menu.find("[data-archive-agent]").trigger("click");
     await wrapper.find("[data-confirm-archive]").trigger("click");
     await flushPromises();
 

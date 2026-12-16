@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
-import { RouterLink } from "vue-router";
+import { RouterLink, useRouter } from "vue-router";
 import { apiRequest } from "../api/client.js";
 import { describeError, type ErrorDescription } from "../api/errors.js";
 import type {
@@ -9,12 +9,18 @@ import type {
   AgentSummary,
 } from "../api/types.js";
 import AgentAvatar from "../components/AgentAvatar.vue";
-import AppTopbar from "../components/AppTopbar.vue";
 import ArchiveAgentDialog from "../components/ArchiveAgentDialog.vue";
 import CopyAgentDialog from "../components/CopyAgentDialog.vue";
 import NoticeWarn from "../components/NoticeWarn.vue";
 import { useCopyArchiveActions } from "../composables/useCopyArchiveActions.js";
+import { clearToken } from "../composables/useToken.js";
 
+const LONG_PRESS_MS = 500;
+const LONG_PRESS_MOVE_TOLERANCE = 10;
+const CELL_MENU_WIDTH = 168;
+const CELL_MENU_HEIGHT = 172;
+
+const router = useRouter();
 const agents = ref<AgentSummary[]>([]);
 const status = ref<"loading" | "ready" | "error">("loading");
 const error = ref<ErrorDescription | null>(null);
@@ -23,7 +29,18 @@ const searchInput = ref<HTMLInputElement | null>(null);
 const syncingId = ref<string | null>(null);
 const actionError = ref<ErrorDescription | null>(null);
 const actionMessage = ref("");
+const moreMenuOpen = ref(false);
+const moreMenuRef = ref<HTMLElement | null>(null);
+const cellMenu = ref<{
+  agent: AgentSummary;
+  x: number;
+  y: number;
+} | null>(null);
+const cellMenuRef = ref<HTMLElement | null>(null);
 let requestSeq = 0;
+let longPressTimer: ReturnType<typeof setTimeout> | null = null;
+let longPressStart: { x: number; y: number; agent: AgentSummary } | null = null;
+let suppressCellClick = false;
 
 const filteredAgents = computed(() => {
   const query = keyword.value.trim().toLowerCase();
@@ -109,7 +126,149 @@ const {
   },
 });
 
+function closeMoreMenu(): void {
+  moreMenuOpen.value = false;
+}
+
+function closeCellMenu(): void {
+  cellMenu.value = null;
+}
+
+function closeMenus(): void {
+  closeMoreMenu();
+  closeCellMenu();
+}
+
+function toggleMoreMenu(): void {
+  if (moreMenuOpen.value) {
+    closeMoreMenu();
+    return;
+  }
+  closeCellMenu();
+  moreMenuOpen.value = true;
+}
+
+function openCellMenuAt(agent: AgentSummary, x: number, y: number): void {
+  closeMoreMenu();
+  const maxX = Math.max(8, window.innerWidth - CELL_MENU_WIDTH - 8);
+  const maxY = Math.max(8, window.innerHeight - CELL_MENU_HEIGHT - 8);
+  cellMenu.value = {
+    agent,
+    x: Math.min(Math.max(8, x), maxX),
+    y: Math.min(Math.max(8, y), maxY),
+  };
+}
+
+function cancelLongPress(): void {
+  if (longPressTimer !== null) {
+    clearTimeout(longPressTimer);
+    longPressTimer = null;
+  }
+  longPressStart = null;
+}
+
+function onCellPointerDown(event: PointerEvent, agent: AgentSummary): void {
+  suppressCellClick = false;
+  if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
+  cancelLongPress();
+  longPressStart = {
+    x: event.clientX,
+    y: event.clientY,
+    agent,
+  };
+  longPressTimer = setTimeout(() => {
+    longPressTimer = null;
+    const start = longPressStart;
+    if (start === null) return;
+    longPressStart = null;
+    suppressCellClick = true;
+    openCellMenuAt(start.agent, start.x, start.y);
+  }, LONG_PRESS_MS);
+}
+
+function onCellPointerMove(event: PointerEvent): void {
+  if (longPressStart === null) return;
+  const distance = Math.hypot(
+    event.clientX - longPressStart.x,
+    event.clientY - longPressStart.y,
+  );
+  if (distance > LONG_PRESS_MOVE_TOLERANCE) {
+    cancelLongPress();
+  }
+}
+
+function openCellContextMenu(
+  event: MouseEvent,
+  agent: AgentSummary,
+): void {
+  event.preventDefault();
+  cancelLongPress();
+  suppressCellClick = true;
+  openCellMenuAt(agent, event.clientX, event.clientY);
+}
+
+function onCellClickCapture(event: MouseEvent): void {
+  if (!suppressCellClick) return;
+  event.preventDefault();
+  event.stopPropagation();
+  suppressCellClick = false;
+}
+
+function menuSync(agent: AgentSummary): void {
+  closeCellMenu();
+  void syncAgent(agent);
+}
+
+function menuCopy(agent: AgentSummary): void {
+  closeCellMenu();
+  openCopy(agent);
+}
+
+function menuEdit(agent: AgentSummary): void {
+  closeCellMenu();
+  void router.push(`/agents/${encodeURIComponent(agent.id)}/edit`);
+}
+
+function menuArchive(agent: AgentSummary): void {
+  closeCellMenu();
+  openArchive(agent);
+}
+
+function newAgent(): void {
+  closeMenus();
+  void router.push("/agents/new");
+}
+
+async function logout(): Promise<void> {
+  closeMenus();
+  clearToken();
+  await router.replace("/login");
+}
+
+function onDocumentPointerDown(event: Event): void {
+  const target = event.target;
+  if (!(target instanceof Node)) return;
+  if (
+    moreMenuOpen.value &&
+    moreMenuRef.value !== null &&
+    !moreMenuRef.value.contains(target)
+  ) {
+    closeMoreMenu();
+  }
+  if (
+    cellMenu.value !== null &&
+    cellMenuRef.value !== null &&
+    !cellMenuRef.value.contains(target)
+  ) {
+    closeCellMenu();
+  }
+}
+
 function onKeydown(event: KeyboardEvent): void {
+  if (event.key === "Escape") {
+    closeMenus();
+    return;
+  }
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
     event.preventDefault();
     searchInput.value?.focus();
@@ -118,19 +277,26 @@ function onKeydown(event: KeyboardEvent): void {
 
 onMounted(() => {
   window.addEventListener("keydown", onKeydown);
+  document.addEventListener("pointerdown", onDocumentPointerDown);
+  window.addEventListener("scroll", closeMenus, true);
+  window.addEventListener("resize", closeMenus);
   void load();
 });
 
 onUnmounted(() => {
   requestSeq += 1;
+  cancelLongPress();
   window.removeEventListener("keydown", onKeydown);
+  document.removeEventListener("pointerdown", onDocumentPointerDown);
+  window.removeEventListener("scroll", closeMenus, true);
+  window.removeEventListener("resize", closeMenus);
 });
 </script>
 
 <template>
   <div class="list-page">
-    <AppTopbar>
-      <div class="search">
+    <header class="list-header">
+      <div class="search list-search">
         <svg
           width="16"
           height="16"
@@ -155,14 +321,46 @@ onUnmounted(() => {
         />
         <kbd>⌘K</kbd>
       </div>
-      <template #actions>
-        <RouterLink class="btn btn-primary" to="/agents/new">
-          新建 Agent
-        </RouterLink>
-      </template>
-    </AppTopbar>
+      <div ref="moreMenuRef" class="list-more">
+        <button
+          class="btn btn-ghost btn-icon list-more-trigger"
+          type="button"
+          aria-label="更多操作"
+          aria-haspopup="menu"
+          :aria-expanded="moreMenuOpen"
+          data-agent-menu
+          @click="toggleMoreMenu"
+        >
+          ...
+        </button>
+        <div
+          v-if="moreMenuOpen"
+          class="menu is-open list-more-menu"
+          role="menu"
+          aria-label="页面操作"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            data-create-agent
+            @click="newAgent"
+          >
+            新建 Agent
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            class="menu-danger"
+            data-logout
+            @click="logout"
+          >
+            退出登录
+          </button>
+        </div>
+      </div>
+    </header>
 
-    <main class="launcher">
+    <main class="launcher list-main">
       <div v-if="actionError" class="create-error list-action-error" role="alert">
         <NoticeWarn class="list-error" :message="actionError.message" />
         <div v-if="actionError.hint" class="page-hint">{{ actionError.hint }}</div>
@@ -195,77 +393,88 @@ onUnmounted(() => {
           <p>
             在终端运行 <span class="mono">lime new &lt;id&gt;</span> 创建第一个 Agent。
           </p>
-          <RouterLink class="btn btn-primary" to="/agents/new">
+          <button class="btn btn-primary" type="button" @click="newAgent">
             新建 Agent
-          </RouterLink>
+          </button>
         </div>
 
-        <section v-else class="group">
-          <header class="group-head">
-            <h2>全部 Agent</h2>
-            <span class="mono faint">{{ filteredAgents.length }}</span>
-          </header>
-
-          <div v-if="filteredAgents.length === 0" class="empty">
-            <b>没有匹配的 Agent</b>
-            <span>换个关键词，或者清除搜索条件。</span>
-            <div>
-              <button class="btn" type="button" @click="clearSearch">清除搜索</button>
-            </div>
+        <div v-else-if="filteredAgents.length === 0" class="empty">
+          <b>没有匹配的 Agent</b>
+          <span>换个关键词，或者清除搜索条件。</span>
+          <div>
+            <button class="btn" type="button" @click="clearSearch">清除搜索</button>
           </div>
+        </div>
 
-          <div v-else class="grid">
-            <div v-for="agent in filteredAgents" :key="agent.id" class="cell">
-              <RouterLink
-                class="cell-main"
-                :to="`/agents/${encodeURIComponent(agent.id)}`"
-              >
-                <AgentAvatar :id="agent.id" :size="72" />
-                <span class="cell-name">{{ agent.name }}</span>
-                <span class="cell-desc truncate" :title="agent.description">
-                  {{ agent.description }}
-                </span>
-              </RouterLink>
-              <div class="cell-actions">
-                <button
-                  class="btn btn-sm"
-                  type="button"
-                  data-sync-agent
-                  :disabled="syncingId !== null"
-                  @click="syncAgent(agent)"
-                >
-                  {{ syncingId === agent.id ? "同步中…" : "同步" }}
-                </button>
-                <button
-                  class="btn btn-sm"
-                  type="button"
-                  data-copy-agent
-                  :disabled="copying || archiving"
-                  @click="openCopy(agent)"
-                >
-                  复制
-                </button>
-                <RouterLink
-                  class="btn btn-sm btn-ghost"
-                  :to="`/agents/${encodeURIComponent(agent.id)}/edit`"
-                >
-                  编辑
-                </RouterLink>
-                <button
-                  class="btn btn-sm btn-ghost"
-                  type="button"
-                  data-archive-agent
-                  :disabled="copying || archiving"
-                  @click="openArchive(agent)"
-                >
-                  归档
-                </button>
-              </div>
-            </div>
+        <div v-else class="grid">
+          <div
+            v-for="agent in filteredAgents"
+            :key="agent.id"
+            class="cell"
+            @pointerdown="onCellPointerDown($event, agent)"
+            @pointermove="onCellPointerMove"
+            @pointerup="cancelLongPress"
+            @pointercancel="cancelLongPress"
+            @pointerleave="cancelLongPress"
+            @contextmenu="openCellContextMenu($event, agent)"
+            @click.capture="onCellClickCapture"
+          >
+            <RouterLink
+              class="cell-main"
+              :to="`/agents/${encodeURIComponent(agent.id)}`"
+            >
+              <AgentAvatar :id="agent.id" :size="72" />
+              <span class="cell-name">{{ agent.name }}</span>
+            </RouterLink>
           </div>
-        </section>
+        </div>
       </template>
     </main>
+
+    <div
+      v-if="cellMenu"
+      ref="cellMenuRef"
+      class="menu is-open cell-menu"
+      role="menu"
+      :style="{ left: `${cellMenu.x}px`, top: `${cellMenu.y}px` }"
+    >
+      <button
+        type="button"
+        role="menuitem"
+        data-sync-agent
+        :disabled="syncingId !== null"
+        @click="menuSync(cellMenu.agent)"
+      >
+        {{ syncingId === cellMenu.agent.id ? "同步中…" : "同步" }}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        data-copy-agent
+        :disabled="copying || archiving"
+        @click="menuCopy(cellMenu.agent)"
+      >
+        复制
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        data-edit-agent
+        @click="menuEdit(cellMenu.agent)"
+      >
+        编辑
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        class="menu-danger"
+        data-archive-agent
+        :disabled="copying || archiving"
+        @click="menuArchive(cellMenu.agent)"
+      >
+        归档
+      </button>
+    </div>
 
     <CopyAgentDialog
       :agent="copyTarget"

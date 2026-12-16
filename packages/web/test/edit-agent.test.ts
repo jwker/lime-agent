@@ -572,7 +572,8 @@ describe("AgentListView 同步", () => {
     await flushPromises();
 
     const firstCell = wrapper.findAll(".cell")[0];
-    await firstCell.find("[data-sync-agent]").trigger("click");
+    await firstCell.trigger("contextmenu");
+    await wrapper.find("[data-sync-agent]").trigger("click");
     await flushPromises();
 
     expect(fetchMock).toHaveBeenCalledWith(
@@ -616,7 +617,8 @@ describe("AgentListView 同步", () => {
     ]);
     await flushPromises();
 
-    await wrapper.findAll(".cell")[0].find("[data-sync-agent]").trigger("click");
+    await wrapper.findAll(".cell")[0].trigger("contextmenu");
+    await wrapper.find("[data-sync-agent]").trigger("click");
     await flushPromises();
 
     expect(wrapper.text()).toContain("资源路径越界。");

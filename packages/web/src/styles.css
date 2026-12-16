@@ -846,6 +846,11 @@ body.avatars-mark .avatar.has-img svg {
   background: var(--surface-2);
 }
 
+.menu button[disabled] {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
 .menu button svg {
   flex: none;
   color: var(--ink-3);
@@ -997,6 +1002,48 @@ body.avatars-mark .avatar.has-img svg {
 
 /* 版本 A：启动台。按类型分组的图标网格，点击图标进入主面板，管理操作收在悬停菜单和右侧抽屉里。 */
 
+.list-page {
+  min-height: 100vh;
+}
+
+.list-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 20px 24px 0;
+}
+
+.list-search {
+  flex: 1;
+  max-width: 420px;
+}
+
+.list-more {
+  position: relative;
+  flex: none;
+  margin-left: auto;
+}
+
+.list-more-trigger {
+  width: 32px;
+  height: 32px;
+  font-size: 16px;
+  letter-spacing: 1px;
+  line-height: 1;
+}
+
+.list-more-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+}
+
+.list-main {
+  padding-top: 20px;
+}
+
 .launcher {
   max-width: 1180px;
   margin: 0 auto;
@@ -1058,11 +1105,9 @@ body.avatars-mark .avatar.has-img svg {
 .cell {
   position: relative;
   border-radius: var(--r-card);
-  transition: background 0.2s var(--ease);
-}
-
-.cell:hover {
-  background: var(--surface-2);
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .cell-main {
@@ -1073,14 +1118,6 @@ body.avatars-mark .avatar.has-img svg {
   width: 100%;
   padding: 18px 10px 16px;
   text-align: center;
-}
-
-.cell-main .avatar {
-  transition: transform 0.2s var(--ease);
-}
-
-.cell:hover .cell-main .avatar {
-  transform: translateY(-2px);
 }
 
 .cell-name {
@@ -1104,24 +1141,8 @@ body.avatars-mark .avatar.has-img svg {
   padding: 0 8px 10px;
 }
 
-.cell-more {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  opacity: 0;
-  transition: opacity 0.15s var(--ease);
-}
-
-.cell:hover .cell-more,
-.cell-more:focus-visible {
-  opacity: 1;
-}
-
-/* 触屏没有悬停：图标上不再放操作按钮，管理操作改从主面板右上角进入。 */
-@media (hover: none) {
-  .cell-more {
-    display: none;
-  }
+.cell-menu {
+  min-width: 152px;
 }
 
 .empty {
@@ -1180,6 +1201,27 @@ body.avatars-mark .avatar.has-img svg {
 
   .launcher {
     padding: 16px 12px 72px;
+  }
+
+  .list-header {
+    gap: 8px;
+    padding: 14px 12px 0;
+  }
+
+  .list-search {
+    max-width: none;
+  }
+
+  .list-search kbd {
+    display: none;
+  }
+
+  .list-search .input {
+    padding-right: 10px;
+  }
+
+  .list-main {
+    padding-top: 12px;
   }
 
   .launcher-hint {
