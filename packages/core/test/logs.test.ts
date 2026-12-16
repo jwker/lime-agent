@@ -91,6 +91,38 @@ describe("createRunLogger", () => {
     });
   });
 
+  it("web 模式写入 mode 为 web 的启动记录", async () => {
+    const temp = await createTempRoot();
+    const dir = join(temp.root, "logs");
+    await mkdir(dir, { recursive: true });
+
+    const logger = createRunLogger(dir);
+    await logger.start({
+      mode: "web",
+      agentId: "demo",
+      sessionId: "agent-demo",
+      cwd: "/tmp/demo/workspace",
+      projectTrust: "ignore",
+    });
+    await logger.finish({ exitCode: 0 });
+
+    const records = await readRecords(join(dir, `${logger.runId}.jsonl`));
+    expect(records[0]).toMatchObject({
+      event: "run_start",
+      mode: "web",
+      agentId: "demo",
+      sessionId: "agent-demo",
+      cwd: "/tmp/demo/workspace",
+      projectTrust: "ignore",
+    });
+    expect(records[1]).toMatchObject({
+      event: "run_end",
+      exitCode: 0,
+    });
+    expect(records[1]).not.toHaveProperty("stdoutPath");
+    expect(records[1]).not.toHaveProperty("stderrPath");
+  });
+
   it("日志目录不可写时返回明确错误", async () => {
     const temp = await createTempRoot();
     const notDir = join(temp.root, "logs");

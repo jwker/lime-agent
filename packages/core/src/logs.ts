@@ -5,7 +5,7 @@ import { LimeError, errorMessage } from "./errors.js";
 import type { ProjectTrust } from "./runtime/types.js";
 
 export interface RunLogStart {
-  mode: "interactive" | "headless";
+  mode: "interactive" | "headless" | "web";
   agentId: string;
   sessionId?: string;
   cwd: string;
