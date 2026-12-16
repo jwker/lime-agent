@@ -1,6 +1,6 @@
 import { onTestFinished } from "vitest";
 import { describe, expect, it } from "vitest";
-import { LimeError } from "@lime/core";
+import { LimeError, type ChatService } from "@lime/core";
 import { startServer } from "../src/server.js";
 import type { RunningServer } from "../src/server.js";
 
@@ -62,5 +62,41 @@ describe("startServer", () => {
     expect(error).toBeInstanceOf(LimeError);
     expect((error as LimeError).code).toBe("SERVE_START_FAILED");
     expect((error as LimeError).hint).toContain("端口");
+  });
+
+  it("关闭服务时等待对话服务释放活动运行", async () => {
+    let closeCalls = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const service = {
+      close: async () => {
+        closeCalls += 1;
+        await gate;
+      },
+    } as unknown as ChatService;
+    const running = await startServer({
+      ctx,
+      token: TOKEN,
+      host: "127.0.0.1",
+      port: 0,
+      chatService: service,
+    });
+    onTestFinished(() => closeQuietly(running));
+
+    let closed = false;
+    const closePromise = running.close().then(() => {
+      closed = true;
+    });
+    for (let attempt = 0; attempt < 50 && closeCalls === 0; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(closeCalls).toBe(1);
+    expect(closed).toBe(false);
+
+    release();
+    await closePromise;
+    expect(closed).toBe(true);
   });
 });

@@ -42,6 +42,7 @@ class FakeDriver implements ChatDriver {
   prepareEvents: ChatEvent[] = [];
   prepareError: unknown;
   onPrepare?: (input: CreateTurnInput) => Promise<void> | void;
+  onAbort?: (turn: FakeTurn) => void;
 
   async readHistory(_input: ReadHistoryInput): Promise<HistoryPage> {
     return { items: [] };
@@ -83,6 +84,7 @@ class FakeDriver implements ChatDriver {
     return {
       abort: async () => {
         turn.abortCalls += 1;
+        this.onAbort?.(turn);
       },
       done,
     };
@@ -210,8 +212,11 @@ describe("ChatService", () => {
     const [turnA, turnB] = await Promise.all([first, second]);
 
     expect(turnA.sessionId).not.toBe(turnB.sessionId);
-    expect(turnA.sessionId).toBe("agent-demo-20261216101112");
-    expect(turnB.sessionId.startsWith("agent-demo-20261216101112-")).toBe(true);
+    const ids = [turnA.sessionId, turnB.sessionId];
+    expect(ids).toContain("agent-demo-20261216101112");
+    expect(
+      ids.filter((id) => id.startsWith("agent-demo-20261216101112-")),
+    ).toHaveLength(1);
   });
 
   it("已有会话打开现有文件；找不到会话返回 CHAT_SESSION_NOT_FOUND", async () => {
@@ -385,6 +390,294 @@ describe("ChatService", () => {
     const records = await readRunLogs(root);
     const finish = records.find((record) => record.event === "run_end");
     expect(finish!.exitCode).not.toBe(0);
+  });
+
+  it("取消活动运行会中止并等待收敛，重复取消返回 false 并写入非零退出码", async () => {
+    const { ctx, root } = await setupAgent();
+    const driver = new FakeDriver();
+    driver.onAbort = (fakeTurn) => {
+      fakeTurn.finish([
+        {
+          type: "turn_end",
+          runId: fakeTurn.input.runId,
+          status: "cancelled",
+        },
+      ]);
+    };
+    const service = new ChatService({ ctx, driver });
+    const turn = await service.startTurn({
+      agentId: "demo",
+      message: "停止我",
+    });
+    const events: ChatEvent[] = [];
+    turn.subscribe((event) => events.push(event));
+    const fakeTurn = driver.turns[0]!;
+    fakeTurn.listener({
+      type: "item_start",
+      item: { type: "assistant_message", id: "a1", text: "" },
+    });
+    fakeTurn.listener({ type: "item_delta", itemId: "a1", delta: "部分" });
+
+    expect(await service.cancelTurn("demo", turn.sessionId)).toBe(true);
+    expect(fakeTurn.abortCalls).toBe(1);
+    expect(service.isRunning("demo", turn.sessionId)).toBe(false);
+    expect(events.map((event) => event.type)).toEqual([
+      "turn_start",
+      "item_start",
+      "item_delta",
+      "turn_end",
+    ]);
+    expect(events.at(-1)).toEqual({
+      type: "turn_end",
+      runId: turn.runId,
+      status: "cancelled",
+    });
+    expect(await service.cancelTurn("demo", turn.sessionId)).toBe(false);
+
+    const records = await readRunLogs(root);
+    expect(records.at(-1)).toMatchObject({
+      runId: turn.runId,
+      event: "run_end",
+    });
+    expect(records.at(-1)!.exitCode).not.toBe(0);
+  });
+
+  it("取消不存在的活动运行返回 false，校验会话 id 和 Agent", async () => {
+    const { ctx } = await setupAgent();
+    const driver = new FakeDriver();
+    const service = new ChatService({ ctx, driver });
+
+    expect(await service.cancelTurn("demo", "never-created")).toBe(false);
+    await expect(
+      service.cancelTurn("demo", "bad/id"),
+    ).rejects.toMatchObject({ code: "INVALID_SESSION_ID" });
+    await expect(
+      service.cancelTurn("missing", "never-created"),
+    ).rejects.toMatchObject({ code: "AGENT_NOT_FOUND" });
+  });
+
+  it("取消只作用于当前 Agent 的会话，不影响其他 Agent 的同 id 运行", async () => {
+    const { ctx } = await setupAgent();
+    await createAgent(ctx, {
+      id: "other",
+      model: "anthropic/claude-sonnet-5",
+      prompt: "其他",
+    });
+    const driver = new FakeDriver();
+    driver.onAbort = (fakeTurn) => {
+      fakeTurn.finish([
+        {
+          type: "turn_end",
+          runId: fakeTurn.input.runId,
+          status: "cancelled",
+        },
+      ]);
+    };
+    const service = new ChatService({ ctx, driver });
+    const turn = await service.startTurn({
+      agentId: "demo",
+      message: "别停错",
+    });
+
+    expect(await service.cancelTurn("other", turn.sessionId)).toBe(false);
+    expect(driver.turns[0]!.abortCalls).toBe(0);
+    expect(service.isRunning("demo", turn.sessionId)).toBe(true);
+
+    expect(await service.cancelTurn("demo", turn.sessionId)).toBe(true);
+    expect(driver.turns[0]!.abortCalls).toBe(1);
+  });
+
+  it("准备阶段取消会在回合句柄就绪后立即中止并等待收敛", async () => {
+    const { ctx, root } = await setupAgent();
+    const driver = new FakeDriver();
+    let markEntered!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      markEntered = resolve;
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    driver.onPrepare = async () => {
+      markEntered();
+      await gate;
+    };
+    driver.onAbort = (fakeTurn) => {
+      fakeTurn.finish([
+        {
+          type: "turn_end",
+          runId: fakeTurn.input.runId,
+          status: "cancelled",
+        },
+      ]);
+    };
+    const sessionId = "agent-demo-20261216101112";
+    const service = new ChatService({
+      ctx,
+      driver,
+      now: () => new Date("2026-12-16T10:11:12"),
+    });
+
+    const startPromise = service.startTurn({
+      agentId: "demo",
+      message: "准备中",
+    });
+    await entered;
+    expect(service.isRunning("demo", sessionId)).toBe(true);
+    const cancelPromise = service.cancelTurn("demo", sessionId);
+    release();
+    const [turn, cancelled] = await Promise.all([startPromise, cancelPromise]);
+
+    expect(cancelled).toBe(true);
+    expect(turn.sessionId).toBe(sessionId);
+    expect(driver.turns).toHaveLength(1);
+    expect(driver.turns[0]!.abortCalls).toBe(1);
+    expect(service.isRunning("demo", sessionId)).toBe(false);
+    const events: ChatEvent[] = [];
+    turn.subscribe((event) => events.push(event));
+    expect(events.at(-1)).toEqual({
+      type: "turn_end",
+      runId: turn.runId,
+      status: "cancelled",
+    });
+    const records = await readRunLogs(root);
+    expect(records.at(-1)).toMatchObject({ event: "run_end" });
+    expect(records.at(-1)!.exitCode).not.toBe(0);
+  });
+
+  it("关闭服务包含仍在准备中的回合并写入结束日志", async () => {
+    const { ctx, root } = await setupAgent();
+    const driver = new FakeDriver();
+    let markEntered!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      markEntered = resolve;
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    driver.onPrepare = async () => {
+      markEntered();
+      await gate;
+    };
+    driver.onAbort = (fakeTurn) => {
+      fakeTurn.finish([
+        {
+          type: "turn_end",
+          runId: fakeTurn.input.runId,
+          status: "cancelled",
+        },
+      ]);
+    };
+    const sessionId = "agent-demo-20261216101112";
+    const service = new ChatService({
+      ctx,
+      driver,
+      now: () => new Date("2026-12-16T10:11:12"),
+    });
+
+    const startPromise = service.startTurn({ agentId: "demo", message: "准备中" });
+    await entered;
+    const closePromise = service.close();
+    release();
+    const [turn] = await Promise.all([startPromise, closePromise]);
+
+    expect(turn.sessionId).toBe(sessionId);
+    expect(driver.turns[0]!.abortCalls).toBe(1);
+    expect(service.isRunning("demo", sessionId)).toBe(false);
+    const records = await readRunLogs(root);
+    expect(records.at(-1)).toMatchObject({ event: "run_end" });
+    expect(records.at(-1)!.exitCode).not.toBe(0);
+  });
+
+  it("并发取消同一回合只调用一次 SDK 中止", async () => {
+    const { ctx } = await setupAgent();
+    const driver = new FakeDriver();
+    driver.onAbort = (fakeTurn) => {
+      fakeTurn.finish([
+        {
+          type: "turn_end",
+          runId: fakeTurn.input.runId,
+          status: "cancelled",
+        },
+      ]);
+    };
+    const service = new ChatService({ ctx, driver });
+    const turn = await service.startTurn({ agentId: "demo", message: "并发停止" });
+
+    const results = await Promise.all([
+      service.cancelTurn("demo", turn.sessionId),
+      service.cancelTurn("demo", turn.sessionId),
+    ]);
+
+    expect(results).toEqual([true, true]);
+    expect(driver.turns[0]!.abortCalls).toBe(1);
+  });
+
+  it("中止后驱动 done 没有 turn_end 时以取消状态收尾", async () => {
+    const { ctx } = await setupAgent();
+    const driver = new FakeDriver();
+    const service = new ChatService({ ctx, driver });
+    const turn = await service.startTurn({ agentId: "demo", message: "无结束事件" });
+    const events: ChatEvent[] = [];
+    turn.subscribe((event) => events.push(event));
+
+    const cancelPromise = service.cancelTurn("demo", turn.sessionId);
+    driver.turns[0]!.resolveDone();
+    expect(await cancelPromise).toBe(true);
+
+    expect(events.map((event) => event.type)).toEqual(["turn_start", "turn_end"]);
+    expect(events.at(-1)).toMatchObject({ status: "cancelled" });
+  });
+
+  it("SDK 中止抛出异常时仍等待回合收敛并返回已取消", async () => {
+    const { ctx } = await setupAgent();
+    const driver = new FakeDriver();
+    driver.onAbort = () => {
+      throw new Error("abort failed");
+    };
+    const service = new ChatService({ ctx, driver });
+    const turn = await service.startTurn({ agentId: "demo", message: "中止异常" });
+
+    const cancelPromise = service.cancelTurn("demo", turn.sessionId);
+    await Promise.resolve();
+    driver.turns[0]!.finish([
+      {
+        type: "turn_end",
+        runId: driver.turns[0]!.input.runId,
+        status: "cancelled",
+      },
+    ]);
+    expect(await cancelPromise).toBe(true);
+    expect(service.isRunning("demo", turn.sessionId)).toBe(false);
+  });
+
+  it("关闭服务时中止并收敛所有活动运行，写入结束日志", async () => {
+    const { ctx, root } = await setupAgent();
+    const driver = new FakeDriver();
+    driver.onAbort = (fakeTurn) => {
+      fakeTurn.finish([
+        {
+          type: "turn_end",
+          runId: fakeTurn.input.runId,
+          status: "cancelled",
+        },
+      ]);
+    };
+    const service = new ChatService({ ctx, driver });
+    const first = await service.startTurn({ agentId: "demo", message: "一" });
+    const second = await service.startTurn({ agentId: "demo", message: "二" });
+
+    await service.close();
+
+    expect(driver.turns).toHaveLength(2);
+    expect(driver.turns.map((turn) => turn.abortCalls)).toEqual([1, 1]);
+    expect(service.isRunning("demo", first.sessionId)).toBe(false);
+    expect(service.isRunning("demo", second.sessionId)).toBe(false);
+    const records = await readRunLogs(root);
+    const finishes = records.filter((record) => record.event === "run_end");
+    expect(finishes).toHaveLength(2);
+    expect(finishes.every((record) => record.exitCode !== 0)).toBe(true);
   });
 
   it("驱动 done 在没有 turn_end 时合成失败错误和结束事件", async () => {

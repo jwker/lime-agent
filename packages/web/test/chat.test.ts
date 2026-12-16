@@ -673,6 +673,28 @@ describe("ChatComposer", () => {
     await button.trigger("click");
     expect(wrapper.emitted("send")).toEqual([["第一行"], ["点击发送"]]);
   });
+
+  it("运行中显示停止按钮，停止中禁用且不重复触发", async () => {
+    const wrapper = track(
+      mount(ChatComposer, {
+        props: { disabled: true, running: true },
+      }),
+    );
+    const stopButton = wrapper.find("[data-stop-turn]");
+    expect(stopButton.exists()).toBe(true);
+    expect(stopButton.text()).toBe("停止");
+    expect(stopButton.attributes("disabled")).toBeUndefined();
+
+    await stopButton.trigger("click");
+    expect(wrapper.emitted("stop")).toHaveLength(1);
+
+    await wrapper.setProps({ stopping: true });
+    const stoppingButton = wrapper.find("[data-stop-turn]");
+    expect(stoppingButton.attributes("disabled")).toBeDefined();
+    expect(stoppingButton.text()).toContain("停止中");
+    await stoppingButton.trigger("click");
+    expect(wrapper.emitted("stop")).toHaveLength(1);
+  });
 });
 
 describe("对话发送与流式显示", () => {
@@ -1017,6 +1039,221 @@ describe("对话发送与流式显示", () => {
     ).toBe(1);
     // 原有历史保留并追加错误项。
     expect(wrapper.findAll(".chat-row[data-item-type]")).toHaveLength(3);
+  });
+
+  it("运行中点击停止调用取消接口，保留部分输出并恢复输入", async () => {
+    let stream: ReturnType<typeof sseResponse> | undefined;
+    let resolveCancel!: (response: Response) => void;
+    const cancelGate = new Promise<Response>((resolve) => {
+      resolveCancel = resolve;
+    });
+    const cancelUrl = "/api/agents/demo/chat/sessions/s1/cancel";
+    const fetchMock = mockFetch({
+      ...standardHandlers(),
+      "/api/agents/demo/chat/messages": () => {
+        stream = sseResponse();
+        return stream.response;
+      },
+      [cancelUrl]: () => cancelGate,
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+    const historyCallsBefore = countCalls(
+      fetchMock,
+      "/api/agents/demo/chat/sessions/s1/messages",
+    );
+
+    const textarea = wrapper.find(".chat-composer textarea");
+    await textarea.setValue("讲个长故事");
+    await textarea.trigger("keydown", { key: "Enter" });
+    await flushPromises();
+
+    stream!.enqueue({
+      type: "turn_start",
+      runId: "r-stop",
+      sessionId: "s1",
+      userItem: {
+        type: "user_message",
+        id: "r-stop:user",
+        text: "讲个长故事",
+        createdAt: "2026-12-16T10:03:00",
+      },
+    });
+    stream!.enqueue({
+      type: "item_start",
+      item: { type: "assistant_message", id: "a-stop", text: "" },
+    });
+    stream!.enqueue({
+      type: "item_delta",
+      itemId: "a-stop",
+      delta: "已经输出的部分",
+    });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("已经输出的部分");
+    expect(wrapper.find(".chat-statusbar").text()).toContain("运行中");
+    const stopButton = wrapper.find("[data-stop-turn]");
+    expect(stopButton.exists()).toBe(true);
+    expect(stopButton.text()).toBe("停止");
+
+    await stopButton.trigger("click");
+    await flushPromises();
+    const cancelCall = fetchMock.mock.calls.find(
+      ([input]) => String(input) === cancelUrl,
+    );
+    expect(cancelCall).toBeDefined();
+    const cancelInit = cancelCall![1] as RequestInit;
+    expect(cancelInit.method).toBe("POST");
+    expect(new Headers(cancelInit.headers).get("authorization")).toBe(
+      "Bearer test-token",
+    );
+    expect(wrapper.find("[data-stop-turn]").attributes("disabled")).toBeDefined();
+    expect(wrapper.find("[data-stop-turn]").text()).toContain("停止中");
+    await wrapper.find("[data-stop-turn]").trigger("click");
+    await flushPromises();
+    expect(countCalls(fetchMock, cancelUrl)).toBe(1);
+
+    resolveCancel(jsonResponse({ cancelled: true }));
+    await flushPromises();
+    expect(wrapper.find("[data-stop-turn]").attributes("disabled")).toBeDefined();
+    expect(wrapper.find("[data-stop-turn]").text()).toContain("停止中");
+    stream!.enqueue({
+      type: "item_end",
+      item: {
+        type: "assistant_message",
+        id: "a-stop",
+        text: "已经输出的部分",
+      },
+    });
+    stream!.enqueue({
+      type: "turn_end",
+      runId: "r-stop",
+      status: "cancelled",
+    });
+    stream!.close();
+    await flushPromises();
+    await nextTick();
+
+    const assistantRows = wrapper.findAll(
+      '[data-item-type="assistant_message"]',
+    );
+    expect(assistantRows.at(-1)!.text()).toBe("已经输出的部分");
+    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(wrapper.find(".chat-composer textarea").attributes("disabled")).toBeUndefined();
+    expect(wrapper.find("[data-stop-turn]").exists()).toBe(false);
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/chat/sessions/s1/messages"),
+    ).toBe(historyCallsBefore);
+  });
+
+  it("新会话在收到会话 id 前点击停止，会在 turn_start 后立即取消", async () => {
+    let stream: ReturnType<typeof sseResponse> | undefined;
+    const cancelUrl = "/api/agents/demo/chat/sessions/new-session/cancel";
+    const fetchMock = mockFetch({
+      ...standardHandlers(),
+      "/api/agents/demo/chat/messages": () => {
+        stream = sseResponse();
+        return stream.response;
+      },
+      [cancelUrl]: jsonResponse({ cancelled: true }),
+    });
+    const { wrapper, router } = await mountChat("/agents/demo/chat");
+
+    const textarea = wrapper.find(".chat-composer textarea");
+    await textarea.setValue("新会话");
+    await textarea.trigger("keydown", { key: "Enter" });
+    await flushPromises();
+
+    const stopButton = wrapper.find("[data-stop-turn]");
+    expect(stopButton.exists()).toBe(true);
+    expect(stopButton.attributes("disabled")).toBeUndefined();
+    await stopButton.trigger("click");
+    await flushPromises();
+    expect(countCalls(fetchMock, cancelUrl)).toBe(0);
+    expect(wrapper.find("[data-stop-turn]").attributes("disabled")).toBeDefined();
+    expect(wrapper.find("[data-stop-turn]").text()).toContain("停止中");
+
+    stream!.enqueue({
+      type: "turn_start",
+      runId: "r-new-stop",
+      sessionId: "new-session",
+      userItem: {
+        type: "user_message",
+        id: "r-new-stop:user",
+        text: "新会话",
+        createdAt: "2026-12-16T10:04:00",
+      },
+    });
+    await flushPromises();
+    await nextTick();
+
+    expect(router.currentRoute.value.path).toBe(
+      "/agents/demo/chat/new-session",
+    );
+    const cancelCall = fetchMock.mock.calls.find(
+      ([input]) => String(input) === cancelUrl,
+    );
+    expect(cancelCall).toBeDefined();
+    expect((cancelCall![1] as RequestInit).method).toBe("POST");
+    expect(countCalls(fetchMock, cancelUrl)).toBe(1);
+
+    stream!.enqueue({
+      type: "turn_end",
+      runId: "r-new-stop",
+      status: "cancelled",
+    });
+    stream!.close();
+    await flushPromises();
+    await nextTick();
+
+    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(wrapper.find("[data-stop-turn]").exists()).toBe(false);
+    expect(wrapper.find(".chat-composer textarea").attributes("disabled")).toBeUndefined();
+  });
+
+  it("取消接口失败时显示错误并允许重新停止", async () => {
+    let stream: ReturnType<typeof sseResponse> | undefined;
+    const cancelUrl = "/api/agents/demo/chat/sessions/s1/cancel";
+    const fetchMock = mockFetch({
+      ...standardHandlers(),
+      "/api/agents/demo/chat/messages": () => {
+        stream = sseResponse();
+        return stream.response;
+      },
+      [cancelUrl]: jsonResponse(
+        {
+          error: {
+            code: "INTERNAL_ERROR",
+            message: "无法停止当前回合。",
+          },
+        },
+        500,
+      ),
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+    const textarea = wrapper.find(".chat-composer textarea");
+    await textarea.setValue("开始");
+    await textarea.trigger("keydown", { key: "Enter" });
+    await flushPromises();
+
+    await wrapper.find("[data-stop-turn]").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-item-type="error"]').text()).toContain(
+      "无法停止当前回合。",
+    );
+    expect(wrapper.find("[data-stop-turn]").attributes("disabled")).toBeUndefined();
+    expect(wrapper.find("[data-stop-turn]").text()).toBe("停止");
+
+    stream!.enqueue({
+      type: "turn_end",
+      runId: "r-stop-error",
+      status: "cancelled",
+    });
+    stream!.close();
+    await flushPromises();
+    await nextTick();
+    expect(wrapper.find(".chat-statusbar").text()).toContain("空闲");
+    expect(wrapper.find("[data-stop-turn]").exists()).toBe(false);
   });
 
   it("流式显示思考和工具过程条目，并在工具结束时更新状态与输出", async () => {

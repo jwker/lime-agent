@@ -22,6 +22,8 @@ const composerRef = ref<InstanceType<typeof ChatComposer> | null>(null);
 let agentSeq = 0;
 // 新会话发送后路由替换到服务端分配的会话，跳过一次历史重载以免打断当前流。
 let pendingStreamSessionId: string | null = null;
+// 新会话在 turn_start 返回会话 id 前点击停止时，拿到 id 后立即执行取消。
+const pendingStop = ref(false);
 
 const {
   sessions,
@@ -35,10 +37,13 @@ const {
   earlierError,
   running,
   sending,
+  stopping,
+  currentSessionId,
   loadSessions,
   loadHistory,
   loadEarlier,
   clearHistory,
+  stopTurn,
   sendMessage,
 } = useChat();
 
@@ -111,6 +116,26 @@ function handleLoadEarlier(): void {
   if (sessionId.value === null) return;
   void loadEarlier(agentId.value, sessionId.value);
 }
+
+function handleStop(): void {
+  const sid = currentSessionId.value ?? sessionId.value;
+  if (sid === null) {
+    if (running.value) pendingStop.value = true;
+    return;
+  }
+  void stopTurn(agentId.value, sid);
+}
+
+watch([currentSessionId, running], ([sid, isRunning]) => {
+  if (!isRunning) {
+    pendingStop.value = false;
+    return;
+  }
+  if (pendingStop.value && sid !== null) {
+    pendingStop.value = false;
+    void stopTurn(agentId.value, sid);
+  }
+});
 
 function handleSend(text: string): void {
   const id = agentId.value;
@@ -260,7 +285,10 @@ onUnmounted(() => {
           <ChatComposer
             ref="composerRef"
             :disabled="sending || running"
+            :running="running"
+            :stopping="stopping || pendingStop"
             @send="handleSend"
+            @stop="handleStop"
           />
         </template>
       </section>

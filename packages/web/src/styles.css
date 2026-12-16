@@ -2222,7 +2222,8 @@ body.avatars-mark .avatar.has-img svg {
   opacity: 0.6;
 }
 
-.chat-send-button {
+.chat-send-button,
+.chat-stop-button {
   flex-shrink: 0;
   height: 44px;
   padding: 0 16px;

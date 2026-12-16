@@ -1,6 +1,11 @@
 import type { ServerType } from "@hono/node-server";
 import { serve } from "@hono/node-server";
-import { LimeError, errorMessage } from "@lime/core";
+import {
+  ChatService,
+  LimeError,
+  PiSdkDriver,
+  errorMessage,
+} from "@lime/core";
 import { createApiApp, type ApiAppOptions } from "./app.js";
 
 export interface StartServerOptions extends ApiAppOptions {
@@ -15,7 +20,22 @@ export interface RunningServer {
 }
 
 export async function startServer(options: StartServerOptions): Promise<RunningServer> {
-  const app = createApiApp(options);
+  const driver =
+    options.chatService?.chatDriver ??
+    options.chatDriver ??
+    new PiSdkDriver();
+  const service =
+    options.chatService ??
+    new ChatService({
+      ctx: options.ctx,
+      driver,
+      ...(options.env === undefined ? {} : { env: options.env }),
+    });
+  const app = createApiApp({
+    ...options,
+    chatDriver: driver,
+    chatService: service,
+  });
 
   return await new Promise<RunningServer>((resolve, reject) => {
     let settled = false;
@@ -46,13 +66,23 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
         resolve({
           server,
           port: info.port,
-          close: () =>
-            new Promise<void>((closeResolve, closeReject) => {
+          close: () => {
+            const serverClosed = new Promise<void>((closeResolve, closeReject) => {
               server.close((error) => {
                 if (error) closeReject(error);
                 else closeResolve();
               });
-            }),
+            });
+            const serviceClosed = service.close().finally(() => {
+              const closable = server as unknown as {
+                closeAllConnections?: () => void;
+              };
+              closable.closeAllConnections?.();
+            });
+            return Promise.all([serviceClosed, serverClosed]).then(
+              () => undefined,
+            );
+          },
         });
       },
     );

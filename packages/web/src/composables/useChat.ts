@@ -30,6 +30,7 @@ export function useChat() {
   const earlierError = ref<ErrorDescription | null>(null);
   const running = ref(false);
   const sending = ref(false);
+  const stopping = ref(false);
   const currentSessionId = ref<string | null>(null);
 
   let sessionsSeq = 0;
@@ -72,6 +73,7 @@ export function useChat() {
     earlierStatus.value = "idle";
     earlierError.value = null;
     running.value = false;
+    stopping.value = false;
     try {
       const response = await apiRequest<ChatHistoryResponse>(
         `/api/agents/${encodeURIComponent(agentId)}/chat/sessions/${encodeURIComponent(sessionId)}/messages`,
@@ -134,6 +136,7 @@ export function useChat() {
     historyStatus.value = "idle";
     historyError.value = null;
     running.value = false;
+    stopping.value = false;
   }
 
   function upsertItem(item: DisplayItem): void {
@@ -156,6 +159,19 @@ export function useChat() {
     const next = [...historyItems.value];
     next[index] = { ...item, text: item.text + delta };
     historyItems.value = next;
+  }
+
+  function appendRequestError(
+    caught: unknown,
+    fallbackMessage: string,
+    fallbackCode: string,
+  ): void {
+    if (caught instanceof ApiError && caught.status === 401) return;
+    const description = describeError(caught, fallbackMessage);
+    appendLocalError(
+      description.message,
+      caught instanceof ApiError ? caught.code : fallbackCode,
+    );
   }
 
   function appendLocalError(message: string, code?: string): void {
@@ -207,11 +223,35 @@ export function useChat() {
       case "turn_end": {
         running.value = false;
         sending.value = false;
+        stopping.value = false;
         if (context.requestedSessionId === null) {
           void loadSessions(context.agentId);
         }
         break;
       }
+    }
+  }
+
+  async function stopTurn(
+    agentId: string,
+    sessionId: string,
+  ): Promise<void> {
+    if (stopping.value) return;
+    const view = viewSeq;
+    stopping.value = true;
+    try {
+      const response = await apiRequest<{ cancelled: boolean }>(
+        `/api/agents/${encodeURIComponent(agentId)}/chat/sessions/${encodeURIComponent(sessionId)}/cancel`,
+        { method: "POST" },
+      );
+      if (view !== viewSeq) return;
+      if (!response.cancelled) {
+        stopping.value = false;
+      }
+    } catch (caught) {
+      if (view !== viewSeq) return;
+      stopping.value = false;
+      appendRequestError(caught, "停止回合失败。", "CANCEL_CHAT_TURN_FAILED");
     }
   }
 
@@ -251,15 +291,8 @@ export function useChat() {
         appendLocalError("事件流意外结束。", "INVALID_RESPONSE");
       }
     } catch (caught) {
-      if (
-        viewSeq === streamView &&
-        !(caught instanceof ApiError && caught.status === 401)
-      ) {
-        const description = describeError(caught, "发送消息失败。");
-        appendLocalError(
-          description.message,
-          caught instanceof ApiError ? caught.code : "SEND_CHAT_MESSAGE_FAILED",
-        );
+      if (viewSeq === streamView) {
+        appendRequestError(caught, "发送消息失败。", "SEND_CHAT_MESSAGE_FAILED");
       }
     } finally {
       if (viewSeq === streamView) {
@@ -281,11 +314,13 @@ export function useChat() {
     earlierError,
     running,
     sending,
+    stopping,
     currentSessionId,
     loadSessions,
     loadHistory,
     loadEarlier,
     clearHistory,
+    stopTurn,
     sendMessage,
   };
 }

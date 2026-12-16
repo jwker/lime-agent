@@ -467,3 +467,133 @@ describe("发送消息接口", () => {
     expect(turn.input.cwd).toBe(workspace);
   });
 });
+
+describe("取消接口", () => {
+  it("要求 Bearer 令牌", async () => {
+    const { ctx } = await setupAgent();
+    const app = createApiApp({ ctx, token: TOKEN, chatDriver: new FakeDriver() });
+
+    const response = await app.request(
+      "/api/agents/demo/chat/sessions/s1/cancel",
+      { method: "POST" },
+    );
+
+    expect(response.status).toBe(401);
+  });
+
+  it("活动运行取消后事件流以取消收尾并写入非零结束日志", async () => {
+    const { ctx } = await setupAgent();
+    const driver = new FakeDriver();
+    const service = new ChatService({ ctx, driver });
+    const app = createApiApp({
+      ctx,
+      token: TOKEN,
+      chatDriver: driver,
+      chatService: service,
+    });
+    const sendPending = app.request("/api/agents/demo/chat/messages", {
+      method: "POST",
+      headers: { ...headers(), "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId: "s1", message: "停止测试" }),
+    });
+    await waitFor(async () => driver.turns.length === 1);
+    const response = await sendPending;
+    const textPromise = readStreamText(response);
+    const turn = driver.turns[0]!;
+
+    const cancelPending = app.request(
+      "/api/agents/demo/chat/sessions/s1/cancel",
+      { method: "POST", headers: headers() },
+    );
+    await waitFor(async () => turn.abortCalls === 1);
+    turn.finish([
+      {
+        type: "item_start",
+        item: { type: "assistant_message", id: "a1", text: "" },
+      },
+      { type: "item_delta", itemId: "a1", delta: "部分" },
+      {
+        type: "item_end",
+        item: { type: "assistant_message", id: "a1", text: "部分" },
+      },
+      { type: "turn_end", runId: turn.input.runId, status: "cancelled" },
+    ]);
+
+    const cancelResponse = await cancelPending;
+    expect(cancelResponse.status).toBe(200);
+    expect(await cancelResponse.json()).toEqual({ cancelled: true });
+
+    const events = parseSse(await textPromise);
+    expect(events.map((entry) => entry.event)).toEqual([
+      "turn_start",
+      "item_start",
+      "item_delta",
+      "item_end",
+      "turn_end",
+    ]);
+    expect(events.at(-1)!.data).toEqual({
+      type: "turn_end",
+      runId: turn.input.runId,
+      status: "cancelled",
+    });
+
+    const dir = logsDir(ctx, "demo");
+    const files = await readdir(dir);
+    const records: Record<string, unknown>[] = [];
+    for (const file of files) {
+      const content = await readFile(join(dir, file), "utf8");
+      for (const line of content.trim().split("\n")) {
+        if (line.length > 0) {
+          records.push(JSON.parse(line) as Record<string, unknown>);
+        }
+      }
+    }
+    const finish = records.find((record) => record.event === "run_end");
+    expect(finish).toBeDefined();
+    expect(finish!.exitCode).not.toBe(0);
+
+    const again = await app.request(
+      "/api/agents/demo/chat/sessions/s1/cancel",
+      { method: "POST", headers: headers() },
+    );
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({ cancelled: false });
+  });
+
+  it("没有活动运行或会话文件不存在时幂等返回 cancelled: false", async () => {
+    const { ctx } = await setupAgent();
+    const app = createApiApp({ ctx, token: TOKEN, chatDriver: new FakeDriver() });
+
+    for (const sessionId of ["s1", "never-created"]) {
+      const response = await app.request(
+        `/api/agents/demo/chat/sessions/${sessionId}/cancel`,
+        { method: "POST", headers: headers() },
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ cancelled: false });
+    }
+  });
+
+  it("非法会话 id 返回 400，Agent 不存在返回 404", async () => {
+    const { ctx } = await setupAgent();
+    const app = createApiApp({ ctx, token: TOKEN, chatDriver: new FakeDriver() });
+
+    const invalid = await app.request(
+      "/api/agents/demo/chat/sessions/bad%2Fid/cancel",
+      { method: "POST", headers: headers() },
+    );
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({
+      error: { code: "INVALID_SESSION_ID" },
+    });
+
+    const missing = await app.request(
+      "/api/agents/missing/chat/sessions/s1/cancel",
+      { method: "POST", headers: headers() },
+    );
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({
+      error: { code: "AGENT_NOT_FOUND" },
+    });
+  });
+});

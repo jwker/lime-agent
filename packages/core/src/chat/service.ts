@@ -48,6 +48,7 @@ export class ChatService {
   private readonly now: () => Date;
   private readonly activeRuns = new Map<string, TurnRecord>();
   private readonly reservedKeys = new Set<string>();
+  private closing = false;
   private readonly reservedIdsByAgent = new Map<string, Set<string>>();
 
   constructor(options: ChatServiceOptions) {
@@ -60,11 +61,53 @@ export class ChatService {
     this.now = options.now ?? (() => new Date());
   }
 
+  get chatDriver(): ChatDriver {
+    return this.driver;
+  }
+
   isRunning(agentId: string, sessionId: string): boolean {
     return this.activeRuns.has(runKey(agentId, sessionId));
   }
 
+  async cancelTurn(agentId: string, sessionId: string): Promise<boolean> {
+    validateSessionId(sessionId);
+    const turn = this.activeRuns.get(runKey(agentId, sessionId));
+    if (turn === undefined) {
+      await loadChatScope(this.ctx, agentId);
+      return false;
+    }
+    try {
+      await turn.abort();
+    } catch {
+      // 中止接口异常时仍等待回合收敛，避免会话保持占用。
+    }
+    await turn.done;
+    return true;
+  }
+
+  async close(): Promise<void> {
+    this.closing = true;
+    while (this.activeRuns.size > 0) {
+      const turns = [...this.activeRuns.values()];
+      await Promise.all(
+        turns.map(async (turn) => {
+          try {
+            await turn.abort();
+          } catch {
+            // 单个中止失败不能阻止其他运行收尾。
+          }
+          await turn.done;
+        }),
+      );
+    }
+  }
+
   async startTurn(input: StartChatTurnInput): Promise<ChatTurn> {
+    if (this.closing) {
+      throw new LimeError("服务正在关闭，无法开始新回合。", {
+        code: "SERVER_SHUTTING_DOWN",
+      });
+    }
     const message = input.message;
     if (message.trim().length === 0) {
       throw emptyMessageError();
@@ -108,12 +151,14 @@ export class ChatService {
       }
 
       const scope = await loadChatScope(this.ctx, input.agentId);
+      this.ensureOpen();
       const { config, runContext, workspace, sessionDir } = scope;
       let sessionPath: string | undefined;
 
       const sessions = await listSessions(this.ctx, input.agentId, {
         cwd: workspace,
       });
+      this.ensureOpen();
       if (sessionId !== undefined) {
         sessionPath = findChatSession(sessions, sessionId).path;
       } else {
@@ -151,6 +196,7 @@ export class ChatService {
         projectTrust: runContext.projectTrust,
       });
       loggerStarted = true;
+      this.ensureOpen();
 
       const currentLogger = logger;
       turn = new TurnRecord({
@@ -187,12 +233,12 @@ export class ChatService {
       };
 
       const currentTurn = turn;
+      this.activeRuns.set(currentKey, turn);
+      activeRecorded = true;
       const handle = await this.driver.createTurn(createInput, (event) => {
         currentTurn.onDriverEvent(event);
       });
       turn.setHandle(handle);
-      this.activeRuns.set(currentKey, turn);
-      activeRecorded = true;
       turn.start();
       Promise.resolve(handle.done).then(
         () => turn?.handleDone(),
@@ -211,9 +257,20 @@ export class ChatService {
         if (activeRecorded && key !== undefined) {
           this.activeRuns.delete(key);
         }
+        if (turn !== undefined && !turn.hasStarted()) {
+          turn.discardBeforeStart();
+        }
         releaseReservation();
       }
       throw error;
+    }
+  }
+
+  private ensureOpen(): void {
+    if (this.closing) {
+      throw new LimeError("服务正在关闭，无法开始新回合。", {
+        code: "SERVER_SHUTTING_DOWN",
+      });
     }
   }
 
@@ -249,6 +306,8 @@ class TurnRecord implements ChatTurn {
   private started = false;
   private terminalStarted = false;
   private finished = false;
+  private abortRequested = false;
+  private abortPromise: Promise<void> | undefined;
 
   constructor(input: {
     runId: string;
@@ -277,6 +336,18 @@ class TurnRecord implements ChatTurn {
 
   setHandle(handle: ChatTurnHandle): void {
     this.handle = handle;
+    if (this.abortRequested && !this.finished && !this.terminalStarted) {
+      void this.abort().catch(() => {
+        // 中止异常由回合的 done 收敛收尾。
+      });
+    }
+  }
+
+  discardBeforeStart(): void {
+    if (this.finished) return;
+    this.finished = true;
+    this.listeners.clear();
+    this.resolveDone();
   }
 
   hasStarted(): boolean {
@@ -321,12 +392,28 @@ class TurnRecord implements ChatTurn {
   }
 
   async abort(): Promise<void> {
-    if (this.finished || this.handle === undefined) return;
-    await this.handle.abort();
+    if (this.finished || this.terminalStarted) return;
+    this.abortRequested = true;
+    if (this.handle === undefined) return;
+    if (this.abortPromise === undefined) {
+      const handle = this.handle;
+      this.abortPromise = (async () => {
+        await handle.abort();
+      })();
+    }
+    await this.abortPromise;
   }
 
   handleDone(error?: unknown): void {
     if (this.terminalStarted || this.finished) return;
+    if (error === undefined && this.abortRequested) {
+      this.publish({
+        type: "turn_end",
+        runId: this.runId,
+        status: "cancelled",
+      });
+      return;
+    }
     const message =
       error === undefined
         ? "对话回合未正常结束。"

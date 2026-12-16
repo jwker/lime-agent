@@ -23,14 +23,14 @@ export function registerChatRoutes(
   ctx: CoreContext,
   options: ChatRouteOptions = {},
 ): void {
-  const driver = options.driver ?? new PiSdkDriver();
   const service =
     options.service ??
     new ChatService({
       ctx,
-      driver,
+      driver: options.driver ?? new PiSdkDriver(),
       ...(options.env === undefined ? {} : { env: options.env }),
     });
+  const driver = options.driver ?? service.chatDriver;
 
   app.get("/api/agents/:id/chat/sessions", async (c) => {
     const sessions = await listChatSessions(ctx, c.req.param("id"));
@@ -56,6 +56,17 @@ export function registerChatRoutes(
       running: result.running,
     });
   });
+
+  app.post(
+    "/api/agents/:id/chat/sessions/:sessionId/cancel",
+    async (c) => {
+      const cancelled = await service.cancelTurn(
+        c.req.param("id"),
+        c.req.param("sessionId"),
+      );
+      return c.json({ cancelled });
+    },
+  );
 
   app.post("/api/agents/:id/chat/messages", async (c) => {
     const body = await readJsonBody(c);

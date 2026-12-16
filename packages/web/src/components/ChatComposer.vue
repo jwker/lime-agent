@@ -1,11 +1,23 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 
-const props = withDefaults(defineProps<{ disabled?: boolean }>(), {
-  disabled: false,
-});
+const props = withDefaults(
+  defineProps<{
+    disabled?: boolean;
+    running?: boolean;
+    stopping?: boolean;
+  }>(),
+  {
+    disabled: false,
+    running: false,
+    stopping: false,
+  },
+);
 
-const emit = defineEmits<{ send: [text: string] }>();
+const emit = defineEmits<{
+  send: [text: string];
+  stop: [];
+}>();
 
 const text = ref("");
 const composing = ref(false);
@@ -27,6 +39,11 @@ function onKeydown(event: KeyboardEvent): void {
   if (composing.value || event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
   submit();
+}
+
+function requestStop(): void {
+  if (props.stopping) return;
+  emit("stop");
 }
 
 function focus(): void {
@@ -58,6 +75,16 @@ defineExpose({ focus });
       @click="submit"
     >
       发送
+    </button>
+    <button
+      v-if="running"
+      class="btn chat-stop-button"
+      type="button"
+      data-stop-turn
+      :disabled="stopping"
+      @click="requestStop"
+    >
+      {{ stopping ? "停止中…" : "停止" }}
     </button>
   </div>
 </template>
