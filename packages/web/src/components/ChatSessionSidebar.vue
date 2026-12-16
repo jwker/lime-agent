@@ -30,6 +30,30 @@ defineEmits<{
         <span class="chat-session-count mono">{{ sessions.length }}</span>
       </div>
       <div class="chat-sidebar-head-actions">
+        <RouterLink
+          class="btn btn-ghost chat-sidebar-home"
+          to="/"
+          replace
+          aria-label="返回首页"
+          title="返回首页"
+          data-home-link
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M3 10.5 12 3l9 7.5" />
+            <path d="M5 9.5V21h14V9.5" />
+            <path d="M9.5 21v-6h5v6" />
+          </svg>
+        </RouterLink>
         <button
           class="btn btn-primary btn-sm"
           type="button"
