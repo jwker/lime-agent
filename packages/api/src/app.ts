@@ -4,6 +4,7 @@ import { authMiddleware } from "./middleware/auth.js";
 import { createStaticMiddleware } from "./http/static.js";
 import { apiError, handleApiError } from "./http/errors.js";
 import { registerAgentRoutes } from "./routes/agents.js";
+import { registerChatRoutes, type ChatRouteOptions } from "./routes/chat.js";
 import { registerMetaRoutes } from "./routes/meta.js";
 import { registerModelRoutes } from "./routes/models.js";
 
@@ -12,6 +13,7 @@ export interface ApiAppOptions {
   token: string;
   webDist?: string;
   env?: NodeJS.ProcessEnv;
+  chatDriver?: ChatRouteOptions["driver"];
 }
 
 export function createApiApp(options: ApiAppOptions): Hono {
@@ -32,6 +34,7 @@ export function createApiApp(options: ApiAppOptions): Hono {
   registerMetaRoutes(app, options.env);
   registerModelRoutes(app, options.ctx, options.env);
   registerAgentRoutes(app, options.ctx);
+  registerChatRoutes(app, options.ctx, { driver: options.chatDriver });
 
   app.all("/api", (c) => apiError(c, 404, "NOT_FOUND", "接口不存在。"));
   app.all("/api/*", (c) => apiError(c, 404, "NOT_FOUND", "接口不存在。"));

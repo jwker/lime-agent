@@ -1,0 +1,250 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+import { apiRequest } from "../api/client.js";
+import { describeError, type ErrorDescription } from "../api/errors.js";
+import type { AgentConfig, AgentDetailResponse } from "../api/types.js";
+import ChatComposer from "../components/ChatComposer.vue";
+import ChatMessageList from "../components/ChatMessageList.vue";
+import ChatSessionSidebar from "../components/ChatSessionSidebar.vue";
+import NoticeWarn from "../components/NoticeWarn.vue";
+import { useChat } from "../composables/useChat.js";
+import { formatChatTime } from "../lib/time.js";
+
+const route = useRoute();
+const router = useRouter();
+
+const agent = ref<AgentConfig | null>(null);
+const agentStatus = ref<"loading" | "ready" | "error">("loading");
+const agentError = ref<ErrorDescription | null>(null);
+const sidebarOpen = ref(false);
+const composerRef = ref<InstanceType<typeof ChatComposer> | null>(null);
+let agentSeq = 0;
+
+const {
+  sessions,
+  sessionsStatus,
+  sessionsError,
+  historyItems,
+  historyStatus,
+  historyError,
+  running,
+  loadSessions,
+  loadHistory,
+  clearHistory,
+} = useChat();
+
+function routeParam(value: string | string[] | undefined): string {
+  return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
+}
+
+const agentId = computed(() => routeParam(route.params.id));
+const sessionId = computed(() => {
+  const raw = routeParam(route.params.sessionId);
+  return raw.length > 0 ? raw : null;
+});
+
+const currentSession = computed(
+  () => sessions.value.find((session) => session.id === sessionId.value) ?? null,
+);
+
+const titleText = computed(() => {
+  if (sessionId.value === null) return "新会话";
+  return currentSession.value?.name ?? sessionId.value;
+});
+
+async function loadAgent(id: string): Promise<void> {
+  const seq = ++agentSeq;
+  agentStatus.value = "loading";
+  agentError.value = null;
+  try {
+    const response = await apiRequest<AgentDetailResponse>(
+      `/api/agents/${encodeURIComponent(id)}`,
+    );
+    if (seq !== agentSeq) return;
+    agent.value = response.agent.config;
+    agentStatus.value = "ready";
+  } catch (caught) {
+    if (seq !== agentSeq) return;
+    agent.value = null;
+    agentStatus.value = "error";
+    agentError.value = describeError(caught, "无法加载 Agent 详情。");
+  }
+}
+
+function focusComposer(): void {
+  void nextTick(() => composerRef.value?.focus());
+}
+
+async function openSession(id: string): Promise<void> {
+  sidebarOpen.value = false;
+  if (sessionId.value === id) return;
+  await router.push(
+    `/agents/${encodeURIComponent(agentId.value)}/chat/${encodeURIComponent(id)}`,
+  );
+}
+
+async function startNewSession(): Promise<void> {
+  sidebarOpen.value = false;
+  if (sessionId.value === null) {
+    void loadSessions(agentId.value);
+    focusComposer();
+    return;
+  }
+  await router.push(`/agents/${encodeURIComponent(agentId.value)}/chat`);
+}
+
+async function retryHistory(): Promise<void> {
+  if (sessionId.value === null) return;
+  await loadHistory(agentId.value, sessionId.value);
+}
+
+function handleSend(_text: string): void {
+  // 发送与流式回合将在后续工单接入。
+}
+
+function onWindowKeydown(event: KeyboardEvent): void {
+  if (event.key === "Escape" && sidebarOpen.value) {
+    sidebarOpen.value = false;
+  }
+}
+
+watch(
+  [agentId, sessionId],
+  ([id, sid], previous) => {
+    if (id.length === 0) return;
+    const agentChanged = previous === undefined || previous[0] !== id;
+    if (agentChanged) {
+      void loadAgent(id);
+    }
+    sidebarOpen.value = false;
+    void loadSessions(id);
+    if (sid === null) {
+      clearHistory();
+      focusComposer();
+    } else {
+      void loadHistory(id, sid);
+    }
+  },
+  { immediate: true },
+);
+
+onMounted(() => {
+  window.addEventListener("keydown", onWindowKeydown);
+});
+
+onUnmounted(() => {
+  window.removeEventListener("keydown", onWindowKeydown);
+  agentSeq += 1;
+});
+</script>
+
+<template>
+  <div class="chat-page">
+    <div class="chat-body">
+      <div
+        v-if="sidebarOpen"
+        class="chat-sidebar-backdrop"
+        data-sidebar-backdrop
+        @click="sidebarOpen = false"
+      ></div>
+
+      <aside
+        class="chat-sidebar"
+        :class="{ 'is-open': sidebarOpen }"
+        aria-label="会话列表"
+      >
+        <ChatSessionSidebar
+          :agent="agent"
+          :sessions="sessions"
+          :status="sessionsStatus"
+          :error="sessionsError"
+          :current-session-id="sessionId"
+          @new-session="startNewSession"
+          @select="openSession"
+          @retry="loadSessions(agentId)"
+          @close="sidebarOpen = false"
+        />
+      </aside>
+
+      <section class="chat-main">
+        <div v-if="agentStatus === 'error'" class="chat-agent-error">
+          <NoticeWarn :message="agentError?.message ?? '无法加载 Agent 详情。'" />
+          <p v-if="agentError?.hint" class="page-hint">{{ agentError.hint }}</p>
+          <div class="detail-actions">
+            <button
+              class="btn"
+              type="button"
+              data-retry-agent
+              @click="loadAgent(agentId)"
+            >
+              重试
+            </button>
+            <RouterLink class="btn btn-ghost" to="/">返回列表</RouterLink>
+          </div>
+        </div>
+
+        <template v-else>
+          <header class="chat-titlebar">
+            <div class="chat-title">
+              <h1 class="serif">{{ titleText }}</h1>
+              <span
+                v-if="currentSession"
+                class="chat-title-time mono"
+              >
+                {{ formatChatTime(currentSession.createdAt) }}
+              </span>
+            </div>
+          </header>
+
+          <div class="chat-message-region">
+            <button
+              class="chat-sidebar-toggle"
+              type="button"
+              aria-label="打开会话列表"
+              data-open-sidebar
+              @click="sidebarOpen = true"
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M4 7h16M4 12h16M4 17h16" />
+              </svg>
+            </button>
+            <ChatMessageList
+              :items="historyItems"
+              :status="historyStatus"
+              :error="historyError"
+              :has-session="sessionId !== null"
+              @retry="retryHistory"
+            />
+          </div>
+
+          <ChatComposer ref="composerRef" @send="handleSend" />
+        </template>
+      </section>
+    </div>
+
+    <footer v-if="agentStatus !== 'error'" class="chat-statusbar">
+      <span class="chat-status-left">
+        <span
+          class="chat-status-dot"
+          :class="{ 'is-running': running }"
+          aria-hidden="true"
+        ></span>
+        <span>{{ running ? "运行中" : "空闲" }}</span>
+      </span>
+      <span class="chat-status-hint">
+        {{ running ? "当前回合运行中" : "Enter 发送 · Shift + Enter 换行" }}
+      </span>
+    </footer>
+  </div>
+</template>

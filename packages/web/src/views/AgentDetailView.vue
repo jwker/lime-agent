@@ -173,6 +173,13 @@ onUnmounted(() => {
             <p class="detail-desc">{{ agent.config.description }}</p>
           </div>
           <div class="detail-head-actions">
+            <RouterLink
+              class="btn btn-sm btn-primary"
+              :to="`/agents/${encodeURIComponent(agent.config.id)}/chat`"
+              data-chat-agent
+            >
+              对话
+            </RouterLink>
             <button
               class="btn btn-sm"
               type="button"

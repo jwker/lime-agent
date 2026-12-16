@@ -1,0 +1,676 @@
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { nextTick } from "vue";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createMemoryHistory,
+  createRouter,
+  type RouteRecordRaw,
+  type Router,
+} from "vue-router";
+import type { AgentConfig } from "../src/api/types.js";
+import ChatComposer from "../src/components/ChatComposer.vue";
+import { renderChatMarkdown } from "../src/lib/markdown.js";
+import { formatChatTime } from "../src/lib/time.js";
+import { createAppRouter, routes as appRoutes } from "../src/router.js";
+import AgentDetailView from "../src/views/AgentDetailView.vue";
+import ChatView from "../src/views/ChatView.vue";
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+const agentConfig: AgentConfig = {
+  id: "demo",
+  name: "演示 Agent",
+  description: "演示描述",
+  model: "anthropic/claude-sonnet-5",
+  thinking: "high",
+  tools: ["read"],
+  prompt: "演示提示词。",
+  promptMode: "append",
+  extensions: [],
+  skills: [],
+  kind: "conversational",
+  runtime: "pi-sdk",
+};
+
+const agentDetailResponse = {
+  agent: {
+    config: agentConfig,
+    unknownFields: {},
+    warnings: [],
+  },
+};
+
+const sessions = [
+  { id: "s2", name: "第二个会话", createdAt: "2026-12-15T09:30:00" },
+  { id: "s1", name: "第一个会话", createdAt: "2026-12-14T08:00:00" },
+];
+
+const historyItems = [
+  {
+    type: "user_message",
+    id: "u1",
+    text: "请解释 **加粗** 和 <img src=x onerror=alert(1)>",
+    createdAt: "2026-12-15T09:30:00",
+  },
+  {
+    type: "assistant_message",
+    id: "a1",
+    text: "这是 **回答**\n\n[链接](https://example.com)\n\n```\nconst x = 1;\n```",
+    createdAt: "2026-12-15T09:30:01",
+  },
+];
+
+type FetchHandler = (
+  url: string,
+  init?: RequestInit,
+) => Response | Promise<Response>;
+
+function mockFetch(
+  handlers: Record<string, FetchHandler | Response>,
+): ReturnType<typeof vi.fn> {
+  const fetchMock = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      const handler = handlers[url] ?? handlers[url.split("?")[0] ?? url];
+      if (handler === undefined) {
+        throw new Error(`Unexpected fetch: ${url}`);
+      }
+      if (typeof handler === "function") {
+        return await handler(url, init);
+      }
+      return handler.clone();
+    },
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+function chatRoutes(): RouteRecordRaw[] {
+  return [
+    { path: "/", component: { template: "<div>home</div>" } },
+    { path: "/agents/:id/chat", component: ChatView },
+    { path: "/agents/:id/chat/:sessionId", component: ChatView },
+    { path: "/agents/:id", component: { template: "<div>detail</div>" } },
+    { path: "/agents/:id/edit", component: { template: "<div>edit</div>" } },
+  ];
+}
+
+const wrappers: VueWrapper[] = [];
+
+function track<T extends VueWrapper>(wrapper: T): T {
+  wrappers.push(wrapper);
+  return wrapper;
+}
+
+async function mountChat(path: string): Promise<{
+  wrapper: VueWrapper;
+  router: Router;
+}> {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: chatRoutes(),
+  });
+  await router.push(path);
+  await router.isReady();
+  const wrapper = track(
+    mount(ChatView, {
+      global: { plugins: [router] },
+      attachTo: document.body,
+    }),
+  );
+  await flushPromises();
+  return { wrapper, router };
+}
+
+function standardHandlers(): Record<string, FetchHandler | Response> {
+  return {
+    "/api/agents/demo": jsonResponse(agentDetailResponse),
+    "/api/agents/demo/chat/sessions": jsonResponse({ sessions }),
+    "/api/agents/demo/chat/sessions/s1/messages": jsonResponse({
+      items: historyItems,
+      running: false,
+    }),
+    "/api/agents/demo/chat/sessions/s2/messages": jsonResponse({
+      items: [
+        {
+          type: "assistant_message",
+          id: "a2",
+          text: "第二个会话的回答",
+        },
+      ],
+      running: false,
+    }),
+  };
+}
+
+function countCalls(
+  fetchMock: ReturnType<typeof vi.fn>,
+  url: string,
+): number {
+  return fetchMock.mock.calls.filter(([input]) => String(input) === url)
+    .length;
+}
+
+beforeEach(() => {
+  window.localStorage.clear();
+  window.localStorage.setItem("lime.token", "test-token");
+});
+
+afterEach(() => {
+  for (const wrapper of wrappers.splice(0)) {
+    wrapper.unmount();
+  }
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("安全 Markdown 渲染", () => {
+  it("禁用原始 HTML，链接安全打开，代码块使用等宽 pre/code", () => {
+    const html = renderChatMarkdown(
+      '<script>alert("x")</script>\n\n[站点](https://example.com)\n\n```\nconst a = 1;\n```\n\n[x](javascript:alert(1))',
+    );
+
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("&lt;script&gt;");
+    expect(html).toContain('href="https://example.com"');
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain("<pre><code>const a = 1;");
+    expect(html).not.toContain('href="javascript:');
+  });
+
+  it("格式化会话时间为本地时间", () => {
+    expect(formatChatTime("2026-12-15T09:30:00")).toBe("2026-12-15 09:30");
+    expect(formatChatTime("不是时间")).toBe("不是时间");
+  });
+});
+
+describe("对话路由", () => {
+  it("对话路由在详情路由之前注册", () => {
+    const chatIndex = appRoutes.findIndex(
+      (route) => route.path === "/agents/:id/chat",
+    );
+    const sessionIndex = appRoutes.findIndex(
+      (route) => route.path === "/agents/:id/chat/:sessionId",
+    );
+    const detailIndex = appRoutes.findIndex(
+      (route) => route.path === "/agents/:id",
+    );
+    expect(chatIndex).toBeGreaterThanOrEqual(0);
+    expect(sessionIndex).toBeGreaterThanOrEqual(0);
+    expect(chatIndex).toBeLessThan(detailIndex);
+    expect(sessionIndex).toBeLessThan(detailIndex);
+  });
+
+  it("登录守卫覆盖对话页并保留返回地址", async () => {
+    window.localStorage.clear();
+    window.history.replaceState({}, "", "/");
+    const router = createAppRouter();
+    await router.push("/agents/demo/chat/s1");
+    expect(router.currentRoute.value.path).toBe("/login");
+    expect(router.currentRoute.value.query.redirect).toBe(
+      "/agents/demo/chat/s1",
+    );
+    window.history.replaceState({}, "", "/");
+  });
+
+  it("提供新建会话与已有会话地址且详情路由不受影响", async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: appRoutes,
+    });
+    await router.push("/agents/demo/chat");
+    await router.isReady();
+    expect(router.currentRoute.value.name).toBe("agent-chat");
+
+    await router.push("/agents/demo/chat/s1");
+    expect(router.currentRoute.value.name).toBe("agent-chat-session");
+    expect(router.currentRoute.value.params).toEqual({
+      id: "demo",
+      sessionId: "s1",
+    });
+
+    await router.push("/agents/demo");
+    expect(router.currentRoute.value.name).toBe("agent-detail");
+  });
+});
+
+describe("Agent 详情页入口", () => {
+  it("提供进入新建会话页面的对话入口", async () => {
+    mockFetch({ "/api/agents/demo": jsonResponse(agentDetailResponse) });
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/", component: { template: "<div>home</div>" } },
+        { path: "/agents/:id", component: AgentDetailView },
+        { path: "/agents/:id/chat", component: { template: "<div>chat</div>" } },
+      ],
+    });
+    await router.push("/agents/demo");
+    await router.isReady();
+    const wrapper = track(
+      mount(AgentDetailView, { global: { plugins: [router] } }),
+    );
+    await flushPromises();
+
+    const entry = wrapper.find("[data-chat-agent]");
+    expect(entry.exists()).toBe(true);
+    expect(entry.text()).toBe("对话");
+    expect(entry.attributes("href")).toBe("/agents/demo/chat");
+
+    await entry.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/agents/demo/chat");
+  });
+});
+
+describe("对话页骨架与会话侧栏", () => {
+  it("无顶栏，包含侧栏、标题栏、消息区、输入区和状态栏，并显示 Agent 身份与空闲状态", async () => {
+    mockFetch(standardHandlers());
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+
+    expect(wrapper.find(".topbar").exists()).toBe(false);
+    expect(wrapper.find(".chat-sidebar").exists()).toBe(true);
+    expect(wrapper.find(".chat-titlebar").exists()).toBe(true);
+    expect(wrapper.find(".chat-messages").exists()).toBe(true);
+    expect(wrapper.find(".chat-composer").exists()).toBe(true);
+    expect(wrapper.find(".chat-page > .chat-statusbar").exists()).toBe(true);
+    expect(wrapper.find(".chat-message-region").exists()).toBe(true);
+    expect(
+      wrapper.find(".chat-message-region > [data-open-sidebar]").exists(),
+    ).toBe(true);
+    const titlebar = wrapper.find(".chat-titlebar");
+    expect(titlebar.find(".chat-title h1").text()).toBe("第一个会话");
+    expect(titlebar.text()).toContain("2026-12-14 08:00");
+    expect(titlebar.text()).not.toContain("演示 Agent");
+
+    const footer = wrapper.find(".chat-sidebar-foot");
+    expect(footer.find(".avatar").exists()).toBe(true);
+    expect(footer.text()).toContain("演示 Agent");
+    expect(footer.text()).toContain("anthropic/claude-sonnet-5");
+    expect(footer.find("[data-agent-detail]").text()).toBe("Agent 详情");
+    expect(footer.find("[data-agent-detail]").attributes("href")).toBe(
+      "/agents/demo",
+    );
+    expect(footer.text()).toContain("workspace");
+    expect(footer.text()).toContain("作用域");
+
+    const statusbar = wrapper.find(".chat-statusbar");
+    expect(statusbar.text()).toContain("空闲");
+    expect(statusbar.find(".chat-status-dot").classes()).not.toContain(
+      "is-running",
+    );
+    expect(statusbar.find(".chat-status-hint").text()).toContain("Enter 发送");
+  });
+
+  it("会话列表加载中显示提示，加载完成后显示会话列表", async () => {
+    let releaseSessions!: (response: Response) => void;
+    const pendingSessions = new Promise<Response>((resolve) => {
+      releaseSessions = resolve;
+    });
+    mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/chat/sessions": () => pendingSessions,
+    });
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: chatRoutes(),
+    });
+    await router.push("/agents/demo/chat");
+    await router.isReady();
+    const wrapper = track(
+      mount(ChatView, { global: { plugins: [router] }, attachTo: document.body }),
+    );
+
+    await nextTick();
+    expect(wrapper.text()).toContain("正在加载会话");
+    expect(wrapper.find("[data-new-session]").exists()).toBe(true);
+
+    releaseSessions(jsonResponse({ sessions }));
+    await flushPromises();
+
+    expect(wrapper.text()).not.toContain("正在加载会话");
+    expect(wrapper.findAll(".chat-session-item")).toHaveLength(2);
+  });
+
+  it("会话列表显示名称与创建时间，空列表显示提示", async () => {
+    mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/chat/sessions": jsonResponse({ sessions }),
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat");
+
+    const items = wrapper.findAll(".chat-session-item");
+    expect(items).toHaveLength(2);
+    expect(items[0].find(".chat-session-name").text()).toBe("第二个会话");
+    expect(items[0].find(".chat-session-time").text()).toBe(
+      "2026-12-15 09:30",
+    );
+    expect(items[1].find(".chat-session-name").text()).toBe("第一个会话");
+    expect(items[1].find(".chat-session-time").text()).toBe(
+      "2026-12-14 08:00",
+    );
+
+    mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/chat/sessions": jsonResponse({ sessions: [] }),
+    });
+    const empty = await mountChat("/agents/demo/chat");
+    expect(empty.wrapper.findAll(".chat-session-item")).toHaveLength(0);
+    expect(empty.wrapper.text()).toContain("还没有会话");
+    expect(empty.wrapper.find("[data-empty-chat]").text()).toContain(
+      "输入第一条消息开始对话",
+    );
+  });
+
+  it("会话列表失败时显示原因并可重试", async () => {
+    let fail = true;
+    const fetchMock = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/chat/sessions": () =>
+        fail
+          ? jsonResponse(
+              {
+                error: {
+                  code: "INTERNAL_ERROR",
+                  message: "会话目录读取失败。",
+                  hint: "请检查数据目录权限。",
+                },
+              },
+              500,
+            )
+          : jsonResponse({ sessions }),
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat");
+
+    expect(wrapper.text()).toContain("会话目录读取失败。");
+    expect(wrapper.text()).toContain("请检查数据目录权限。");
+    expect(countCalls(fetchMock, "/api/agents/demo/chat/sessions")).toBe(1);
+
+    fail = false;
+    await wrapper.find("[data-retry-sessions]").trigger("click");
+    await flushPromises();
+
+    expect(countCalls(fetchMock, "/api/agents/demo/chat/sessions")).toBe(2);
+    expect(wrapper.findAll(".chat-session-item")).toHaveLength(2);
+  });
+
+  it("历史加载中、失败重试并渲染用户与助手安全 Markdown", async () => {
+    let releaseHistory!: (response: Response) => void;
+    const pendingHistory = new Promise<Response>((resolve) => {
+      releaseHistory = resolve;
+    });
+    let mode: "pending" | "error" | "success" = "pending";
+    const historyHandler: FetchHandler = () => {
+      if (mode === "pending") return pendingHistory;
+      if (mode === "error") {
+        return jsonResponse(
+          {
+            error: {
+              code: "READ_CHAT_HISTORY_FAILED",
+              message: "历史读取失败。",
+              hint: "文件可能被占用。",
+            },
+          },
+          500,
+        );
+      }
+      return jsonResponse({ items: historyItems, running: false });
+    };
+    const fetchMock = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/chat/sessions": jsonResponse({ sessions }),
+      "/api/agents/demo/chat/sessions/s1/messages": historyHandler,
+    });
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: chatRoutes(),
+    });
+    await router.push("/agents/demo/chat/s1");
+    await router.isReady();
+    const wrapper = track(
+      mount(ChatView, { global: { plugins: [router] }, attachTo: document.body }),
+    );
+    await flushPromises();
+    expect(wrapper.text()).toContain("正在加载历史");
+
+    releaseHistory(
+      jsonResponse(
+        {
+          error: {
+            code: "READ_CHAT_HISTORY_FAILED",
+            message: "历史读取失败。",
+            hint: "文件可能被占用。",
+          },
+        },
+        500,
+      ),
+    );
+    await flushPromises();
+    expect(wrapper.text()).toContain("历史读取失败。");
+    expect(wrapper.text()).toContain("文件可能被占用。");
+
+    mode = "error";
+    await wrapper.find("[data-retry-history]").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("历史读取失败。");
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/chat/sessions/s1/messages"),
+    ).toBe(2);
+
+    mode = "success";
+    await wrapper.find("[data-retry-history]").trigger("click");
+    await flushPromises();
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/chat/sessions/s1/messages"),
+    ).toBe(3);
+
+    const rows = wrapper.findAll(".chat-row");
+    expect(rows).toHaveLength(2);
+    expect(rows[0].classes()).toContain("chat-row-user");
+    expect(rows[1].classes()).toContain("chat-row-assistant");
+    expect(rows[0].text()).toContain("加粗");
+    expect(rows[0].find("strong").text()).toBe("加粗");
+    expect(rows[0].find("img").exists()).toBe(false);
+    expect(rows[0].text()).toContain("<img src=x onerror=alert(1)>");
+    expect(rows[1].find("strong").text()).toBe("回答");
+
+    const link = rows[1].find("a");
+    expect(link.attributes("href")).toBe("https://example.com");
+    expect(link.attributes("target")).toBe("_blank");
+    expect(link.attributes("rel")).toBe("noopener noreferrer");
+    expect(rows[1].find("pre code").text()).toBe("const x = 1;");
+  });
+
+  it("点击会话切换地址并加载历史，刷新和前进后退保持正确会话并重新加载列表", async () => {
+    const historyBySession: Record<string, unknown> = {
+      s1: historyItems,
+      s2: [
+        {
+          type: "assistant_message",
+          id: "a2",
+          text: "第二个会话的回答",
+        },
+      ],
+    };
+    const fetchMock = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/chat/sessions": jsonResponse({ sessions }),
+      "/api/agents/demo/chat/sessions/s1/messages": jsonResponse({
+        items: historyBySession.s1,
+        running: false,
+      }),
+      "/api/agents/demo/chat/sessions/s2/messages": jsonResponse({
+        items: historyBySession.s2,
+        running: false,
+      }),
+    });
+    const { wrapper, router } = await mountChat("/agents/demo/chat/s1");
+    expect(wrapper.text()).toContain("请解释");
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/chat/sessions"),
+    ).toBe(1);
+
+    await wrapper.find('[data-session-id="s2"]').trigger("click");
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe("/agents/demo/chat/s2");
+    expect(wrapper.find(".chat-title h1").text()).toBe("第二个会话");
+    expect(wrapper.text()).toContain("第二个会话的回答");
+    expect(wrapper.find(".chat-session-item.is-active").attributes("data-session-id")).toBe("s2");
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/chat/sessions"),
+    ).toBe(2);
+
+    router.back();
+    await flushPromises();
+    await nextTick();
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe("/agents/demo/chat/s1");
+    expect(wrapper.text()).toContain("请解释");
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/chat/sessions"),
+    ).toBeGreaterThanOrEqual(3);
+
+    const refreshed = await mountChat("/agents/demo/chat/s2");
+    expect(refreshed.wrapper.find(".chat-title h1").text()).toBe(
+      "第二个会话",
+    );
+    expect(refreshed.wrapper.text()).toContain("第二个会话的回答");
+  });
+
+  it("新会话地址显示空提示并聚焦输入框，不创建会话或发送请求", async () => {
+    const fetchMock = mockFetch(standardHandlers());
+    const { wrapper, router } = await mountChat("/agents/demo/chat/s1");
+    expect(wrapper.find("[data-session-id=\"s1\"]").classes()).toContain(
+      "is-active",
+    );
+
+    await wrapper.find("[data-new-session]").trigger("click");
+    await flushPromises();
+    await nextTick();
+
+    expect(router.currentRoute.value.path).toBe("/agents/demo/chat");
+    expect(wrapper.find(".chat-title h1").text()).toBe("新会话");
+    expect(wrapper.find("[data-empty-chat]").text()).toContain(
+      "输入第一条消息开始对话",
+    );
+    expect(wrapper.findAll(".chat-row")).toHaveLength(0);
+    expect(document.activeElement).toBe(wrapper.find("textarea").element);
+    expect(countCalls(fetchMock, "/api/agents/demo/chat/sessions")).toBe(2);
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(init?.method ?? "GET").toBe("GET");
+    }
+  });
+
+  it("窄屏抽屉由左上角按钮打开，遮罩或 Escape 关闭且主区域仍可用", async () => {
+    mockFetch(standardHandlers());
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+
+    const sidebar = wrapper.find(".chat-sidebar");
+    expect(sidebar.classes()).not.toContain("is-open");
+    expect(wrapper.find("[data-sidebar-backdrop]").exists()).toBe(false);
+
+    await wrapper.find("[data-open-sidebar]").trigger("click");
+    expect(sidebar.classes()).toContain("is-open");
+    expect(wrapper.find("[data-sidebar-backdrop]").exists()).toBe(true);
+    expect(wrapper.find(".chat-composer textarea").exists()).toBe(true);
+    expect(wrapper.find(".chat-statusbar").exists()).toBe(true);
+
+    await wrapper.find("[data-sidebar-backdrop]").trigger("click");
+    expect(sidebar.classes()).not.toContain("is-open");
+    expect(wrapper.find("[data-sidebar-backdrop]").exists()).toBe(false);
+
+    await wrapper.find("[data-open-sidebar]").trigger("click");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await nextTick();
+    expect(sidebar.classes()).not.toContain("is-open");
+    expect(wrapper.find("[data-sidebar-backdrop]").exists()).toBe(false);
+  });
+
+  it("输入区只有纯文本多行输入，空消息不可发送", async () => {
+    mockFetch(standardHandlers());
+    const { wrapper } = await mountChat("/agents/demo/chat");
+
+    const composer = wrapper.find(".chat-composer");
+    expect(composer.findAll("input")).toHaveLength(0);
+    expect(composer.findAll("input[type=file]")).toHaveLength(0);
+    expect(composer.find("textarea").exists()).toBe(true);
+    expect(composer.findAll("button")).toHaveLength(1);
+    expect(composer.text()).not.toContain("附件");
+    expect(composer.text()).not.toContain("/");
+    expect(composer.find("[data-send-message]").attributes("disabled")).toBeDefined();
+  });
+
+  it("Agent 不存在时显示失败原因和返回入口", async () => {
+    mockFetch({
+      "/api/agents/missing": jsonResponse(
+        {
+          error: {
+            code: "AGENT_NOT_FOUND",
+            message: "Agent 不存在。",
+          },
+        },
+        404,
+      ),
+      "/api/agents/missing/chat/sessions": jsonResponse(
+        {
+          error: {
+            code: "AGENT_NOT_FOUND",
+            message: "Agent 不存在。",
+          },
+        },
+        404,
+      ),
+    });
+    const { wrapper } = await mountChat("/agents/missing/chat");
+
+    expect(wrapper.text()).toContain("Agent 不存在。");
+    expect(wrapper.find("[data-retry-agent]").exists()).toBe(true);
+  });
+});
+
+describe("ChatComposer", () => {
+  it("发送非空文本，Shift+Enter 与输入法组合期间不发送", async () => {
+    const wrapper = track(mount(ChatComposer));
+    const textarea = wrapper.find("textarea");
+    const button = wrapper.find("[data-send-message]");
+
+    expect(button.attributes("disabled")).toBeDefined();
+    await textarea.setValue("   \n  ");
+    expect(button.attributes("disabled")).toBeDefined();
+    await textarea.trigger("keydown", { key: "Enter" });
+    expect(wrapper.emitted("send")).toBeUndefined();
+
+    await textarea.setValue("第一行");
+    expect(button.attributes("disabled")).toBeUndefined();
+    await textarea.trigger("keydown", { key: "Enter", shiftKey: true });
+    expect(wrapper.emitted("send")).toBeUndefined();
+
+    await textarea.trigger("compositionstart");
+    await textarea.trigger("keydown", { key: "Enter" });
+    expect(wrapper.emitted("send")).toBeUndefined();
+    await textarea.trigger("compositionend");
+
+    await textarea.trigger("keydown", { key: "Enter" });
+    expect(wrapper.emitted("send")).toEqual([["第一行"]]);
+    expect((textarea.element as HTMLTextAreaElement).value).toBe("");
+    expect(button.attributes("disabled")).toBeDefined();
+
+    await textarea.setValue("点击发送");
+    await button.trigger("click");
+    expect(wrapper.emitted("send")).toEqual([["第一行"], ["点击发送"]]);
+  });
+});
