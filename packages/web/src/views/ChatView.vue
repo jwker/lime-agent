@@ -30,10 +30,14 @@ const {
   historyItems,
   historyStatus,
   historyError,
+  nextCursor,
+  earlierStatus,
+  earlierError,
   running,
   sending,
   loadSessions,
   loadHistory,
+  loadEarlier,
   clearHistory,
   sendMessage,
 } = useChat();
@@ -101,6 +105,11 @@ async function startNewSession(): Promise<void> {
 async function retryHistory(): Promise<void> {
   if (sessionId.value === null) return;
   await loadHistory(agentId.value, sessionId.value);
+}
+
+function handleLoadEarlier(): void {
+  if (sessionId.value === null) return;
+  void loadEarlier(agentId.value, sessionId.value);
 }
 
 function handleSend(text: string): void {
@@ -240,7 +249,11 @@ onUnmounted(() => {
               :status="historyStatus"
               :error="historyError"
               :has-session="sessionId !== null"
+              :has-earlier="nextCursor !== null"
+              :loading-earlier="earlierStatus === 'loading'"
+              :earlier-error="earlierError"
               @retry="retryHistory"
+              @load-earlier="handleLoadEarlier"
             />
           </div>
 

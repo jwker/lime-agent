@@ -1870,6 +1870,47 @@ body.avatars-mark .avatar.has-img svg {
   margin: 0 auto;
 }
 
+.chat-load-earlier {
+  align-self: center;
+  padding: 5px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.chat-load-earlier:hover {
+  background: var(--surface-2);
+}
+
+.chat-earlier-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 12px;
+  color: var(--ink-3);
+  text-align: center;
+}
+
+.chat-earlier-state.is-error {
+  color: var(--red-fg);
+}
+
+.chat-earlier-message,
+.chat-earlier-hint {
+  overflow-wrap: anywhere;
+}
+
+.chat-earlier-hint {
+  color: var(--ink-2);
+}
+
 .chat-row {
   display: flex;
 }

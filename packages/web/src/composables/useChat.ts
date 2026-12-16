@@ -25,12 +25,16 @@ export function useChat() {
   const historyItems = ref<DisplayItem[]>([]);
   const historyStatus = ref<ChatLoadStatus>("idle");
   const historyError = ref<ErrorDescription | null>(null);
+  const nextCursor = ref<string | null>(null);
+  const earlierStatus = ref<ChatLoadStatus>("idle");
+  const earlierError = ref<ErrorDescription | null>(null);
   const running = ref(false);
   const sending = ref(false);
   const currentSessionId = ref<string | null>(null);
 
   let sessionsSeq = 0;
   let historySeq = 0;
+  let earlierSeq = 0;
   let localErrorSeq = 0;
   let viewSeq = 0;
 
@@ -59,10 +63,14 @@ export function useChat() {
   ): Promise<void> {
     viewSeq += 1;
     const seq = ++historySeq;
+    earlierSeq += 1;
     currentSessionId.value = sessionId;
     historyStatus.value = "loading";
     historyError.value = null;
     historyItems.value = [];
+    nextCursor.value = null;
+    earlierStatus.value = "idle";
+    earlierError.value = null;
     running.value = false;
     try {
       const response = await apiRequest<ChatHistoryResponse>(
@@ -70,6 +78,7 @@ export function useChat() {
       );
       if (seq !== historySeq) return;
       historyItems.value = response.items;
+      nextCursor.value = response.nextCursor ?? null;
       running.value = response.running;
       historyStatus.value = "ready";
     } catch (caught) {
@@ -79,11 +88,49 @@ export function useChat() {
     }
   }
 
+  async function loadEarlier(
+    agentId: string,
+    sessionId: string,
+  ): Promise<void> {
+    if (earlierStatus.value === "loading") return;
+    const cursor = nextCursor.value;
+    if (cursor === null) return;
+    const view = viewSeq;
+    const seq = ++earlierSeq;
+    earlierStatus.value = "loading";
+    earlierError.value = null;
+    try {
+      const query = new URLSearchParams({ before: cursor });
+      const response = await apiRequest<ChatHistoryResponse>(
+        `/api/agents/${encodeURIComponent(agentId)}/chat/sessions/${encodeURIComponent(sessionId)}/messages?${query.toString()}`,
+      );
+      if (view !== viewSeq || seq !== earlierSeq) return;
+      const seen = new Set(historyItems.value.map((item) => item.id));
+      const earlier: DisplayItem[] = [];
+      for (const item of response.items) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        earlier.push(item);
+      }
+      historyItems.value = [...earlier, ...historyItems.value];
+      nextCursor.value = response.nextCursor ?? null;
+      earlierStatus.value = "idle";
+    } catch (caught) {
+      if (view !== viewSeq || seq !== earlierSeq) return;
+      earlierStatus.value = "error";
+      earlierError.value = describeError(caught, "无法加载更早历史。");
+    }
+  }
+
   function clearHistory(): void {
     viewSeq += 1;
     historySeq += 1;
+    earlierSeq += 1;
     currentSessionId.value = null;
     historyItems.value = [];
+    nextCursor.value = null;
+    earlierStatus.value = "idle";
+    earlierError.value = null;
     historyStatus.value = "idle";
     historyError.value = null;
     running.value = false;
@@ -229,11 +276,15 @@ export function useChat() {
     historyItems,
     historyStatus,
     historyError,
+    nextCursor,
+    earlierStatus,
+    earlierError,
     running,
     sending,
     currentSessionId,
     loadSessions,
     loadHistory,
+    loadEarlier,
     clearHistory,
     sendMessage,
   };

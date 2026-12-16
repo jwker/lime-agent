@@ -263,6 +263,8 @@ describe("历史分页", () => {
     expect(MAX_HISTORY_LIMIT).toBe(100);
     expect(normalizeHistoryLimit(undefined)).toBe(50);
     expect(normalizeHistoryLimit(10)).toBe(10);
+    expect(normalizeHistoryLimit(100)).toBe(100);
+    expect(normalizeHistoryLimit(101)).toBe(100);
     expect(normalizeHistoryLimit(500)).toBe(100);
     for (const invalid of [0, -1, 1.5, Number.NaN]) {
       expect(() => normalizeHistoryLimit(invalid)).toThrow(

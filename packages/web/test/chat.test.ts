@@ -1155,6 +1155,237 @@ describe("对话发送与流式显示", () => {
   });
 });
 
+describe("加载更早历史", () => {
+  const earlierItems = [
+    {
+      type: "user_message",
+      id: "u0",
+      text: "更早的问题",
+      createdAt: "2026-12-14T07:00:00",
+    },
+    {
+      type: "assistant_message",
+      id: "a0",
+      text: "更早的回答",
+      createdAt: "2026-12-14T07:00:01",
+    },
+  ];
+
+  it("首次加载最近一页，点击加载更早后插入到前面、去重并保持滚动位置", async () => {
+    let releaseEarlier!: (response: Response) => void;
+    const pendingEarlier = new Promise<Response>((resolve) => {
+      releaseEarlier = resolve;
+    });
+    const urls: string[] = [];
+    mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/chat/sessions": jsonResponse({ sessions }),
+      "/api/agents/demo/chat/sessions/s1/messages": (url) => {
+        urls.push(url);
+        if (url.includes("before=cursor-1")) return pendingEarlier;
+        return jsonResponse({
+          items: historyItems,
+          nextCursor: "cursor-1",
+          running: false,
+        });
+      },
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+
+    expect(urls).toEqual([
+      "/api/agents/demo/chat/sessions/s1/messages",
+    ]);
+    expect(wrapper.find("[data-load-earlier]").text()).toBe("加载更早");
+
+    const scroller = wrapper.find(".chat-messages").element as HTMLElement;
+    Object.defineProperty(scroller, "scrollHeight", {
+      configurable: true,
+      get: () => wrapper.findAll(".chat-row").length * 100,
+    });
+    scroller.scrollTop = 120;
+
+    await wrapper.find("[data-load-earlier]").trigger("click");
+    await nextTick();
+
+    expect(wrapper.find("[data-earlier-loading]").text()).toContain(
+      "正在加载更早历史",
+    );
+    expect(wrapper.findAll(".chat-row")).toHaveLength(2);
+    expect(scroller.scrollTop).toBe(120);
+
+    // 加载中再次滚动或点击不会重复请求。
+    scroller.scrollTop = 0;
+    await wrapper.find(".chat-messages").trigger("scroll");
+    await flushPromises();
+    expect(urls).toHaveLength(2);
+    scroller.scrollTop = 120;
+
+    releaseEarlier(
+      jsonResponse({
+        items: [
+          ...earlierItems,
+          {
+            ...historyItems[0],
+            text: "重复项不应出现",
+          },
+        ],
+        nextCursor: "cursor-2",
+        running: false,
+      }),
+    );
+    await flushPromises();
+    await nextTick();
+
+    const rows = wrapper.findAll(".chat-row");
+    expect(rows).toHaveLength(4);
+    expect(rows[0]!.text()).toContain("更早的问题");
+    expect(rows[1]!.text()).toContain("更早的回答");
+    expect(rows[2]!.text()).toContain("请解释");
+    expect(rows[3]!.text()).toContain("这是");
+    expect(wrapper.text()).not.toContain("重复项不应出现");
+    expect(wrapper.find("[data-earlier-loading]").exists()).toBe(false);
+    expect(wrapper.find("[data-load-earlier]").exists()).toBe(true);
+    expect(scroller.scrollTop).toBe(320);
+  });
+
+  it("向上滚动触发加载，失败显示原因并重试，不丢弃已有内容", async () => {
+    let mode: "error" | "success" = "error";
+    let requests = 0;
+    const urls: string[] = [];
+    mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/chat/sessions": jsonResponse({ sessions }),
+      "/api/agents/demo/chat/sessions/s1/messages": (url) => {
+        urls.push(url);
+        if (!url.includes("before=cursor-1")) {
+          return jsonResponse({
+            items: historyItems,
+            nextCursor: "cursor-1",
+            running: false,
+          });
+        }
+        requests += 1;
+        if (mode === "error") {
+          return jsonResponse(
+            {
+              error: {
+                code: "READ_CHAT_HISTORY_FAILED",
+                message: "更早历史读取失败。",
+                hint: "稍后重试。",
+              },
+            },
+            500,
+          );
+        }
+        return jsonResponse({
+          items: earlierItems,
+          running: false,
+        });
+      },
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+
+    const scroller = wrapper.find(".chat-messages");
+    const scrollerElement = scroller.element as HTMLElement;
+    // 仅移动到顶部阈值内但并非向上滚动时不触发。
+    scrollerElement.scrollTop = 200;
+    await scroller.trigger("scroll");
+    await flushPromises();
+    expect(requests).toBe(0);
+
+    scrollerElement.scrollTop = 0;
+    await scroller.trigger("scroll");
+    await flushPromises();
+
+    expect(requests).toBe(1);
+    expect(wrapper.findAll(".chat-row")).toHaveLength(2);
+    const error = wrapper.find("[data-earlier-error]");
+    expect(error.text()).toContain("更早历史读取失败。");
+    expect(error.find("[data-retry-earlier]").exists()).toBe(true);
+
+    // 再次滚动不会在错误状态下重复请求。
+    scrollerElement.scrollTop = 200;
+    await scroller.trigger("scroll");
+    scrollerElement.scrollTop = 0;
+    await scroller.trigger("scroll");
+    await flushPromises();
+    expect(requests).toBe(1);
+
+    mode = "success";
+    await wrapper.find("[data-retry-earlier]").trigger("click");
+    await flushPromises();
+    expect(requests).toBe(2);
+    expect(urls.at(-1)).toBe(
+      "/api/agents/demo/chat/sessions/s1/messages?before=cursor-1",
+    );
+    expect(wrapper.findAll(".chat-row")).toHaveLength(4);
+    expect(wrapper.find("[data-earlier-error]").exists()).toBe(false);
+    expect(wrapper.find("[data-load-earlier]").exists()).toBe(false);
+  });
+
+  it("切换会话后忽略仍在进行的更早历史响应", async () => {
+    let releaseEarlier!: (response: Response) => void;
+    const pendingEarlier = new Promise<Response>((resolve) => {
+      releaseEarlier = resolve;
+    });
+    mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/chat/sessions": jsonResponse({ sessions }),
+      "/api/agents/demo/chat/sessions/s1/messages": (url) => {
+        if (url.includes("before=cursor-1")) return pendingEarlier;
+        return jsonResponse({
+          items: historyItems,
+          nextCursor: "cursor-1",
+          running: false,
+        });
+      },
+      "/api/agents/demo/chat/sessions/s2/messages": jsonResponse({
+        items: [
+          {
+            type: "assistant_message",
+            id: "a2",
+            text: "第二个会话的回答",
+          },
+        ],
+        running: false,
+      }),
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+
+    await wrapper.find("[data-load-earlier]").trigger("click");
+    await wrapper.find('[data-session-id="s2"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("第二个会话的回答");
+
+    releaseEarlier(
+      jsonResponse({
+        items: earlierItems,
+        running: false,
+      }),
+    );
+    await flushPromises();
+    await nextTick();
+
+    expect(wrapper.text()).toContain("第二个会话的回答");
+    expect(wrapper.text()).not.toContain("更早的问题");
+    expect(wrapper.findAll(".chat-row")).toHaveLength(1);
+    expect(wrapper.find("[data-earlier-loading]").exists()).toBe(false);
+  });
+
+  it("没有更早内容时不显示加载更早，滚动也不请求", async () => {
+    const fetchMock = mockFetch(standardHandlers());
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+
+    expect(wrapper.find("[data-load-earlier]").exists()).toBe(false);
+    await wrapper.find(".chat-messages").trigger("scroll");
+    await flushPromises();
+
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/chat/sessions/s1/messages"),
+    ).toBe(1);
+  });
+});
+
 describe("过程条目展示", () => {
   const longOutput = Array.from(
     { length: 200 },
