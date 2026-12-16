@@ -1,4 +1,9 @@
-import type { ChatEvent, ChatTurnStatus } from "./types.js";
+import type { ChatEvent, ChatTurnStatus, DisplayItem } from "./types.js";
+import {
+  formatMessageText,
+  formatToolOutput,
+  formatToolValue,
+} from "./pi-sdk-format.js";
 
 export interface SdkMapperFailure {
   message: string;
@@ -10,32 +15,58 @@ export interface SdkMapperFinalizeOptions {
   failure?: SdkMapperFailure;
 }
 
-interface AssistantRecord {
+type AssistantBlockKind = "text" | "thinking";
+
+interface AssistantBlockRecord {
   id: string;
+  kind: AssistantBlockKind;
+  contentIndex: number;
   started: boolean;
   ended: boolean;
-  parts: Map<number, string>;
+  text: string;
+}
+
+interface AssistantRecord {
+  blocks: Map<number, AssistantBlockRecord>;
+  ended: boolean;
   errorMessage?: string;
 }
+
+interface ToolRecord {
+  id: string;
+  toolCallId: string;
+  name: string;
+  input?: string;
+  startedAt?: string;
+  startedAtMs?: number;
+  ended: boolean;
+}
+
+type ToolCallItem = Extract<DisplayItem, { type: "tool_call" }>;
 
 /**
  * 将 pi SDK 的 AgentSession 事件转换为聊天领域事件。
  *
- * 只负责助手文本与回合结果；思考与工具调用由后续能力扩展。
+ * 负责助手文本、思考、工具执行以及回合一览状态的转换，原始 SDK 结构不离开本模块。
  */
 export class SdkChatEventMapper {
   private readonly runId: string;
+  private readonly now: () => Date;
   private readonly recordsByMessage = new Map<object, AssistantRecord>();
   private readonly records: AssistantRecord[] = [];
+  private readonly tools: ToolRecord[] = [];
+  private readonly toolsByCallId = new Map<string, ToolRecord>();
   private activeRecord: AssistantRecord | undefined;
   private nextAssistantIndex = 0;
+  private nextThinkingIndex = 0;
   private nextErrorIndex = 0;
   private failure: SdkMapperFailure | undefined;
   private sawAborted = false;
   private errorEmitted = false;
 
-  constructor(options: { runId: string }) {
+  constructor(options: { runId: string; now?: () => Date }) {
     this.runId = options.runId;
+    this.now = options.now ?? (() => new Date());
   }
 
   handle(raw: unknown): ChatEvent[] {
@@ -44,6 +75,21 @@ export class SdkChatEventMapper {
     if (type === "agent_settled" && raw.aborted === true) {
       this.sawAborted = true;
       return [];
+    }
+    if (
+      typeof raw.parentToolCallId === "string" &&
+      raw.parentToolCallId.length > 0 &&
+      (type === "tool_execution_start" ||
+        type === "tool_execution_update" ||
+        type === "tool_execution_end")
+    ) {
+      return [];
+    }
+    if (type === "tool_execution_start") {
+      return this.handleToolStart(raw);
+    }
+    if (type === "tool_execution_end") {
+      return this.handleToolEnd(raw);
     }
     if (
       type !== "message_start" &&
@@ -74,25 +120,34 @@ export class SdkChatEventMapper {
     const events: ChatEvent[] = [];
     for (const record of this.records) {
       if (record.ended) continue;
-      if (!record.started) {
-        const accumulated = accumulatedText(record);
-        if (accumulated.length > 0) {
-          this.ensureStarted(record, events);
+      record.ended = true;
+      for (const block of sortedBlocks(record)) {
+        if (block.ended) continue;
+        block.ended = true;
+        if (!block.started && block.text.length > 0) {
+          this.ensureBlockStarted(block, events);
+        }
+        if (block.started) {
+          events.push({
+            type: "item_end",
+            item: blockItem(block, block.text),
+          });
         }
       }
-      if (record.started) {
-        record.ended = true;
-        events.push({
-          type: "item_end",
-          item: {
-            type: "assistant_message",
-            id: record.id,
-            text: accumulatedText(record),
-          },
-        });
-      } else {
-        record.ended = true;
-      }
+    }
+
+    for (const tool of this.tools) {
+      if (tool.ended) continue;
+      tool.ended = true;
+      events.push({
+        type: "item_end",
+        item: toolItem(
+          tool,
+          "failed",
+          "工具执行未完成。",
+          this.now().toISOString(),
+        ),
+      });
     }
 
     if (options.failure !== undefined) {
@@ -129,10 +184,8 @@ export class SdkChatEventMapper {
 
   private createRecord(message: Record<string, unknown>): AssistantRecord {
     const record: AssistantRecord = {
-      id: `${this.runId}:assistant:${this.nextAssistantIndex++}`,
-      started: false,
+      blocks: new Map(),
       ended: false,
-      parts: new Map(),
     };
     this.records.push(record);
     this.recordsByMessage.set(message, record);
@@ -158,26 +211,35 @@ export class SdkChatEventMapper {
     assistantEvent: unknown,
   ): ChatEvent[] {
     if (record.ended || !isPlainObject(assistantEvent)) return [];
+    const contentIndex =
+      typeof assistantEvent.contentIndex === "number"
+        ? assistantEvent.contentIndex
+        : 0;
     const type = assistantEvent.type;
-    if (type === "text_start") {
+    if (type === "text_start" || type === "thinking_start") {
+      const block = this.blockFor(
+        record,
+        contentIndex,
+        type === "text_start" ? "text" : "thinking",
+      );
+      if (block.ended) return [];
       const events: ChatEvent[] = [];
-      this.ensureStarted(record, events);
+      this.ensureBlockStarted(block, events);
       return events;
     }
-    if (type === "text_delta") {
+    if (type === "text_delta" || type === "thinking_delta") {
       const delta = assistantEvent.delta;
       if (typeof delta !== "string" || delta.length === 0) return [];
-      const contentIndex =
-        typeof assistantEvent.contentIndex === "number"
-          ? assistantEvent.contentIndex
-          : 0;
-      const events: ChatEvent[] = [];
-      this.ensureStarted(record, events);
-      record.parts.set(
+      const block = this.blockFor(
+        record,
         contentIndex,
-        (record.parts.get(contentIndex) ?? "") + delta,
+        type === "text_delta" ? "text" : "thinking",
       );
-      events.push({ type: "item_delta", itemId: record.id, delta });
+      if (block.ended) return [];
+      const events: ChatEvent[] = [];
+      this.ensureBlockStarted(block, events);
+      block.text += delta;
+      events.push({ type: "item_delta", itemId: block.id, delta });
       return events;
     }
     if (type === "error") {
@@ -201,19 +263,58 @@ export class SdkChatEventMapper {
       this.activeRecord = undefined;
     }
     const events: ChatEvent[] = [];
-    const text = sdkMessageText(message.content, { images: false });
-    if (!record.started && text.length > 0) {
-      this.ensureStarted(record, events);
+    const blocks = contentBlocks(message.content);
+    for (let index = 0; index < blocks.length; index += 1) {
+      const block = blocks[index];
+      if (!isPlainObject(block)) continue;
+      let kind: AssistantBlockKind | undefined;
+      let text: string | undefined;
+      if (block.type === "text" && typeof block.text === "string") {
+        kind = "text";
+        text = block.text;
+      } else if (
+        block.type === "thinking" &&
+        typeof block.thinking === "string"
+      ) {
+        kind = "thinking";
+        text = block.thinking;
+      }
+      if (kind === undefined || text === undefined) continue;
+      let blockRecord = record.blocks.get(index);
+      if (blockRecord !== undefined && blockRecord.kind !== kind) {
+        blockRecord.ended = true;
+        blockRecord = undefined;
+      }
+      if (blockRecord === undefined) {
+        if (text.length === 0) continue;
+        blockRecord = this.blockFor(record, index, kind);
+      }
+      if (blockRecord.ended) continue;
+      if (!blockRecord.started && text.length > 0) {
+        this.ensureBlockStarted(blockRecord, events);
+      }
+      blockRecord.ended = true;
+      if (blockRecord.started) {
+        blockRecord.text = text;
+        events.push({
+          type: "item_end",
+          item: blockItem(blockRecord, text),
+        });
+      }
     }
-    if (record.started) {
-      events.push({
-        type: "item_end",
-        item: {
-          type: "assistant_message",
-          id: record.id,
-          text,
-        },
-      });
+
+    for (const blockRecord of sortedBlocks(record)) {
+      if (blockRecord.ended) continue;
+      blockRecord.ended = true;
+      if (!blockRecord.started && blockRecord.text.length > 0) {
+        this.ensureBlockStarted(blockRecord, events);
+      }
+      if (blockRecord.started) {
+        events.push({
+          type: "item_end",
+          item: blockItem(blockRecord, blockRecord.text),
+        });
+      }
     }
 
     const stopReason = message.stopReason;
@@ -231,47 +332,157 @@ export class SdkChatEventMapper {
     return events;
   }
 
-  private ensureStarted(record: AssistantRecord, events: ChatEvent[]): void {
-    if (record.started) return;
-    record.started = true;
+  private handleToolStart(raw: Record<string, unknown>): ChatEvent[] {
+    const toolCallId = this.toolCallId(raw.toolCallId);
+    if (toolCallId === undefined) return [];
+    if (this.toolsByCallId.has(toolCallId)) return [];
+    const started = this.now();
+    const tool: ToolRecord = {
+      id: `${this.runId}:tool:${toolCallId}`,
+      toolCallId,
+      name:
+        typeof raw.toolName === "string" && raw.toolName.length > 0
+          ? raw.toolName
+          : "tool",
+      input: formatToolValue(raw.args),
+      startedAt: started.toISOString(),
+      startedAtMs: started.getTime(),
+      ended: false,
+    };
+    this.tools.push(tool);
+    this.toolsByCallId.set(toolCallId, tool);
+    return [{ type: "item_start", item: toolItem(tool, "running") }];
+  }
+
+  private handleToolEnd(raw: Record<string, unknown>): ChatEvent[] {
+    const toolCallId = this.toolCallId(raw.toolCallId);
+    if (toolCallId === undefined) return [];
+    const existing = this.toolsByCallId.get(toolCallId);
+    if (existing !== undefined && existing.ended) return [];
+    const isError = raw.isError === true;
+    const status = isError ? "failed" : "completed";
+    const output = formatToolOutput(raw.result);
+    const name =
+      typeof raw.toolName === "string" && raw.toolName.length > 0
+        ? raw.toolName
+        : existing?.name ?? "tool";
+    let endedAt: string;
+    if (
+      existing !== undefined &&
+      existing.startedAtMs !== undefined &&
+      typeof raw.durationMs === "number" &&
+      Number.isFinite(raw.durationMs) &&
+      raw.durationMs >= 0
+    ) {
+      endedAt = new Date(
+        existing.startedAtMs + raw.durationMs,
+      ).toISOString();
+    } else {
+      endedAt = this.now().toISOString();
+    }
+    let tool = existing;
+    if (tool === undefined) {
+      tool = {
+        id: `${this.runId}:tool:${toolCallId}`,
+        toolCallId,
+        name,
+        ended: true,
+      };
+      this.tools.push(tool);
+      this.toolsByCallId.set(toolCallId, tool);
+    } else {
+      tool.ended = true;
+      tool.name = name;
+    }
+    return [{ type: "item_end", item: toolItem(tool, status, output, endedAt) }];
+  }
+
+  private toolCallId(raw: unknown): string | undefined {
+    return typeof raw === "string" && raw.length > 0 ? raw : undefined;
+  }
+
+  private blockFor(
+    record: AssistantRecord,
+    contentIndex: number,
+    kind: AssistantBlockKind,
+  ): AssistantBlockRecord {
+    const existing = record.blocks.get(contentIndex);
+    if (existing !== undefined && existing.kind === kind) {
+      return existing;
+    }
+    const block: AssistantBlockRecord = {
+      id:
+        kind === "text"
+          ? `${this.runId}:assistant:${this.nextAssistantIndex++}`
+          : `${this.runId}:thinking:${this.nextThinkingIndex++}`,
+      kind,
+      contentIndex,
+      started: false,
+      ended: false,
+      text: "",
+    };
+    record.blocks.set(contentIndex, block);
+    return block;
+  }
+
+  private ensureBlockStarted(
+    block: AssistantBlockRecord,
+    events: ChatEvent[],
+  ): void {
+    if (block.started) return;
+    block.started = true;
     events.push({
       type: "item_start",
-      item: {
-        type: "assistant_message",
-        id: record.id,
-        text: "",
-      },
+      item: blockItem(block, ""),
     });
   }
 }
 
-function accumulatedText(record: AssistantRecord): string {
-  return [...record.parts.entries()]
-    .sort(([left], [right]) => left - right)
-    .map(([, part]) => part)
-    .join("\n");
+function blockItem(
+  block: AssistantBlockRecord,
+  text: string,
+): DisplayItem {
+  return block.kind === "thinking"
+    ? { type: "thinking", id: block.id, text }
+    : { type: "assistant_message", id: block.id, text };
+}
+
+function toolItem(
+  tool: ToolRecord,
+  status: ToolCallItem["status"],
+  output?: string,
+  endedAt?: string,
+): ToolCallItem {
+  return {
+    type: "tool_call",
+    id: tool.id,
+    name: tool.name,
+    status,
+    ...(tool.input === undefined ? {} : { input: tool.input }),
+    ...(output === undefined ? {} : { output }),
+    ...(tool.startedAt === undefined ? {} : { startedAt: tool.startedAt }),
+    ...(endedAt === undefined ? {} : { endedAt }),
+  };
+}
+
+function sortedBlocks(record: AssistantRecord): AssistantBlockRecord[] {
+  return [...record.blocks.values()].sort(
+    (left, right) => left.contentIndex - right.contentIndex,
+  );
+}
+
+function contentBlocks(content: unknown): unknown[] {
+  if (typeof content === "string") {
+    return [{ type: "text", text: content }];
+  }
+  return Array.isArray(content) ? content : [];
 }
 
 export function sdkMessageText(
   content: unknown,
   options: { images: boolean },
 ): string {
-  if (typeof content === "string") {
-    return content;
-  }
-  if (!Array.isArray(content)) {
-    return "";
-  }
-  const parts: string[] = [];
-  for (const block of content) {
-    if (!isPlainObject(block)) continue;
-    if (block.type === "text" && typeof block.text === "string") {
-      parts.push(block.text);
-    } else if (block.type === "image" && options.images) {
-      parts.push("[图片]");
-    }
-  }
-  return parts.join("\n");
+  return formatMessageText(content, options);
 }
 
 function extractErrorMessage(value: unknown): string | undefined {

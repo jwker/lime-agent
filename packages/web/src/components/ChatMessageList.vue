@@ -3,6 +3,7 @@ import { nextTick, ref, watch } from "vue";
 import type { ChatLoadStatus, DisplayItem } from "../api/chat-types.js";
 import type { ErrorDescription } from "../api/errors.js";
 import ChatMarkdown from "./ChatMarkdown.vue";
+import ChatProcessItem from "./ChatProcessItem.vue";
 
 const props = defineProps<{
   items: DisplayItem[];
@@ -72,6 +73,13 @@ watch(
           <div class="chat-bubble chat-bubble-assistant">
             <ChatMarkdown :text="item.text" />
           </div>
+        </div>
+        <div
+          v-else-if="item.type === 'thinking' || item.type === 'tool_call'"
+          class="chat-row chat-row-process"
+          :data-item-type="item.type"
+        >
+          <ChatProcessItem :item="item" />
         </div>
         <div
           v-else-if="item.type === 'error'"

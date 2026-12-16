@@ -253,6 +253,375 @@ describe("PiSdkDriver.createTurn", () => {
     ]);
   });
 
+  it("转换思考和文本增量，以及工具开始、结束事件", async () => {
+    const fixedNow = new Date("2026-12-16T03:00:00.000Z");
+    const message = { role: "assistant", content: [] as unknown[] };
+    const session = new FakeSession({
+      async onPrompt(current) {
+        current.emit({ type: "message_start", message });
+        current.emit({
+          type: "message_update",
+          message,
+          assistantMessageEvent: {
+            type: "thinking_start",
+            contentIndex: 0,
+          },
+        });
+        current.emit({
+          type: "message_update",
+          message,
+          assistantMessageEvent: {
+            type: "thinking_delta",
+            contentIndex: 0,
+            delta: "先想",
+          },
+        });
+        current.emit({
+          type: "message_update",
+          message,
+          assistantMessageEvent: {
+            type: "text_start",
+            contentIndex: 1,
+          },
+        });
+        current.emit({
+          type: "message_update",
+          message,
+          assistantMessageEvent: {
+            type: "text_delta",
+            contentIndex: 1,
+            delta: "答案",
+          },
+        });
+        current.emit({
+          type: "message_end",
+          message: {
+            role: "assistant",
+            content: [
+              { type: "thinking", thinking: "先想清楚" },
+              { type: "text", text: "最终答案" },
+              {
+                type: "toolCall",
+                id: "call_1",
+                name: "read",
+                arguments: { path: "a.ts" },
+              },
+            ],
+            stopReason: "toolUse",
+          },
+        });
+        current.emit({
+          type: "tool_execution_start",
+          toolCallId: "call_1",
+          toolName: "read",
+          args: { path: "a.ts" },
+        });
+        current.emit({
+          type: "tool_execution_start",
+          toolCallId: "nested_1",
+          toolName: "read",
+          args: { path: "nested.ts" },
+          parentToolCallId: "call_1",
+        });
+        current.emit({
+          type: "tool_execution_update",
+          toolCallId: "nested_1",
+          toolName: "read",
+          args: { path: "nested.ts" },
+          partialResult: "嵌套读取中",
+          parentToolCallId: "call_1",
+        });
+        current.emit({
+          type: "tool_execution_end",
+          toolCallId: "nested_1",
+          toolName: "read",
+          result: "嵌套结果",
+          isError: false,
+          parentToolCallId: "call_1",
+        });
+        current.emit({
+          type: "tool_execution_start",
+          toolName: "bash",
+          args: "缺少 id",
+        });
+        current.emit({
+          type: "tool_execution_end",
+          toolName: "bash",
+          result: "缺少 id",
+          isError: false,
+        });
+        current.emit({
+          type: "tool_execution_update",
+          toolCallId: "call_1",
+          toolName: "read",
+          args: { path: "a.ts" },
+          partialResult: "读取中",
+        });
+        current.emit({
+          type: "tool_execution_end",
+          toolCallId: "call_1",
+          toolName: "read",
+          result: {
+            content: [
+              { type: "text", text: "第一行" },
+              { type: "image", data: "AAAA", mimeType: "image/png" },
+            ],
+          },
+          isError: false,
+          durationMs: 400,
+        });
+        current.emit({
+          type: "tool_execution_start",
+          toolCallId: "call_2",
+          toolName: "bash",
+          args: "echo hi",
+        });
+        current.emit({
+          type: "tool_execution_end",
+          toolCallId: "call_2",
+          toolName: "bash",
+          result: "命令失败",
+          isError: true,
+        });
+      },
+    });
+    const { sdk } = makeSdk(session);
+    const events: ChatEvent[] = [];
+    const driver = new PiSdkDriver({
+      loadSdk: async () => sdk,
+      resolveSessionConfig: async () => makeSdkConfig(),
+      now: () => fixedNow,
+    });
+
+    const handle = await driver.createTurn(makeInput(), collect(events));
+    await handle.done;
+
+    const startedAt = fixedNow.toISOString();
+    expect(events).toEqual([
+      {
+        type: "item_start",
+        item: { type: "thinking", id: "run-1:thinking:0", text: "" },
+      },
+      {
+        type: "item_delta",
+        itemId: "run-1:thinking:0",
+        delta: "先想",
+      },
+      {
+        type: "item_start",
+        item: { type: "assistant_message", id: "run-1:assistant:0", text: "" },
+      },
+      {
+        type: "item_delta",
+        itemId: "run-1:assistant:0",
+        delta: "答案",
+      },
+      {
+        type: "item_end",
+        item: { type: "thinking", id: "run-1:thinking:0", text: "先想清楚" },
+      },
+      {
+        type: "item_end",
+        item: {
+          type: "assistant_message",
+          id: "run-1:assistant:0",
+          text: "最终答案",
+        },
+      },
+      {
+        type: "item_start",
+        item: {
+          type: "tool_call",
+          id: "run-1:tool:call_1",
+          name: "read",
+          status: "running",
+          input: JSON.stringify({ path: "a.ts" }, null, 2),
+          startedAt,
+        },
+      },
+      {
+        type: "item_end",
+        item: {
+          type: "tool_call",
+          id: "run-1:tool:call_1",
+          name: "read",
+          status: "completed",
+          input: JSON.stringify({ path: "a.ts" }, null, 2),
+          output: "第一行\n[图片]",
+          startedAt,
+          endedAt: new Date(fixedNow.getTime() + 400).toISOString(),
+        },
+      },
+      {
+        type: "item_start",
+        item: {
+          type: "tool_call",
+          id: "run-1:tool:call_2",
+          name: "bash",
+          status: "running",
+          input: "echo hi",
+          startedAt,
+        },
+      },
+      {
+        type: "item_end",
+        item: {
+          type: "tool_call",
+          id: "run-1:tool:call_2",
+          name: "bash",
+          status: "failed",
+          input: "echo hi",
+          output: "命令失败",
+          startedAt,
+          endedAt: startedAt,
+        },
+      },
+      { type: "turn_end", runId: "run-1", status: "completed" },
+    ]);
+  });
+
+  it("多个文本和思考块使用递增的块 id", async () => {
+    const message = { role: "assistant" };
+    const session = new FakeSession({
+      async onPrompt(current) {
+        current.emit({ type: "message_start", message });
+        for (const event of [
+          { type: "thinking_start", contentIndex: 0 },
+          { type: "thinking_delta", contentIndex: 0, delta: "想一" },
+          { type: "text_start", contentIndex: 1 },
+          { type: "text_delta", contentIndex: 1, delta: "答一" },
+          { type: "thinking_start", contentIndex: 2 },
+          { type: "thinking_delta", contentIndex: 2, delta: "想二" },
+        ]) {
+          current.emit({
+            type: "message_update",
+            message,
+            assistantMessageEvent: event,
+          });
+        }
+        current.emit({
+          type: "message_end",
+          message: {
+            role: "assistant",
+            content: [
+              { type: "thinking", thinking: "想一" },
+              { type: "text", text: "答一" },
+              { type: "thinking", thinking: "想二" },
+            ],
+            stopReason: "stop",
+          },
+        });
+      },
+    });
+    const { sdk } = makeSdk(session);
+    const events: ChatEvent[] = [];
+    const driver = new PiSdkDriver({
+      loadSdk: async () => sdk,
+      resolveSessionConfig: async () => makeSdkConfig(),
+    });
+
+    const handle = await driver.createTurn(makeInput(), collect(events));
+    await handle.done;
+
+    expect(events).toEqual([
+      {
+        type: "item_start",
+        item: { type: "thinking", id: "run-1:thinking:0", text: "" },
+      },
+      { type: "item_delta", itemId: "run-1:thinking:0", delta: "想一" },
+      {
+        type: "item_start",
+        item: { type: "assistant_message", id: "run-1:assistant:0", text: "" },
+      },
+      { type: "item_delta", itemId: "run-1:assistant:0", delta: "答一" },
+      {
+        type: "item_start",
+        item: { type: "thinking", id: "run-1:thinking:1", text: "" },
+      },
+      { type: "item_delta", itemId: "run-1:thinking:1", delta: "想二" },
+      {
+        type: "item_end",
+        item: { type: "thinking", id: "run-1:thinking:0", text: "想一" },
+      },
+      {
+        type: "item_end",
+        item: {
+          type: "assistant_message",
+          id: "run-1:assistant:0",
+          text: "答一",
+        },
+      },
+      {
+        type: "item_end",
+        item: { type: "thinking", id: "run-1:thinking:1", text: "想二" },
+      },
+      { type: "turn_end", runId: "run-1", status: "completed" },
+    ]);
+  });
+
+  it("回合异常结束时将未完成工具标记为失败", async () => {
+    const fixedNow = new Date("2026-12-16T04:00:00.000Z");
+    const session = new FakeSession({
+      async onPrompt(current) {
+        current.emit({
+          type: "tool_execution_start",
+          toolCallId: "call_1",
+          toolName: "bash",
+          args: "sleep 10",
+        });
+        throw new Error("连接中断");
+      },
+    });
+    const { sdk } = makeSdk(session);
+    const events: ChatEvent[] = [];
+    const driver = new PiSdkDriver({
+      loadSdk: async () => sdk,
+      resolveSessionConfig: async () => makeSdkConfig(),
+      now: () => fixedNow,
+    });
+
+    const handle = await driver.createTurn(makeInput(), collect(events));
+    await handle.done;
+
+    const startedAt = fixedNow.toISOString();
+    expect(events).toEqual([
+      {
+        type: "item_start",
+        item: {
+          type: "tool_call",
+          id: "run-1:tool:call_1",
+          name: "bash",
+          status: "running",
+          input: "sleep 10",
+          startedAt,
+        },
+      },
+      {
+        type: "item_end",
+        item: {
+          type: "tool_call",
+          id: "run-1:tool:call_1",
+          name: "bash",
+          status: "failed",
+          input: "sleep 10",
+          output: "工具执行未完成。",
+          startedAt,
+          endedAt: startedAt,
+        },
+      },
+      {
+        type: "error",
+        item: {
+          type: "error",
+          id: "run-1:error:0",
+          message: "连接中断",
+          code: "CHAT_TURN_FAILED",
+        },
+      },
+      { type: "turn_end", runId: "run-1", status: "failed" },
+    ]);
+  });
+
   it("已有会话使用 SessionManager.open 打开现有文件", async () => {
     const session = new FakeSession();
     const { sdk, calls } = makeSdk(session);

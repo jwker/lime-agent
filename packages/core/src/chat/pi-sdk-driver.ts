@@ -1,6 +1,7 @@
 import { LimeError, errorMessage, isLimeError } from "../errors.js";
 import { loadPiSdk, type PiSdkModule } from "./pi-sdk.js";
 import { SdkChatEventMapper, sdkMessageText } from "./pi-sdk-events.js";
+import { formatToolOutput, formatToolValue } from "./pi-sdk-format.js";
 import {
   resolveSdkSessionConfig,
   type ResolveSdkSessionConfigInput,
@@ -28,6 +29,7 @@ export interface PiSdkDriverOptions {
   resolveSessionConfig?: (
     input: ResolveSdkSessionConfigInput,
   ) => Promise<SdkSessionConfig>;
+  now?: () => Date;
 }
 
 export class PiSdkDriver implements ChatDriver {
@@ -35,11 +37,13 @@ export class PiSdkDriver implements ChatDriver {
   private readonly resolveSessionConfig: (
     input: ResolveSdkSessionConfigInput,
   ) => Promise<SdkSessionConfig>;
+  private readonly now: (() => Date) | undefined;
 
   constructor(options: PiSdkDriverOptions = {}) {
     this.loadSdk = options.loadSdk ?? loadPiSdk;
     this.resolveSessionConfig =
       options.resolveSessionConfig ?? resolveSdkSessionConfig;
+    this.now = options.now;
   }
 
   async readHistory(input: ReadHistoryInput): Promise<HistoryPage> {
@@ -117,7 +121,10 @@ export class PiSdkDriver implements ChatDriver {
       throw sessionStartError(error);
     }
 
-    const mapper = new SdkChatEventMapper({ runId: input.runId });
+    const mapper = new SdkChatEventMapper({
+      runId: input.runId,
+      ...(this.now === undefined ? {} : { now: this.now }),
+    });
     const unsubscribe = session.subscribe((event: unknown) => {
       for (const mapped of mapper.handle(event)) {
         listener(mapped);
@@ -204,8 +211,11 @@ function sessionStartError(error: unknown): Error {
   });
 }
 
+type ToolCallItem = Extract<DisplayItem, { type: "tool_call" }>;
+
 export function displayItemsFromBranch(branch: readonly unknown[]): DisplayItem[] {
   const items: DisplayItem[] = [];
+  const toolsByCallId = new Map<string, ToolCallItem>();
   for (const raw of branch) {
     if (!isPlainObject(raw)) continue;
     const entry = raw as BranchEntry;
@@ -233,17 +243,95 @@ export function displayItemsFromBranch(branch: readonly unknown[]): DisplayItem[
     }
 
     if (message.role === "assistant") {
-      const text = sdkMessageText(message.content, { images: false });
-      if (text.length === 0) continue;
-      items.push({
-        type: "assistant_message",
-        id: `${id}:assistant`,
-        text,
-        ...(timestamp === undefined ? {} : { createdAt: timestamp }),
+      appendAssistantItems(items, toolsByCallId, {
+        id,
+        timestamp,
+        content: message.content,
       });
+      continue;
+    }
+
+    if (message.role === "toolResult") {
+      const toolCallId =
+        typeof message.toolCallId === "string" ? message.toolCallId : "";
+      const tool = toolsByCallId.get(toolCallId);
+      if (tool === undefined) continue;
+      tool.status = message.isError === true ? "failed" : "completed";
+      tool.output = formatToolOutput({ content: message.content });
+      if (timestamp !== undefined) {
+        tool.endedAt = timestamp;
+      }
     }
   }
   return items;
+}
+
+function appendAssistantItems(
+  items: DisplayItem[],
+  toolsByCallId: Map<string, ToolCallItem>,
+  input: { id: string; timestamp: string | undefined; content: unknown },
+): void {
+  const blocks =
+    typeof input.content === "string"
+      ? [{ type: "text", text: input.content }]
+      : Array.isArray(input.content)
+        ? input.content
+        : [];
+  let assistantCount = 0;
+  let thinkingCount = 0;
+  let toolCount = 0;
+  for (const block of blocks) {
+    if (!isPlainObject(block)) continue;
+    if (block.type === "thinking" && typeof block.thinking === "string") {
+      if (block.thinking.length === 0) continue;
+      const suffix = thinkingCount === 0 ? "" : `:${thinkingCount}`;
+      thinkingCount += 1;
+      items.push({
+        type: "thinking",
+        id: `${input.id}:thinking${suffix}`,
+        text: block.thinking,
+      });
+      continue;
+    }
+    if (block.type === "text" && typeof block.text === "string") {
+      if (block.text.length === 0) continue;
+      const suffix = assistantCount === 0 ? "" : `:${assistantCount}`;
+      assistantCount += 1;
+      items.push({
+        type: "assistant_message",
+        id: `${input.id}:assistant${suffix}`,
+        text: block.text,
+        ...(input.timestamp === undefined
+          ? {}
+          : { createdAt: input.timestamp }),
+      });
+      continue;
+    }
+    if (block.type === "toolCall") {
+      const toolCallId =
+        typeof block.id === "string" && block.id.length > 0
+          ? block.id
+          : undefined;
+      const key = toolCallId ?? `call-${toolCount}`;
+      const name =
+        typeof block.name === "string" && block.name.length > 0
+          ? block.name
+          : "tool";
+      const item: ToolCallItem = {
+        type: "tool_call",
+        id: `${input.id}:tool:${toolCallId ?? String(toolCount)}`,
+        name,
+        status: "running",
+        input: formatToolValue(block.arguments),
+        ...(input.timestamp === undefined
+          ? {}
+          : { startedAt: input.timestamp }),
+      };
+      toolCount += 1;
+      items.push(item);
+      toolsByCallId.set(key, item);
+    }
+  }
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

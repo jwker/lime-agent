@@ -367,7 +367,7 @@ describe("readChatHistory", () => {
 });
 
 describe("PiSdkDriver 历史读取", () => {
-  it("从真实会话文件格式读取活动分支的用户和助手文本，跳过状态条目与图片数据", async () => {
+  it("从真实会话文件格式读取活动分支的用户、助手文本和思考，跳过状态条目与图片数据", async () => {
     const temp = await setupAgent();
     const workspace = await realpath(workspaceDir(temp.ctx, "demo"));
     const root = sessionsDir(temp.ctx, "demo");
@@ -460,9 +460,335 @@ describe("PiSdkDriver 历史读取", () => {
         createdAt: timestamp,
       },
       {
+        type: "thinking",
+        id: "a1:thinking",
+        text: "内部思考",
+      },
+      {
         type: "assistant_message",
         id: "a1:assistant",
         text: "这是 **回答**",
+        createdAt: timestamp,
+      },
+    ]);
+  });
+
+  it("合并工具结果到对应工具调用，按是否出错标记完成或失败，图片只保留占位", async () => {
+    const temp = await setupAgent();
+    const workspace = await realpath(workspaceDir(temp.ctx, "demo"));
+    const root = sessionsDir(temp.ctx, "demo");
+    await mkdir(root, { recursive: true });
+    const path = join(root, "tools.jsonl");
+    const startedAt = "2026-12-16T02:03:04.000Z";
+    const firstResultAt = "2026-12-16T02:03:05.000Z";
+    const secondResultAt = "2026-12-16T02:03:06.000Z";
+    const lines: unknown[] = [
+      {
+        type: "session",
+        version: 3,
+        id: "tools",
+        timestamp: startedAt,
+        cwd: workspace,
+      },
+      {
+        type: "message",
+        id: "u1",
+        parentId: null,
+        timestamp: startedAt,
+        message: {
+          role: "user",
+          content: "读取文件并执行命令",
+          timestamp: Date.parse(startedAt),
+        },
+      },
+      {
+        type: "message",
+        id: "a1",
+        parentId: "u1",
+        timestamp: startedAt,
+        message: {
+          role: "assistant",
+          content: [
+            { type: "thinking", thinking: "先读取文件" },
+            { type: "text", text: "我来看看" },
+            {
+              type: "toolCall",
+              id: "call_1",
+              name: "read",
+              arguments: { path: "src/a.ts", options: { deep: true } },
+            },
+            {
+              type: "toolCall",
+              id: "call_2",
+              name: "bash",
+              arguments: { command: "false" },
+            },
+          ],
+          stopReason: "toolUse",
+          timestamp: Date.parse(startedAt),
+        },
+      },
+      {
+        type: "message",
+        id: "r1",
+        parentId: "a1",
+        timestamp: firstResultAt,
+        message: {
+          role: "toolResult",
+          toolCallId: "call_1",
+          toolName: "read",
+          content: [
+            { type: "text", text: "文件内容" },
+            { type: "image", data: "AAAA", mimeType: "image/png" },
+          ],
+          isError: false,
+          timestamp: Date.parse(firstResultAt),
+        },
+      },
+      {
+        type: "message",
+        id: "r2",
+        parentId: "r1",
+        timestamp: secondResultAt,
+        message: {
+          role: "toolResult",
+          toolCallId: "call_2",
+          toolName: "bash",
+          content: [{ type: "text", text: "命令失败" }],
+          isError: true,
+          timestamp: Date.parse(secondResultAt),
+        },
+      },
+      {
+        type: "message",
+        id: "a2",
+        parentId: "r2",
+        timestamp: secondResultAt,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "处理完成" }],
+          stopReason: "stop",
+          timestamp: Date.parse(secondResultAt),
+        },
+      },
+    ];
+    await writeFile(
+      path,
+      lines.map((line) => JSON.stringify(line)).join("\n") + "\n",
+      "utf8",
+    );
+
+    const driver = new PiSdkDriver();
+    const page = await driver.readHistory({
+      agentId: "demo",
+      sessionId: "tools",
+      sessionPath: path,
+      sessionDir: root,
+      cwd: workspace,
+    });
+
+    expect(page.items).toEqual([
+      {
+        type: "user_message",
+        id: "u1:user",
+        text: "读取文件并执行命令",
+        createdAt: startedAt,
+      },
+      {
+        type: "thinking",
+        id: "a1:thinking",
+        text: "先读取文件",
+      },
+      {
+        type: "assistant_message",
+        id: "a1:assistant",
+        text: "我来看看",
+        createdAt: startedAt,
+      },
+      {
+        type: "tool_call",
+        id: "a1:tool:call_1",
+        name: "read",
+        status: "completed",
+        input: JSON.stringify(
+          { path: "src/a.ts", options: { deep: true } },
+          null,
+          2,
+        ),
+        output: "文件内容\n[图片]",
+        startedAt,
+        endedAt: firstResultAt,
+      },
+      {
+        type: "tool_call",
+        id: "a1:tool:call_2",
+        name: "bash",
+        status: "failed",
+        input: JSON.stringify({ command: "false" }, null, 2),
+        output: "命令失败",
+        startedAt,
+        endedAt: secondResultAt,
+      },
+      {
+        type: "assistant_message",
+        id: "a2:assistant",
+        text: "处理完成",
+        createdAt: secondResultAt,
+      },
+    ]);
+  });
+
+  it("只读取当前活动分支，跳过状态类条目和不可展示的扩展条目", async () => {
+    const temp = await setupAgent();
+    const workspace = await realpath(workspaceDir(temp.ctx, "demo"));
+    const root = sessionsDir(temp.ctx, "demo");
+    await mkdir(root, { recursive: true });
+    const path = join(root, "branch.jsonl");
+    const timestamp = "2026-12-16T02:03:04.000Z";
+    const lines = [
+      {
+        type: "session",
+        version: 3,
+        id: "branch",
+        timestamp,
+        cwd: workspace,
+      },
+      {
+        type: "model_change",
+        id: "m0",
+        parentId: null,
+        timestamp,
+        provider: "anthropic",
+        modelId: "claude-sonnet-5",
+      },
+      {
+        type: "message",
+        id: "u1",
+        parentId: "m0",
+        timestamp,
+        message: { role: "user", content: "共同起点", timestamp: Date.parse(timestamp) },
+      },
+      {
+        type: "message",
+        id: "a1",
+        parentId: "u1",
+        timestamp,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "旧分支回答" }],
+          stopReason: "stop",
+          timestamp: Date.parse(timestamp),
+        },
+      },
+      {
+        type: "message",
+        id: "u2",
+        parentId: "u1",
+        timestamp,
+        message: { role: "user", content: "新分支问题", timestamp: Date.parse(timestamp) },
+      },
+      {
+        type: "thinking_level_change",
+        id: "s1",
+        parentId: "u2",
+        timestamp,
+        thinkingLevel: "high",
+      },
+      {
+        type: "model_change",
+        id: "s2",
+        parentId: "s1",
+        timestamp,
+        provider: "anthropic",
+        modelId: "claude-sonnet-5",
+      },
+      {
+        type: "message",
+        id: "a2",
+        parentId: "s2",
+        timestamp,
+        message: {
+          role: "assistant",
+          content: [
+            { type: "thinking", thinking: "" },
+            { type: "text", text: "新分支回答" },
+          ],
+          stopReason: "stop",
+          timestamp: Date.parse(timestamp),
+        },
+      },
+      {
+        type: "usage",
+        id: "s3",
+        parentId: "a2",
+        timestamp,
+        usage: { input: 1, output: 1 },
+      },
+      {
+        type: "custom",
+        id: "s4",
+        parentId: "s3",
+        timestamp,
+        customType: "demo-state",
+        data: { hidden: true },
+      },
+      {
+        type: "custom_message",
+        id: "s5",
+        parentId: "s4",
+        timestamp,
+        customType: "demo-extension",
+        content: "扩展私有消息",
+        display: true,
+      },
+      {
+        type: "compaction",
+        id: "s6",
+        parentId: "s5",
+        timestamp,
+        summary: "压缩摘要",
+      },
+      {
+        type: "label",
+        id: "s7",
+        parentId: "s6",
+        timestamp,
+        targetId: "a2",
+        label: "标签",
+      },
+    ];
+    await writeFile(
+      path,
+      lines.map((line) => JSON.stringify(line)).join("\n") + "\n",
+      "utf8",
+    );
+
+    const driver = new PiSdkDriver();
+    const page = await driver.readHistory({
+      agentId: "demo",
+      sessionId: "branch",
+      sessionPath: path,
+      sessionDir: root,
+      cwd: workspace,
+    });
+
+    expect(page.items).toEqual([
+      {
+        type: "user_message",
+        id: "u1:user",
+        text: "共同起点",
+        createdAt: timestamp,
+      },
+      {
+        type: "user_message",
+        id: "u2:user",
+        text: "新分支问题",
+        createdAt: timestamp,
+      },
+      {
+        type: "assistant_message",
+        id: "a2:assistant",
+        text: "新分支回答",
         createdAt: timestamp,
       },
     ]);
