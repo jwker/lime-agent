@@ -8151,7 +8151,8 @@ kbd {
 }
 
 .files-preview-html.is-mobile {
-  align-items: flex-start;
+  align-items: center;
+  justify-content: center;
   padding: 20px;
   background: var(--surface-2);
 }
@@ -8162,10 +8163,7 @@ kbd {
   max-width: 100%;
   height: 100%;
   max-height: 844px;
-  border: 10px solid #1e1e1e;
-  border-radius: 32px;
   overflow: hidden;
-  box-shadow: 0 12px 32px rgba(24, 28, 24, 0.18);
 }
 
 @media (max-width: 760px) {
