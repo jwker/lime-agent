@@ -15,6 +15,7 @@ import AgentForm from "../components/AgentForm.vue";
 import MobileBackLink from "../components/MobileBackLink.vue";
 import NoticeWarn from "../components/NoticeWarn.vue";
 import { useAgentShell } from "../composables/useAgentShell.js";
+import { goBackOr } from "../lib/navigation.js";
 
 const route = useRoute();
 const router = useRouter();
@@ -135,7 +136,7 @@ async function syncAgent(): Promise<void> {
 }
 
 function cancel(): void {
-  void router.push(`/agents/${encodeURIComponent(agentId.value)}`);
+  goBackOr(router, `/agents/${encodeURIComponent(agentId.value)}`);
 }
 
 watch(

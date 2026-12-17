@@ -1,6 +1,11 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createMemoryHistory, createRouter, type Router } from "vue-router";
+import {
+  createMemoryHistory,
+  createRouter,
+  createWebHistory,
+  type Router,
+} from "vue-router";
 import type { AgentMeta } from "../src/api/types.js";
 import { createAppRouter, routes as appRoutes } from "../src/router.js";
 
@@ -114,9 +119,13 @@ const wrappers: VueWrapper[] = [];
 
 async function mountApp(
   path: string,
+  webHistory = false,
 ): Promise<{ wrapper: VueWrapper; router: Router }> {
+  if (webHistory) {
+    window.history.replaceState(null, "", path);
+  }
   const router = createRouter({
-    history: createMemoryHistory(),
+    history: webHistory ? createWebHistory() : createMemoryHistory(),
     routes: appRoutes,
   });
   await router.push(path);
@@ -150,6 +159,7 @@ afterEach(() => {
   for (const wrapper of wrappers.splice(0)) {
     wrapper.unmount();
   }
+  window.history.replaceState(null, "", "/");
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -289,6 +299,49 @@ describe("Agent 管理页壳", () => {
     await editBack.trigger("click");
     await flushPromises();
     expect(edit.router.currentRoute.value.path).toBe("/agents/writer");
+  });
+
+  it("从 Agent 详情进入会话后返回详情，取消编辑不重复写入历史", async () => {
+    mockFetch((url, method) => {
+      if (url === "/api/agents" && method === "GET") {
+        return jsonResponse({ agents: summaries });
+      }
+      if (url === "/api/chat/sessions" && method === "GET") {
+        return jsonResponse({ sessions: [] });
+      }
+      if (url === "/api/meta" && method === "GET") {
+        return jsonResponse(meta);
+      }
+      if (url === "/api/agents/writer" && method === "GET") {
+        return jsonResponse({ agent: agentDetail() });
+      }
+      return undefined;
+    });
+
+    const { wrapper, router } = await mountApp("/agents", true);
+    await router.push("/agents/writer");
+    await flushPromises();
+
+    await wrapper.find("[data-chat-agent]").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/agents/writer/chat");
+
+    await wrapper.find("[data-mobile-back]").trigger("click");
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.path).toBe("/agents/writer");
+    });
+
+    await router.push("/agents/writer/edit");
+    await flushPromises();
+    await buttonByText(wrapper, "取消").trigger("click");
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.path).toBe("/agents/writer");
+    });
+
+    router.back();
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.path).toBe("/agents");
+    });
   });
 
   it("更多菜单的会话与 Agent 管理入口可在一级页面间跳转", async () => {

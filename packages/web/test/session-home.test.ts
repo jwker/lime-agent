@@ -1,7 +1,12 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createMemoryHistory, createRouter, type Router } from "vue-router";
+import {
+  createMemoryHistory,
+  createRouter,
+  createWebHistory,
+  type Router,
+} from "vue-router";
 import type { AgentConfig } from "../src/api/types.js";
 import { routes as appRoutes } from "../src/router.js";
 
@@ -135,9 +140,13 @@ const wrappers: VueWrapper[] = [];
 
 async function mountApp(
   path: string,
+  webHistory = false,
 ): Promise<{ wrapper: VueWrapper; router: Router }> {
+  if (webHistory) {
+    window.history.replaceState(null, "", path);
+  }
   const router = createRouter({
-    history: createMemoryHistory(),
+    history: webHistory ? createWebHistory() : createMemoryHistory(),
     routes: appRoutes,
   });
   await router.push(path);
@@ -160,6 +169,7 @@ afterEach(() => {
   for (const wrapper of wrappers.splice(0)) {
     wrapper.unmount();
   }
+  window.history.replaceState(null, "", "/");
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -644,13 +654,21 @@ describe("会话首页", () => {
         jsonResponse({ items: [], running: false }),
     });
 
-    const { wrapper, router } = await mountApp("/agents/writer/chat/s1");
+    const { wrapper, router } = await mountApp("/agents/writer/chat/s1", true);
     await wrapper.find("[data-agent-panel-toggle]").trigger("click");
     await flushPromises();
     await wrapper.find("[data-agent-panel-detail]").trigger("click");
     await flushPromises();
 
     expect(router.currentRoute.value.path).toBe("/agents/writer");
+
+    const back = wrapper.find("[data-mobile-back]");
+    expect(back.exists()).toBe(true);
+    expect(back.attributes("href")).toBe("/agents");
+    await back.trigger("click");
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.path).toBe("/agents/writer/chat/s1");
+    });
   });
 
   for (const path of ["/agents/demo/chat", "/agents/demo/chat?new=1"]) {

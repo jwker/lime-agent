@@ -12,6 +12,7 @@ import AgentForm from "../components/AgentForm.vue";
 import MobileBackLink from "../components/MobileBackLink.vue";
 import NoticeWarn from "../components/NoticeWarn.vue";
 import { useAgentShell } from "../composables/useAgentShell.js";
+import { goBackOr } from "../lib/navigation.js";
 
 const router = useRouter();
 const shell = useAgentShell();
@@ -60,7 +61,7 @@ async function createAgent(payload: CreateAgentInput): Promise<void> {
 }
 
 function cancel(): void {
-  void router.push("/agents");
+  goBackOr(router, "/agents");
 }
 
 onMounted(() => {

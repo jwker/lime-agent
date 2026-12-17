@@ -1,18 +1,36 @@
 <script setup lang="ts">
-import { RouterLink } from "vue-router";
+import { useRouter } from "vue-router";
+import { goBackOr } from "../lib/navigation.js";
 
-defineProps<{
+const props = defineProps<{
   to: string;
   label: string;
 }>();
+
+const router = useRouter();
+
+function handleClick(event: MouseEvent): void {
+  if (
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  ) {
+    return;
+  }
+  event.preventDefault();
+  goBackOr(router, props.to);
+}
 </script>
 
 <template>
-  <RouterLink
+  <a
     class="mobile-back-button"
-    :to="to"
+    :href="to"
     :aria-label="label"
     data-mobile-back
+    @click="handleClick"
   >
     <svg
       width="18"
@@ -27,5 +45,5 @@ defineProps<{
     >
       <path d="m15 18-6-6 6-6" />
     </svg>
-  </RouterLink>
+  </a>
 </template>
