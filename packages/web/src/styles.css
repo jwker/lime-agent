@@ -30,8 +30,8 @@
   --stone-bg: #f0eee9;
   --stone-fg: #5c5648;
 
-  --r-card: 12px;
-  --r-ctl: 6px;
+  --r-card: 0;
+  --r-ctl: 0;
 
   --font-sans: "SF Pro Text", "SF Pro Display", "Helvetica Neue", "PingFang SC",
     "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
@@ -143,7 +143,7 @@ ol {
   height: 32px;
   padding: 0 12px;
   border: 1px solid var(--line-2);
-  border-radius: var(--r-ctl);
+  border-radius: 0;
   background: var(--surface);
   font-size: 13px;
   font-weight: 500;
@@ -219,7 +219,7 @@ ol {
   height: 34px;
   padding: 0 10px;
   border: 1px solid var(--line-2);
-  border-radius: var(--r-ctl);
+  border-radius: 0;
   background: var(--surface);
   font-size: 13px;
   transition: border-color 0.15s var(--ease);
@@ -268,7 +268,7 @@ ol {
   gap: 4px;
   height: 20px;
   padding: 0 8px;
-  border-radius: 9999px;
+  border-radius: 0;
   background: var(--stone-bg);
   color: var(--stone-fg);
   font-size: 11px;
@@ -318,7 +318,7 @@ kbd {
   height: 18px;
   padding: 0 5px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: 0;
   background: var(--surface-2);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -333,7 +333,7 @@ kbd {
   flex: none;
   width: var(--size, 40px);
   height: var(--size, 40px);
-  border-radius: calc(var(--size, 40px) * 0.22);
+  border-radius: 0;
   overflow: hidden;
   background: var(--mk-bg, var(--surface-2));
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
@@ -453,14 +453,14 @@ body.avatars-mark .avatar.has-img svg {
   display: inline-flex;
   padding: 2px;
   border: 1px solid var(--line-2);
-  border-radius: 8px;
+  border-radius: 0;
   background: var(--surface-2);
 }
 
 .seg button {
   height: 26px;
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: 0;
   font-size: 12px;
   color: var(--ink-2);
   white-space: nowrap;
@@ -543,7 +543,7 @@ body.avatars-mark .avatar.has-img svg {
   height: 28px;
   padding: 0 10px;
   border: 1px solid var(--line-2);
-  border-radius: var(--r-ctl);
+  border-radius: 0;
   background: var(--surface);
   font-family: var(--font-mono);
   font-size: 12px;
@@ -644,7 +644,7 @@ body.avatars-mark .avatar.has-img svg {
   display: flex;
   gap: 10px;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: 0;
   font-size: 13px;
   line-height: 1.55;
 }
@@ -668,7 +668,7 @@ body.avatars-mark .avatar.has-img svg {
   margin: 0;
   padding: 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 0;
   background: var(--surface-2);
   font-family: var(--font-mono);
   font-size: 12px;
@@ -701,7 +701,7 @@ body.avatars-mark .avatar.has-img svg {
   padding: 24px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--r-card);
+  border-radius: 0;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
   transform: translate(-50%, -48%);
 }
@@ -822,7 +822,7 @@ body.avatars-mark .avatar.has-img svg {
   padding: 4px;
   background: var(--surface);
   border: 1px solid var(--line-2);
-  border-radius: 8px;
+  border-radius: 0;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
 }
 
@@ -837,7 +837,7 @@ body.avatars-mark .avatar.has-img svg {
   width: 100%;
   height: 30px;
   padding: 0 8px;
-  border-radius: 5px;
+  border-radius: 0;
   font-size: 13px;
   text-align: left;
 }
@@ -884,7 +884,7 @@ body.avatars-mark .avatar.has-img svg {
   bottom: 28px;
   z-index: 90;
   padding: 9px 14px;
-  border-radius: 8px;
+  border-radius: 0;
   background: var(--ink);
   color: #fff;
   font-size: 13px;
@@ -1104,7 +1104,7 @@ body.avatars-mark .avatar.has-img svg {
 
 .cell {
   position: relative;
-  border-radius: var(--r-card);
+  border-radius: 0;
   user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
@@ -1256,7 +1256,7 @@ body.avatars-mark .avatar.has-img svg {
   .cell-main .avatar {
     width: 56px !important;
     height: 56px !important;
-    border-radius: 13px;
+    border-radius: 0;
   }
 
   .cell-name {
@@ -1385,7 +1385,7 @@ body.avatars-mark .avatar.has-img svg {
   padding: 24px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--r-card);
+  border-radius: 0;
 }
 
 .detail-state {
@@ -1670,7 +1670,7 @@ body.avatars-mark .avatar.has-img svg {
   width: 100%;
   padding: 9px 10px;
   border: 1px solid transparent;
-  border-radius: var(--r-ctl);
+  border-radius: 0;
   background: transparent;
   color: var(--ink);
   font: inherit;
@@ -1896,7 +1896,7 @@ body.avatars-mark .avatar.has-img svg {
   align-self: center;
   padding: 5px 14px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.72);
   color: var(--ink-2);
   font-family: inherit;
@@ -1964,7 +1964,7 @@ body.avatars-mark .avatar.has-img svg {
 .process-item {
   margin: 0;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.64);
   overflow: hidden;
 }
@@ -2090,7 +2090,7 @@ body.avatars-mark .avatar.has-img svg {
   margin: 0;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 0;
   background: var(--surface-2);
   font-family: var(--font-mono);
   font-size: 11.5px;
@@ -2119,7 +2119,7 @@ body.avatars-mark .avatar.has-img svg {
 .chat-bubble {
   max-width: min(680px, 88%);
   padding: 11px 14px;
-  border-radius: 12px;
+  border-radius: 0;
   font-size: 14px;
   line-height: 1.65;
   overflow-wrap: anywhere;
@@ -2137,7 +2137,7 @@ body.avatars-mark .avatar.has-img svg {
   margin-top: 14px;
   padding: 12px 14px;
   border: 1px solid #f1c9c8;
-  border-radius: 10px;
+  border-radius: 0;
   background: var(--red-bg);
   color: var(--red-fg);
 }
@@ -2234,7 +2234,7 @@ body.avatars-mark .avatar.has-img svg {
   padding: 10px 12px;
   overflow-x: auto;
   border: 1px solid var(--line);
-  border-radius: var(--r-ctl);
+  border-radius: 0;
   background: var(--surface-2);
   font-family: var(--font-mono);
   font-size: 12px;
@@ -2254,7 +2254,7 @@ body.avatars-mark .avatar.has-img svg {
 
 .chat-markdown :not(pre) > code {
   padding: 1px 4px;
-  border-radius: 4px;
+  border-radius: 0;
   background: var(--surface-2);
 }
 
@@ -2306,7 +2306,7 @@ body.avatars-mark .avatar.has-img svg {
   padding: 11px 12px;
   resize: none;
   border: 1px solid var(--line-2);
-  border-radius: var(--r-ctl);
+  border-radius: 0;
   outline: none;
   background: var(--surface);
   color: var(--ink);
@@ -2370,7 +2370,7 @@ body.avatars-mark .avatar.has-img svg {
   margin: 24px;
   padding: 20px;
   border: 1px solid var(--line);
-  border-radius: var(--r-card);
+  border-radius: 0;
   background: var(--surface);
 }
 
@@ -2420,7 +2420,7 @@ body.avatars-mark .avatar.has-img svg {
     width: 32px;
     height: 32px;
     border: 1px solid var(--line-2);
-    border-radius: var(--r-ctl);
+    border-radius: 0;
     background: var(--surface);
     color: var(--ink-2);
     cursor: pointer;
@@ -2476,8 +2476,8 @@ body.avatars-mark .avatar.has-img svg {
   --shadow-pill: 0 10px 28px rgba(32, 30, 70, 0.08),
     0 1px 3px rgba(32, 30, 70, 0.05);
   --pastel-rainbow: linear-gradient(135deg, #ffb3ef 0%, #c4a8ff 48%, #a9e6ff 100%);
-  --r-card: 26px;
-  --r-ctl: 14px;
+  --r-card: 0;
+  --r-ctl: 0;
   --font-sans: "SF Pro Rounded", "Inter", "SF Pro Text", "SF Pro Display",
     "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC",
     "Microsoft YaHei", sans-serif;
@@ -2567,7 +2567,7 @@ body {
   padding: 0 16px;
   gap: 7px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 0;
   background: var(--surface);
   color: var(--ink);
   font-size: 13px;
@@ -2647,7 +2647,7 @@ body {
   height: 44px;
   padding: 0 14px;
   border: 1px solid transparent;
-  border-radius: 16px;
+  border-radius: 0;
   background: #f5f5f9;
   color: var(--ink);
   font-size: 14px;
@@ -2730,13 +2730,13 @@ kbd {
   height: 20px;
   padding: 0 7px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 0;
   background: #f3f2f8;
   color: var(--ink-3);
 }
 
 .avatar {
-  border-radius: calc(var(--size, 40px) * 0.3);
+  border-radius: 0;
 }
 
 /* ---------- 顶栏 / 页面壳 ---------- */
@@ -2769,7 +2769,7 @@ kbd {
   height: 40px;
   padding: 0 15px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.86);
   color: var(--ink-2);
   font-size: 12.5px;
@@ -2813,7 +2813,7 @@ kbd {
 
 .detail-card.detail-state {
   padding: 72px 24px;
-  border-radius: 28px;
+  border-radius: 0;
   background: var(--surface);
   box-shadow: var(--shadow-card);
 }
@@ -2888,7 +2888,7 @@ kbd {
   width: auto;
   padding: 26px 22px 22px;
   border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: 32px;
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.9);
   box-shadow: 0 24px 60px rgba(32, 30, 70, 0.12),
     0 2px 8px rgba(32, 30, 70, 0.04);
@@ -2934,7 +2934,7 @@ kbd {
 
 .login-lead .mono {
   padding: 1px 6px;
-  border-radius: 6px;
+  border-radius: 0;
   background: #f3f2f8;
   color: var(--ink-2);
   font-family: var(--font-mono);
@@ -2962,7 +2962,7 @@ kbd {
 .login-input-wrap .input {
   height: 50px;
   padding: 0 48px 0 16px;
-  border-radius: 18px;
+  border-radius: 0;
   font-size: 13.5px;
 }
 
@@ -3097,7 +3097,7 @@ kbd {
   height: 60px;
   margin-bottom: 28px;
   padding: 0 10px 0 18px;
-  border-radius: 999px;
+  border-radius: 0;
   background: var(--surface);
   box-shadow: var(--shadow-card);
   transition: box-shadow 0.2s ease;
@@ -3173,7 +3173,7 @@ kbd {
 .cell {
   position: relative;
   min-height: 140px;
-  border-radius: 22px;
+  border-radius: 0;
   overflow: hidden;
   box-shadow: 0 10px 24px rgba(50, 40, 90, 0.08);
   transition: transform 0.2s ease, box-shadow 0.2s ease;
@@ -3250,7 +3250,7 @@ kbd {
   width: 46px !important;
   height: 46px !important;
   margin-bottom: auto;
-  border-radius: 16px;
+  border-radius: 0;
   box-shadow: 0 6px 14px rgba(50, 40, 90, 0.14),
     inset 0 0 0 1px rgba(0, 0, 0, 0.04);
 }
@@ -3292,7 +3292,7 @@ kbd {
 .empty {
   margin-bottom: 24px;
   padding: 34px 18px;
-  border-radius: 24px;
+  border-radius: 0;
   background: var(--surface);
   box-shadow: var(--shadow-card);
   color: var(--muted);
@@ -3329,7 +3329,7 @@ kbd {
   min-width: 190px;
   padding: 7px;
   border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: 20px;
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.96);
   box-shadow: 0 22px 50px rgba(32, 30, 70, 0.16);
   backdrop-filter: blur(18px);
@@ -3339,7 +3339,7 @@ kbd {
   gap: 9px;
   height: auto;
   padding: 10px 11px;
-  border-radius: 13px;
+  border-radius: 0;
   font-size: 13px;
 }
 
@@ -3368,7 +3368,7 @@ kbd {
   overflow-y: auto;
   padding: 22px;
   border: 0;
-  border-radius: 28px;
+  border-radius: 0;
   background: var(--surface);
   box-shadow: 0 30px 70px rgba(30, 20, 62, 0.28);
 }
@@ -3437,7 +3437,7 @@ kbd {
 
 .dialog .dialog-warning {
   padding: 11px 13px;
-  border-radius: 16px;
+  border-radius: 0;
   background: #fff2e3;
   color: #7a4a12;
   font-size: 12px;
@@ -3451,7 +3451,7 @@ kbd {
 .notice {
   gap: 10px;
   padding: 13px 15px;
-  border-radius: 20px;
+  border-radius: 0;
   font-size: 12.5px;
   line-height: 1.6;
 }
@@ -3471,7 +3471,7 @@ kbd {
 .code {
   padding: 14px 16px;
   border: 1px solid rgba(196, 168, 255, 0.18);
-  border-radius: 18px;
+  border-radius: 0;
   background: #f5f4fa;
   color: #2a2833;
   font-family: var(--font-mono);
@@ -3492,7 +3492,7 @@ kbd {
   margin-bottom: 14px;
   padding: 20px;
   border: 0;
-  border-radius: 28px;
+  border-radius: 0;
   background: var(--surface);
   box-shadow: var(--shadow-card);
 }
@@ -3577,7 +3577,7 @@ kbd {
   height: 34px;
   padding: 0 13px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 0;
   background: #f3f2f8;
   color: var(--ink-2);
   font-family: var(--font-mono);
@@ -3620,7 +3620,7 @@ kbd {
   gap: 4px;
   height: auto;
   padding: 4px;
-  border-radius: 999px;
+  border-radius: 0;
   background: #f1f1f6;
 }
 
@@ -3631,7 +3631,7 @@ kbd {
   justify-content: center;
   height: 34px;
   padding: 0 18px;
-  border-radius: 999px;
+  border-radius: 0;
   color: var(--ink-2);
   font-family: var(--font-mono);
   font-size: 12px;
@@ -3670,7 +3670,7 @@ kbd {
   gap: 8px;
   margin-bottom: 0;
   padding: 9px 12px;
-  border-radius: 14px;
+  border-radius: 0;
   background: #f7f7fa;
   color: var(--ink-2);
   font-family: var(--font-mono);
@@ -3690,7 +3690,7 @@ kbd {
   margin-top: 10px;
   padding: 12px 14px;
   border: 1px solid rgba(196, 168, 255, 0.22);
-  border-radius: 18px;
+  border-radius: 0;
   background: #f7f6fb;
 }
 
@@ -3727,7 +3727,7 @@ kbd {
   margin-top: 16px;
   padding: 10px 10px 10px 20px;
   border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: 999px;
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.88);
   box-shadow: 0 16px 40px rgba(32, 30, 70, 0.12);
   backdrop-filter: blur(18px);
@@ -3750,7 +3750,7 @@ kbd {
   gap: 16px;
   margin-bottom: 14px;
   padding: 24px;
-  border-radius: 30px;
+  border-radius: 0;
   background: linear-gradient(145deg, #ffd4f6 0%, #d9ccff 52%, #c6ecff 100%);
   box-shadow: 0 18px 40px rgba(50, 40, 90, 0.12);
   color: #1b1a22;
@@ -3989,7 +3989,7 @@ kbd {
   min-width: 24px;
   height: 22px;
   padding: 0 7px;
-  border-radius: 999px;
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.86);
   color: var(--muted);
   font-size: 10.5px;
@@ -4049,7 +4049,7 @@ kbd {
   gap: 3px;
   padding: 10px;
   border: 0;
-  border-radius: 14px;
+  border-radius: 0;
   color: var(--ink-2);
   transition: background 0.18s ease, color 0.18s ease;
 }
@@ -4105,7 +4105,7 @@ kbd {
 
 .chat-agent-identity {
   padding: 9px 10px;
-  border-radius: 14px;
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.62);
 }
 
@@ -4161,7 +4161,7 @@ kbd {
 }
 
 .chat-messages::-webkit-scrollbar-thumb {
-  border-radius: 999px;
+  border-radius: 0;
   background: rgba(32, 30, 70, 0.14);
 }
 
@@ -4196,7 +4196,7 @@ kbd {
   margin: 34px auto 0;
   padding: 34px 22px;
   gap: 8px;
-  border-radius: 26px;
+  border-radius: 0;
   background: var(--surface);
   box-shadow: var(--shadow-card);
   color: var(--muted);
@@ -4228,7 +4228,7 @@ kbd {
 .chat-bubble-user {
   max-width: min(78%, 500px);
   padding: 14px 19px;
-  border-radius: 24px 24px 8px 24px;
+  border-radius: 0;
   background: linear-gradient(155deg, #261e3d 0%, #181227 60%, #141021 100%);
   color: #f6f2ff;
   font-size: 14.5px;
@@ -4241,7 +4241,7 @@ kbd {
   max-width: min(86%, 680px);
   padding: 16px 19px;
   border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: 8px 24px 24px 24px;
+  border-radius: 0;
   background: var(--surface);
   color: #2a2833;
   line-height: 1.68;
@@ -4264,7 +4264,7 @@ kbd {
 }
 
 .chat-markdown :not(pre) > code {
-  border-radius: 6px;
+  border-radius: 0;
   background: #f3f2f8;
 }
 
@@ -4279,7 +4279,7 @@ kbd {
   display: inline-flex;
   width: auto;
   padding: 7px 12px;
-  border-radius: 999px;
+  border-radius: 0;
   background: var(--surface);
   color: var(--ink-2);
   font-size: 11.5px;
@@ -4354,7 +4354,7 @@ kbd {
   margin-top: 8px;
   padding: 13px 15px;
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.82);
   color: var(--ink-2);
   font-size: 12.5px;
@@ -4363,7 +4363,7 @@ kbd {
 }
 
 .process-body pre {
-  border-radius: 12px;
+  border-radius: 0;
   background: #f7f7fa;
 }
 
@@ -4386,7 +4386,7 @@ kbd {
   margin-top: 0;
   padding: 14px 16px;
   border: 1px solid #f6d3da;
-  border-radius: 20px;
+  border-radius: 0;
   background: #fff1f4;
   color: #b03a58;
 }
@@ -4416,7 +4416,7 @@ kbd {
   margin: 8px auto 16px;
   padding: 8px 8px 8px 18px;
   border: 1.4px solid transparent;
-  border-radius: 34px;
+  border-radius: 0;
   background: linear-gradient(160deg, #221b38 0%, #181227 55%, #141021 100%)
       padding-box,
     linear-gradient(110deg, #ffb3ef 0%, #b9d0ff 48%, #a9e6ff 100%) border-box;
@@ -4501,7 +4501,7 @@ kbd {
   height: 42px;
   padding: 0 16px;
   border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 999px;
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.1);
   color: #f6f2ff;
   box-shadow: none;
@@ -4523,7 +4523,7 @@ kbd {
   margin: 0 auto 6px;
   padding: 6px 13px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.8);
   color: var(--ink-2);
   font-size: 11.5px;
@@ -4558,7 +4558,7 @@ kbd {
   margin: 24px;
   padding: 20px;
   border: 0;
-  border-radius: 28px;
+  border-radius: 0;
   background: var(--surface);
   box-shadow: var(--shadow-card);
 }
@@ -4727,7 +4727,7 @@ kbd {
   }
 
   .cell {
-    border-radius: 24px;
+    border-radius: 0;
   }
 
   .cell-main {
@@ -4776,7 +4776,7 @@ kbd {
   .detail-head:not(.create-head) {
     gap: 12px;
     padding: 18px;
-    border-radius: 26px;
+    border-radius: 0;
   }
 
   .detail-heading h1 {
@@ -4814,7 +4814,7 @@ kbd {
   .cell-main .avatar {
     width: 52px !important;
     height: 52px !important;
-    border-radius: 18px;
+    border-radius: 0;
   }
 
   .cell-name {
@@ -4836,7 +4836,7 @@ kbd {
 
   .form-section {
     padding: 18px;
-    border-radius: 24px;
+    border-radius: 0;
   }
 
   .form-section > h3 {
@@ -4847,7 +4847,7 @@ kbd {
   .form-actions {
     bottom: 10px;
     padding: 10px 10px 10px 14px;
-    border-radius: 26px;
+    border-radius: 0;
   }
 
   .form-actions::before {
@@ -4860,7 +4860,7 @@ kbd {
 
   .login-card {
     padding: 22px 18px 18px;
-    border-radius: 28px;
+    border-radius: 0;
   }
 
   .login-card h1 {
@@ -4940,12 +4940,12 @@ kbd {
   --muted: #8b8f96;
   --accent: #17181a;
   --bar-ink: #17181a;
-  --radius-panel: 18px;
-  --radius-card: 20px;
-  --radius-ctl: 12px;
-  --radius-sm: 10px;
-  --r-card: 20px;
-  --r-ctl: 12px;
+  --radius-panel: 0;
+  --radius-card: 0;
+  --radius-ctl: 0;
+  --radius-sm: 0;
+  --r-card: 0;
+  --r-ctl: 0;
   --shadow-panel: 0 18px 40px rgba(24, 28, 24, 0.14),
     0 2px 6px rgba(24, 28, 24, 0.06);
   --shadow-card: 0 10px 28px rgba(24, 28, 24, 0.12),
@@ -5100,7 +5100,7 @@ body {
   width: 30px;
   height: 30px;
   margin-right: 7px;
-  border-radius: 9px;
+  border-radius: 0;
   background: var(--ink);
   color: #fff;
   box-shadow: none;
@@ -5139,7 +5139,7 @@ body {
   padding: 0 15px;
   gap: 7px;
   border: 0;
-  border-radius: var(--radius-ctl);
+  border-radius: 0;
   background: var(--surface);
   color: var(--ink);
   font-size: 13px;
@@ -5215,7 +5215,7 @@ body {
   justify-content: center;
   width: 34px;
   height: 34px;
-  border-radius: var(--radius-sm);
+  border-radius: 0;
   color: var(--ink-2);
   transition: background 0.15s, color 0.15s;
 }
@@ -5231,7 +5231,7 @@ body {
   height: 42px;
   padding: 0 13px;
   border: 1px solid transparent;
-  border-radius: var(--radius-ctl);
+  border-radius: 0;
   background: var(--surface-soft);
   color: var(--ink);
   font-size: 14px;
@@ -5288,7 +5288,7 @@ body {
 .tag {
   height: 26px;
   padding: 0 10px;
-  border-radius: 999px;
+  border-radius: 0;
   background: var(--surface-soft);
   color: var(--ink-2);
   font-size: 11px;
@@ -5307,14 +5307,14 @@ kbd {
   height: 20px;
   padding: 0 6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 0;
   background: var(--surface-soft);
   color: var(--ink-3);
   font-size: 10.5px;
 }
 
 .avatar {
-  border-radius: calc(var(--size, 40px) * 0.28);
+  border-radius: 0;
 }
 
 /* ---------- 背景选择器 ---------- */
@@ -5351,7 +5351,7 @@ kbd {
   overflow-y: auto;
   padding: 14px;
   background: var(--surface);
-  border-radius: 14px;
+  border-radius: 0;
   box-shadow: 0 16px 36px rgba(24, 28, 24, 0.18), 0 2px 6px rgba(24, 28, 24, 0.06);
   transform-origin: bottom right;
 }
@@ -5392,7 +5392,7 @@ kbd {
   display: block;
   width: 100%;
   height: 42px;
-  border-radius: 11px;
+  border-radius: 0;
   box-shadow: inset 0 0 0 1px var(--line-2);
   transition: transform 0.12s, box-shadow 0.15s;
 }
@@ -5440,7 +5440,7 @@ kbd {
   min-height: 0;
   padding: 20px 14px 14px;
   background: var(--surface);
-  border-radius: var(--radius-panel);
+  border-radius: 0;
   box-shadow: var(--shadow-panel);
   overflow: hidden;
 }
@@ -5460,7 +5460,7 @@ kbd {
   width: 100%;
   height: 46px;
   margin-top: 0;
-  border-radius: var(--radius-ctl);
+  border-radius: 0;
   background: var(--ink);
   color: #fff;
   font-size: 15.5px;
@@ -5531,7 +5531,7 @@ kbd {
   width: 100%;
   height: 38px;
   padding: 0 8px;
-  border-radius: var(--radius-sm);
+  border-radius: 0;
   color: var(--ink);
   font-size: 14.5px;
   text-align: left;
@@ -5547,7 +5547,7 @@ kbd {
   flex: none;
   width: 22px;
   height: 22px;
-  border-radius: 7px;
+  border-radius: 0;
 }
 
 .sidebar .nav-item .label {
@@ -5628,7 +5628,7 @@ kbd {
   justify-content: center;
   width: 46px;
   height: 46px;
-  border-radius: var(--radius-ctl);
+  border-radius: 0;
   background: var(--surface);
   color: var(--ink);
   box-shadow: var(--shadow-ctl);
@@ -5651,7 +5651,7 @@ kbd {
   height: 46px;
   padding: 0 20px;
   border: 0;
-  border-radius: var(--radius-ctl);
+  border-radius: 0;
   background: var(--ink);
   color: #fff;
   font-size: 15px;
@@ -5684,7 +5684,7 @@ kbd {
   height: 46px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-ctl);
+  border-radius: 0;
   background: var(--surface);
   color: var(--ink);
   font-size: 17px;
@@ -5757,7 +5757,7 @@ kbd {
   height: 50px;
   margin: 30px auto 28px;
   padding: 0 12px 0 16px;
-  border-radius: 14px;
+  border-radius: 0;
   background: var(--surface);
   box-shadow: var(--shadow-card);
   transition: box-shadow 0.2s ease;
@@ -5831,7 +5831,7 @@ kbd {
 .home-content .cell {
   position: relative;
   min-height: 124px;
-  border-radius: 16px;
+  border-radius: 0;
   background: transparent;
   box-shadow: none;
   overflow: visible;
@@ -5869,7 +5869,7 @@ kbd {
   width: 56px !important;
   height: 56px !important;
   margin-bottom: 0;
-  border-radius: 16px;
+  border-radius: 0;
   box-shadow: 0 6px 14px rgba(24, 28, 24, 0.12), inset 0 0 0 1px rgba(0, 0, 0, 0.04);
 }
 
@@ -5891,7 +5891,7 @@ kbd {
 .home-content .empty {
   margin: 0 0 24px;
   padding: 34px 18px;
-  border-radius: var(--radius-card);
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.92);
   box-shadow: var(--shadow-card);
   color: var(--ink-2);
@@ -5955,7 +5955,7 @@ kbd {
   width: auto;
   min-height: 0;
   border-right: 0;
-  border-radius: var(--radius-panel);
+  border-radius: 0;
   background: var(--surface);
   box-shadow: var(--shadow-panel);
   backdrop-filter: none;
@@ -6003,7 +6003,7 @@ kbd {
   min-width: 24px;
   height: 22px;
   padding: 0 7px;
-  border-radius: 999px;
+  border-radius: 0;
   background: var(--surface-soft);
   color: var(--ink-3);
   font-size: 11px;
@@ -6024,7 +6024,7 @@ kbd {
   height: 44px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-ctl);
+  border-radius: 0;
   background: var(--surface-soft);
   color: var(--ink-2);
   box-shadow: none;
@@ -6041,7 +6041,7 @@ kbd {
   flex: 1;
   height: 44px;
   padding: 0 16px;
-  border-radius: var(--radius-ctl);
+  border-radius: 0;
   background: var(--ink);
   color: #fff;
   font-size: 14px;
@@ -6062,7 +6062,7 @@ kbd {
   width: 34px;
   height: 34px;
   padding: 0;
-  border-radius: var(--radius-sm);
+  border-radius: 0;
   background: var(--surface-soft);
   color: var(--ink-2);
   font-size: 17px;
@@ -6097,7 +6097,7 @@ kbd {
   width: 100%;
   padding: 10px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: 0;
   background: transparent;
   color: var(--ink-2);
   font: inherit;
@@ -6166,7 +6166,7 @@ kbd {
   min-width: 0;
   padding: 8px 10px 8px 8px;
   border: 1px solid rgba(24, 28, 24, 0.06);
-  border-radius: 14px;
+  border-radius: 0;
   background: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0.96),
@@ -6198,7 +6198,7 @@ kbd {
 }
 
 .chat-agent-identity .avatar {
-  border-radius: 9px;
+  border-radius: 0;
 }
 
 .chat-agent-identity .chat-agent-meta {
@@ -6258,7 +6258,7 @@ kbd {
 }
 
 .chat-messages::-webkit-scrollbar-thumb {
-  border-radius: 999px;
+  border-radius: 0;
   background: rgba(24, 28, 24, 0.14);
 }
 
@@ -6274,7 +6274,7 @@ kbd {
   align-self: center;
   padding: 7px 14px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.86);
   color: var(--ink-2);
   font-size: 12px;
@@ -6298,7 +6298,7 @@ kbd {
   margin: 6vh auto 0;
   padding: 34px 22px;
   gap: 8px;
-  border-radius: var(--radius-card);
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.92);
   box-shadow: var(--shadow-card);
   color: var(--ink-2);
@@ -6334,7 +6334,7 @@ kbd {
 .chat-bubble {
   max-width: min(680px, 88%);
   padding: 12px 16px;
-  border-radius: 20px;
+  border-radius: 0;
   font-size: 14px;
   line-height: 1.68;
   overflow-wrap: anywhere;
@@ -6343,7 +6343,7 @@ kbd {
 .chat-bubble-user {
   max-width: min(78%, 500px);
   padding: 12px 17px;
-  border-radius: 20px 20px 6px 20px;
+  border-radius: 0;
   background: var(--ink);
   color: #f6f6f4;
   font-size: 14.5px;
@@ -6356,7 +6356,7 @@ kbd {
   max-width: 100%;
   padding: 14px 18px;
   border: 0;
-  border-radius: 6px 20px 20px 20px;
+  border-radius: 0;
   background: var(--surface);
   color: var(--ink);
   line-height: 1.68;
@@ -6379,7 +6379,7 @@ kbd {
 }
 
 .chat-markdown :not(pre) > code {
-  border-radius: 6px;
+  border-radius: 0;
   background: var(--surface-soft);
 }
 
@@ -6400,7 +6400,7 @@ kbd {
   width: auto;
   padding: 7px 12px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.82);
   color: var(--ink-2);
   font-size: 11.5px;
@@ -6475,7 +6475,7 @@ kbd {
   margin-top: 8px;
   padding: 13px 15px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.86);
   color: var(--ink-2);
   font-size: 12.5px;
@@ -6484,7 +6484,7 @@ kbd {
 }
 
 .process-body pre {
-  border-radius: 10px;
+  border-radius: 0;
   background: var(--surface-soft);
 }
 
@@ -6507,7 +6507,7 @@ kbd {
   margin-top: 0;
   padding: 14px 16px;
   border: 1px solid #f3d5db;
-  border-radius: 16px;
+  border-radius: 0;
   background: #fff3f5;
   color: #b03a58;
 }
@@ -6538,7 +6538,7 @@ kbd {
   margin: 8px auto 16px;
   padding: 16px 14px 12px 18px;
   border: 1.4px solid transparent;
-  border-radius: var(--radius-card);
+  border-radius: 0;
   background: var(--surface);
   box-shadow: var(--shadow-card);
   backdrop-filter: none;
@@ -6591,7 +6591,7 @@ kbd {
   height: 40px;
   padding: 0;
   border: 0;
-  border-radius: 12px;
+  border-radius: 0;
   background: var(--ink);
   color: #fff;
   box-shadow: var(--shadow-ctl);
@@ -6619,7 +6619,7 @@ kbd {
   height: 40px;
   padding: 0 15px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 0;
   background: var(--surface-soft);
   color: var(--ink);
   box-shadow: none;
@@ -6641,7 +6641,7 @@ kbd {
   margin: 0 auto 6px;
   padding: 6px 13px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.82);
   color: var(--ink-2);
   font-size: 11.5px;
@@ -6660,7 +6660,7 @@ kbd {
   max-width: 560px;
   padding: 22px;
   border: 0;
-  border-radius: var(--radius-card);
+  border-radius: 0;
   background: var(--surface);
   box-shadow: var(--shadow-panel);
 }
@@ -6675,7 +6675,7 @@ kbd {
   min-width: 190px;
   padding: 6px;
   border: 0;
-  border-radius: 14px;
+  border-radius: 0;
   background: var(--surface);
   box-shadow: 0 16px 36px rgba(24, 28, 24, 0.18), 0 2px 6px rgba(24, 28, 24, 0.06);
   backdrop-filter: none;
@@ -6685,7 +6685,7 @@ kbd {
   gap: 9px;
   height: auto;
   padding: 9px 10px;
-  border-radius: 10px;
+  border-radius: 0;
   color: var(--ink);
   font-size: 13px;
 }
@@ -6719,7 +6719,7 @@ kbd {
   overflow-y: auto;
   padding: 22px;
   border: 0;
-  border-radius: var(--radius-card);
+  border-radius: 0;
   background: var(--surface);
   box-shadow: 0 30px 70px rgba(20, 22, 26, 0.3);
 }
@@ -6746,7 +6746,7 @@ kbd {
   height: 34px;
   padding: 0;
   border: 0;
-  border-radius: 10px;
+  border-radius: 0;
   background: var(--surface-soft);
   color: var(--ink-2);
   font-size: 17px;
@@ -6788,7 +6788,7 @@ kbd {
 
 .dialog .dialog-warning {
   padding: 11px 13px;
-  border-radius: 12px;
+  border-radius: 0;
   background: #fff4e5;
   color: #7a4a12;
   font-size: 12px;
@@ -6802,7 +6802,7 @@ kbd {
 .notice {
   gap: 10px;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: 0;
   font-size: 12.5px;
   line-height: 1.6;
 }
@@ -6822,7 +6822,7 @@ kbd {
 .code {
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 0;
   background: var(--surface-soft);
   color: var(--ink);
   font-family: var(--font-mono);
@@ -6857,7 +6857,7 @@ kbd {
   height: 44px;
   padding: 0 15px;
   border: 0;
-  border-radius: var(--radius-ctl);
+  border-radius: 0;
   background: var(--surface);
   color: var(--ink-2);
   font-size: 12.5px;
@@ -6902,7 +6902,7 @@ kbd {
 
 .detail-card.detail-state {
   padding: 64px 24px;
-  border-radius: var(--radius-card);
+  border-radius: 0;
   background: var(--surface);
   box-shadow: var(--shadow-card);
   color: var(--ink-2);
@@ -6921,7 +6921,7 @@ kbd {
   gap: 16px;
   margin-bottom: 14px;
   padding: 24px;
-  border-radius: var(--radius-card);
+  border-radius: 0;
   background: var(--surface);
   box-shadow: var(--shadow-card);
   color: var(--ink);
@@ -6938,7 +6938,7 @@ kbd {
 }
 
 .detail-head > .avatar {
-  border-radius: 18px;
+  border-radius: 0;
   box-shadow: 0 8px 18px rgba(24, 28, 24, 0.12),
     0 0 0 3px var(--surface-soft);
 }
@@ -7098,7 +7098,7 @@ kbd {
   margin-bottom: 14px;
   padding: 22px;
   border: 0;
-  border-radius: var(--radius-card);
+  border-radius: 0;
   background: var(--surface);
   box-shadow: var(--shadow-card);
 }
@@ -7128,7 +7128,7 @@ kbd {
   flex: none;
   width: 30px;
   height: 30px;
-  border-radius: 9px;
+  border-radius: 0;
   background: var(--ink);
   color: #fff;
   font-family: var(--font-mono);
@@ -7183,7 +7183,7 @@ kbd {
   height: 34px;
   padding: 0 13px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 0;
   background: var(--surface-soft);
   color: var(--ink-2);
   font-family: var(--font-mono);
@@ -7221,7 +7221,7 @@ kbd {
   gap: 4px;
   height: auto;
   padding: 4px;
-  border-radius: var(--radius-ctl);
+  border-radius: 0;
   background: var(--surface-soft);
 }
 
@@ -7232,7 +7232,7 @@ kbd {
   justify-content: center;
   height: 34px;
   padding: 0 18px;
-  border-radius: 9px;
+  border-radius: 0;
   color: var(--ink-2);
   font-family: var(--font-mono);
   font-size: 12px;
@@ -7271,7 +7271,7 @@ kbd {
   gap: 8px;
   margin-bottom: 0;
   padding: 9px 12px;
-  border-radius: 10px;
+  border-radius: 0;
   background: var(--surface-soft);
   color: var(--ink-2);
   font-family: var(--font-mono);
@@ -7291,7 +7291,7 @@ kbd {
   margin-top: 10px;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 0;
   background: var(--surface-soft);
 }
 
@@ -7328,7 +7328,7 @@ kbd {
   margin-top: 16px;
   padding: 10px 10px 10px 18px;
   border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: 16px;
+  border-radius: 0;
   background: rgba(255, 255, 255, 0.94);
   box-shadow: var(--shadow-card);
   backdrop-filter: blur(18px);
@@ -7374,7 +7374,7 @@ kbd {
 .login-brand .brand .brand-badge {
   width: 34px;
   height: 34px;
-  border-radius: 10px;
+  border-radius: 0;
 }
 
 .login-brand .brand .brand-badge svg {
@@ -7394,7 +7394,7 @@ kbd {
   width: auto;
   padding: 28px 24px 22px;
   border: 0;
-  border-radius: 24px;
+  border-radius: 0;
   background: var(--surface);
   box-shadow: var(--shadow-panel);
   backdrop-filter: none;
@@ -7406,7 +7406,7 @@ kbd {
   width: 52px;
   height: 52px;
   margin-bottom: 16px;
-  border-radius: 15px;
+  border-radius: 0;
   background: var(--ink);
   color: #fff;
   box-shadow: var(--shadow-ctl);
@@ -7439,7 +7439,7 @@ kbd {
 
 .login-lead .mono {
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: 0;
   background: var(--surface-soft);
   color: var(--ink-2);
   font-family: var(--font-mono);
@@ -7467,7 +7467,7 @@ kbd {
 .login-input-wrap .input {
   height: 48px;
   padding: 0 46px 0 15px;
-  border-radius: var(--radius-ctl);
+  border-radius: 0;
   font-size: 13.5px;
 }
 
@@ -7481,7 +7481,7 @@ kbd {
   height: 36px;
   padding: 0;
   border: 0;
-  border-radius: 9px;
+  border-radius: 0;
   background: transparent;
   color: var(--ink-3);
   transform: translateY(-50%);
@@ -7508,7 +7508,7 @@ kbd {
   width: 100%;
   height: 48px;
   margin-top: 14px;
-  border-radius: var(--radius-ctl);
+  border-radius: 0;
   font-size: 14px;
 }
 
@@ -7598,7 +7598,7 @@ kbd {
     z-index: 50;
     width: min(300px, 84vw);
     border-right: 0;
-    border-radius: var(--radius-panel);
+    border-radius: 0;
     background: var(--surface);
     box-shadow: 0 20px 50px rgba(20, 22, 26, 0.24);
     transform: translateX(calc(-100% - 20px));
@@ -7641,7 +7641,7 @@ kbd {
     width: 40px;
     height: 40px;
     border: 0;
-    border-radius: var(--radius-ctl);
+    border-radius: 0;
     background: var(--surface);
     color: var(--ink);
     box-shadow: var(--shadow-ctl);
@@ -7715,7 +7715,7 @@ kbd {
   .home-content .cell-main .avatar {
     width: 52px !important;
     height: 52px !important;
-    border-radius: 16px;
+    border-radius: 0;
   }
 
   .home-content .cell-name {
@@ -7741,7 +7741,7 @@ kbd {
 
   .form-section {
     padding: 18px;
-    border-radius: 18px;
+    border-radius: 0;
   }
 
   .form-section > h3 {
@@ -7753,7 +7753,7 @@ kbd {
   .form-actions {
     bottom: 10px;
     padding: 10px 10px 10px 14px;
-    border-radius: 14px;
+    border-radius: 0;
   }
 
   .form-actions::before {
@@ -7763,7 +7763,7 @@ kbd {
   .detail-head:not(.create-head) {
     gap: 12px;
     padding: 18px;
-    border-radius: 18px;
+    border-radius: 0;
   }
 
   .detail-heading h1 {
@@ -7776,7 +7776,7 @@ kbd {
 
   .login-card {
     padding: 22px 18px 18px;
-    border-radius: 20px;
+    border-radius: 0;
   }
 
   .login-card h1 {
