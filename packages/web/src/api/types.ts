@@ -154,6 +154,7 @@ export interface WorkspaceFileMetadataResponse {
   status: WorkspaceFileStatus;
   previewUrl?: string;
   limitBytes?: number;
+  content?: string;
 }
 
 export interface PreviewTicketResponse {

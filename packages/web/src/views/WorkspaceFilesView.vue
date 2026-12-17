@@ -3,6 +3,10 @@ import { computed, reactive, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import { apiRequest } from "../api/client.js";
 import { describeError, type ErrorDescription } from "../api/errors.js";
+import {
+  renderWorkspaceMarkdown,
+  type WorkspaceMarkdownLinkResolution,
+} from "../lib/markdown.js";
 import type {
   AgentDetailResponse,
   PreviewTicketResponse,
@@ -50,6 +54,10 @@ const fileStatus = ref<"idle" | "loading" | "ready" | "error">("idle");
 const fileMetadata = ref<WorkspaceFileMetadataResponse | null>(null);
 const fileError = ref<ErrorDescription | null>(null);
 const previewImageUrl = ref<string | null>(null);
+const markdownHtml = ref<string | null>(null);
+const markdownContainer = ref<HTMLElement | null>(null);
+
+const EXTERNAL_HREF_PATTERN = /^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|\/\/)/;
 
 let loadGeneration = 0;
 let directoryGeneration = 0;
@@ -131,6 +139,103 @@ function fileUrl(path: string): string {
 
 function previewTicketUrl(): string {
   return `/api/agents/${encodeURIComponent(agentId.value)}/workspace/preview-ticket`;
+}
+
+function previewUrlForPath(path: string): string {
+  const encodedPath = path
+    .split("/")
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+  return `/api/agents/${encodeURIComponent(agentId.value)}/workspace/preview/${encodedPath}`;
+}
+
+function relativeTargetPath(raw: string): string {
+  const separator = raw.search(/[?#]/);
+  return separator === -1 ? raw : raw.slice(0, separator);
+}
+
+function resolveWorkspacePath(
+  baseFilePath: string,
+  rawTarget: string,
+): string | null {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(rawTarget);
+  } catch {
+    return null;
+  }
+  if (
+    decoded.length === 0 ||
+    decoded.startsWith("/") ||
+    decoded.startsWith("\\") ||
+    decoded.includes("\\") ||
+    decoded.includes("\0")
+  ) {
+    return null;
+  }
+  const segments = baseFilePath
+    .split("/")
+    .slice(0, -1)
+    .filter((segment) => segment.length > 0);
+  for (const segment of decoded.split("/")) {
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") {
+      if (segments.length === 0) return null;
+      segments.pop();
+      continue;
+    }
+    segments.push(segment);
+  }
+  return segments.length === 0 ? null : segments.join("/");
+}
+
+function resolveMarkdownImageSrc(
+  baseFilePath: string,
+  src: string,
+): string | null {
+  if (
+    src.length === 0 ||
+    EXTERNAL_HREF_PATTERN.test(src) ||
+    src.startsWith("/")
+  ) {
+    return null;
+  }
+  const resolved = resolveWorkspacePath(
+    baseFilePath,
+    relativeTargetPath(src),
+  );
+  return resolved === null ? null : previewUrlForPath(resolved);
+}
+
+function resolveMarkdownLink(
+  baseFilePath: string,
+  href: string,
+): WorkspaceMarkdownLinkResolution {
+  if (href.startsWith("#")) {
+    return { kind: "anchor", href };
+  }
+  if (href.length === 0) {
+    return { kind: "other", href };
+  }
+  if (EXTERNAL_HREF_PATTERN.test(href)) {
+    return { kind: "external" };
+  }
+  if (href.startsWith("/") || href.startsWith("?")) {
+    return { kind: "other", href };
+  }
+  const pathPart = relativeTargetPath(href);
+  if (pathPart.length === 0) {
+    return { kind: "other", href };
+  }
+  const resolved = resolveWorkspacePath(baseFilePath, pathPart);
+  if (resolved === null) {
+    return { kind: "other", href };
+  }
+  return {
+    kind: "workspace",
+    href: `/agents/${encodeURIComponent(agentId.value)}/files?path=${encodeURIComponent(resolved)}`,
+    workspacePath: resolved,
+  };
 }
 
 function formatFileSize(bytes: number): string {
@@ -223,6 +328,7 @@ async function loadFile(path: string): Promise<void> {
   fileError.value = null;
   fileMetadata.value = null;
   previewImageUrl.value = null;
+  markdownHtml.value = null;
   try {
     const metadata = await apiRequest<WorkspaceFileMetadataResponse>(
       fileUrl(path),
@@ -230,6 +336,29 @@ async function loadFile(path: string): Promise<void> {
     if (seq !== fileGeneration) return;
     fileMetadata.value = metadata;
     if (
+      metadata.status === "ready" &&
+      metadata.previewType === "markdown" &&
+      typeof metadata.content === "string"
+    ) {
+      let needsPreviewTicket = false;
+      const html = renderWorkspaceMarkdown(metadata.content, {
+        resolveImageSrc: (src) => {
+          const resolved = resolveMarkdownImageSrc(metadata.path, src);
+          if (resolved !== null) needsPreviewTicket = true;
+          return resolved;
+        },
+        resolveLink: (href) => resolveMarkdownLink(metadata.path, href),
+      });
+      if (needsPreviewTicket) {
+        try {
+          await ensurePreviewTicket();
+        } catch {
+          // 票据签发失败时仍展示 Markdown 文本，相对图片会因缺少 cookie 无法加载。
+        }
+        if (seq !== fileGeneration) return;
+      }
+      markdownHtml.value = html;
+    } else if (
       metadata.status === "ready" &&
       metadata.previewType === "image" &&
       metadata.previewUrl !== undefined
@@ -242,20 +371,65 @@ async function loadFile(path: string): Promise<void> {
   } catch (caught) {
     if (seq !== fileGeneration) return;
     fileMetadata.value = null;
+    markdownHtml.value = null;
     fileError.value = describeError(caught, "无法加载文件。");
     fileStatus.value = "error";
   }
 }
 
-function selectFile(entry: WorkspaceEntry): void {
-  selectedPath.value = entry.path;
+function openWorkspacePath(path: string): void {
+  selectedPath.value = path;
   treeOpen.value = false;
-  void loadFile(entry.path);
+  void loadFile(path);
+}
+
+function selectFile(entry: WorkspaceEntry): void {
+  openWorkspacePath(entry.path);
 }
 
 function retryFile(): void {
   if (selectedPath.value === null) return;
   void loadFile(selectedPath.value);
+}
+
+function handleMarkdownClick(event: MouseEvent): void {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  const anchor = target.closest("a");
+  if (anchor === null) return;
+
+  const workspacePath = anchor.getAttribute("data-workspace-link");
+  if (workspacePath !== null && workspacePath.length > 0) {
+    event.preventDefault();
+    openWorkspacePath(workspacePath);
+    return;
+  }
+
+  const href = anchor.getAttribute("href");
+  if (href === null || !href.startsWith("#")) return;
+  event.preventDefault();
+  if (href.length <= 1) return;
+
+  let sectionId = href.slice(1);
+  try {
+    sectionId = decodeURIComponent(sectionId);
+  } catch {
+    // 保留原始片段标识。
+  }
+  const container = markdownContainer.value;
+  if (container !== null) {
+    const elements = Array.from(container.querySelectorAll("[id]"));
+    const section =
+      elements.find((element) => element.id === sectionId) ??
+      elements.find((element) => element.id === sectionId.toLowerCase());
+    if (section !== undefined && typeof section.scrollIntoView === "function") {
+      section.scrollIntoView({ block: "start" });
+    }
+  }
+  if (window.location.hash !== href) {
+    const base = `${window.location.pathname}${window.location.search}`;
+    window.history.replaceState(window.history.state, "", `${base}${href}`);
+  }
 }
 
 function resetState(): void {
@@ -269,6 +443,7 @@ function resetState(): void {
   fileMetadata.value = null;
   fileError.value = null;
   previewImageUrl.value = null;
+  markdownHtml.value = null;
   previewTicketExpiresAt = 0;
 }
 
@@ -524,6 +699,18 @@ watch(
               data-preview-image
             />
           </div>
+          <div
+            v-else-if="
+              fileMetadata !== null &&
+              fileMetadata.previewType === 'markdown' &&
+              markdownHtml !== null
+            "
+            ref="markdownContainer"
+            class="files-markdown chat-markdown"
+            data-preview-markdown
+            @click="handleMarkdownClick"
+            v-html="markdownHtml"
+          ></div>
           <div
             v-else-if="fileMetadata !== null"
             class="files-preview-placeholder"

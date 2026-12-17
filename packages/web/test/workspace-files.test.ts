@@ -567,3 +567,201 @@ describe("WorkspaceFilesView 预览", () => {
     ).toBe(0);
   });
 });
+
+describe("WorkspaceFilesView Markdown 预览", () => {
+  const markdownEntries = [
+    {
+      name: "readme.md",
+      path: "readme.md",
+      type: "file",
+      size: 200,
+      previewType: "markdown",
+    },
+    {
+      name: "docs",
+      path: "docs",
+      type: "directory",
+    },
+  ];
+
+  it("安全渲染 Markdown，相对图片使用受限地址，锚点与外部链接属性正确", async () => {
+    const content = [
+      "# 指南",
+      "",
+      "正文 **加粗**",
+      "",
+      '<script>alert("x")</script>',
+      "",
+      "![示意图](images/pic.png)",
+      "",
+      "[下一节](#next)",
+      "",
+      "## Next",
+      "",
+      "[外部站点](https://example.com)",
+    ].join("\n");
+    const fetchMock = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": jsonResponse({
+        path: "",
+        entries: markdownEntries,
+      }),
+      "/api/agents/demo/workspace/file?path=readme.md": jsonResponse({
+        path: "readme.md",
+        name: "readme.md",
+        size: 200,
+        previewType: "markdown",
+        status: "ready",
+        content,
+      }),
+      "/api/agents/demo/workspace/preview-ticket": jsonResponse({
+        expiresAt: "2099-01-01T00:00:00.000Z",
+      }),
+    });
+    const { wrapper, router } = await mountFiles();
+
+    await wrapper.find('[data-tree-file="readme.md"]').trigger("click");
+    await flushPromises();
+
+    const markdown = wrapper.find("[data-preview-markdown]");
+    expect(markdown.exists()).toBe(true);
+    expect(markdown.find("h1").text()).toBe("指南");
+    expect(markdown.find("#next").exists()).toBe(true);
+    expect(markdown.html()).toContain("<strong>加粗</strong>");
+    expect(markdown.html()).not.toContain("<script>");
+    expect(markdown.text()).toContain('<script>alert("x")</script>');
+
+    const image = markdown.find('img[alt="示意图"]');
+    expect(image.exists()).toBe(true);
+    expect(image.attributes("src")).toBe(
+      "/api/agents/demo/workspace/preview/images/pic.png",
+    );
+    const ticketCall = fetchMock.mock.calls.find(
+      ([input]) =>
+        String(input) === "/api/agents/demo/workspace/preview-ticket",
+    );
+    expect(ticketCall).toBeDefined();
+    expect(ticketCall?.[1]?.method).toBe("POST");
+    expect(
+      countCalls(
+        fetchMock,
+        "/api/agents/demo/workspace/preview-ticket",
+      ),
+    ).toBe(1);
+
+    const links = markdown.findAll("a");
+    const anchor = links.find((link) => link.text() === "下一节");
+    expect(anchor).toBeDefined();
+    expect(anchor?.attributes("href")).toBe("#next");
+    expect(anchor?.attributes("target")).toBeUndefined();
+
+    const external = links.find((link) => link.text() === "外部站点");
+    expect(external).toBeDefined();
+    expect(external?.attributes("href")).toBe("https://example.com");
+    expect(external?.attributes("target")).toBe("_blank");
+    expect(external?.attributes("rel")).toContain("noopener");
+
+    await anchor!.trigger("click");
+    expect(window.location.hash).toBe("#next");
+    expect(router.currentRoute.value.path).toBe("/agents/demo/files");
+    window.history.replaceState({}, "", "/");
+  });
+
+  it("相对路径文件链接在当前预览页打开目标文件，不支持目标显示暂不支持预览", async () => {
+    const fetchMock = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": jsonResponse({
+        path: "",
+        entries: markdownEntries,
+      }),
+      "/api/agents/demo/workspace/file?path=readme.md": jsonResponse({
+        path: "readme.md",
+        name: "readme.md",
+        size: 80,
+        previewType: "markdown",
+        status: "ready",
+        content: "[目标指南](docs/guide.md)",
+      }),
+      "/api/agents/demo/workspace/file?path=docs%2Fguide.md": jsonResponse({
+        path: "docs/guide.md",
+        name: "guide.md",
+        size: 120,
+        previewType: "markdown",
+        status: "ready",
+        content:
+          "# 目标指南\n\n目标正文\n\n![配图](images/a.png)\n\n[压缩包](archive.zip)",
+      }),
+      "/api/agents/demo/workspace/preview-ticket": jsonResponse({
+        expiresAt: "2099-01-01T00:00:00.000Z",
+      }),
+      "/api/agents/demo/workspace/file?path=docs%2Farchive.zip": jsonResponse({
+        path: "docs/archive.zip",
+        name: "archive.zip",
+        size: 2048,
+        previewType: "unsupported",
+        status: "unsupported",
+      }),
+    });
+    const { wrapper, router } = await mountFiles();
+
+    await wrapper.find('[data-tree-file="readme.md"]').trigger("click");
+    await flushPromises();
+
+    const guideLink = wrapper
+      .findAll("[data-preview-markdown] a")
+      .find((link) => link.text() === "目标指南");
+    expect(guideLink).toBeDefined();
+    expect(guideLink?.attributes("href")).toBe(
+      "/agents/demo/files?path=docs%2Fguide.md",
+    );
+    expect(guideLink?.attributes("target")).toBeUndefined();
+    await guideLink!.trigger("click");
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe("/agents/demo/files");
+    expect(wrapper.find("[data-current-path]").text()).toBe("docs/guide.md");
+    expect(wrapper.find("[data-preview-markdown]").text()).toContain(
+      "目标正文",
+    );
+    expect(
+      wrapper
+        .find('[data-preview-markdown] img[alt="配图"]')
+        .attributes("src"),
+    ).toBe("/api/agents/demo/workspace/preview/docs/images/a.png");
+    expect(
+      countCalls(
+        fetchMock,
+        "/api/agents/demo/workspace/preview-ticket",
+      ),
+    ).toBe(1);
+    expect(
+      countCalls(
+        fetchMock,
+        "/api/agents/demo/workspace/file?path=docs%2Fguide.md",
+      ),
+    ).toBe(1);
+
+    const zipLink = wrapper
+      .findAll("[data-preview-markdown] a")
+      .find((link) => link.text() === "压缩包");
+    expect(zipLink).toBeDefined();
+    await zipLink!.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[data-current-path]").text()).toBe(
+      "docs/archive.zip",
+    );
+    const unsupported = wrapper.find("[data-preview-unsupported]");
+    expect(unsupported.exists()).toBe(true);
+    expect(unsupported.text()).toContain("archive.zip");
+    expect(unsupported.text()).toContain("2 KB");
+    expect(unsupported.text()).toContain("暂不支持预览");
+    expect(wrapper.find("[data-preview-markdown]").exists()).toBe(false);
+    expect(
+      countCalls(
+        fetchMock,
+        "/api/agents/demo/workspace/file?path=docs%2Farchive.zip",
+      ),
+    ).toBe(1);
+  });
+});

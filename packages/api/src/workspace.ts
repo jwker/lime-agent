@@ -1,5 +1,5 @@
 import type { Stats } from "node:fs";
-import { readFile, readdir, realpath, stat } from "node:fs/promises";
+import { open, readdir, realpath, stat, type FileHandle } from "node:fs/promises";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import {
   agentDir,
@@ -96,6 +96,7 @@ export interface WorkspaceFileMetadata {
   status: WorkspaceFileStatus;
   previewUrl?: string;
   limitBytes?: number;
+  content?: string;
 }
 
 export interface WorkspacePreviewFile {
@@ -440,6 +441,41 @@ export async function listWorkspaceDirectory(
   return { path: target.normalized, entries };
 }
 
+async function readWorkspaceFileWithinLimit(
+  target: ResolvedWorkspaceTarget,
+  limitBytes: number,
+): Promise<Buffer | null> {
+  let handle: FileHandle;
+  try {
+    handle = await open(target.targetReal, "r");
+  } catch (error) {
+    if (isErrno(error, "ENOENT") || isErrno(error, "ENOTDIR")) {
+      throw fileNotFound(target.normalized);
+    }
+    throw readFailed();
+  }
+  try {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    while (total <= limitBytes) {
+      const remaining = limitBytes + 1 - total;
+      const chunk = Buffer.alloc(remaining);
+      const { bytesRead } = await handle.read(chunk, 0, remaining, null);
+      if (bytesRead === 0) {
+        return Buffer.concat(chunks, total);
+      }
+      total += bytesRead;
+      if (total > limitBytes) return null;
+      chunks.push(chunk.subarray(0, bytesRead));
+    }
+    return null;
+  } catch {
+    throw readFailed();
+  } finally {
+    await handle.close().catch(() => {});
+  }
+}
+
 export async function getWorkspaceFileMetadata(
   ctx: CoreContext,
   agentId: string,
@@ -460,6 +496,13 @@ export async function getWorkspaceFileMetadata(
     previewType === "markdown" ? TEXT_PREVIEW_MAX_BYTES : ASSET_PREVIEW_MAX_BYTES;
   if (size > limitBytes) {
     return { ...base, status: "too_large", limitBytes };
+  }
+  if (previewType === "markdown") {
+    const body = await readWorkspaceFileWithinLimit(target, limitBytes);
+    if (body === null) {
+      return { ...base, status: "too_large", limitBytes };
+    }
+    return { ...base, status: "ready", content: body.toString("utf8") };
   }
   if (previewType === "image" || previewType === "html") {
     return {
@@ -490,16 +533,8 @@ export async function readWorkspacePreviewFile(
     throw previewTooLarge();
   }
 
-  let body: Buffer;
-  try {
-    body = await readFile(target.targetReal);
-  } catch (error) {
-    if (isErrno(error, "ENOENT") || isErrno(error, "ENOTDIR")) {
-      throw fileNotFound(target.normalized);
-    }
-    throw readFailed();
-  }
-  if (body.byteLength > limitBytes) {
+  const body = await readWorkspaceFileWithinLimit(target, limitBytes);
+  if (body === null) {
     throw previewTooLarge();
   }
 

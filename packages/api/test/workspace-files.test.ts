@@ -159,6 +159,28 @@ describe("workspace 文件元数据接口", () => {
     });
   });
 
+  it("Markdown 文件返回元数据与文本内容", async () => {
+    const ctx = await tempContext();
+    const workspace = await createDemoAgent(ctx);
+    const content = "# 指南\n\n正文内容\n";
+    await writeFile(join(workspace, "guide.md"), content, "utf8");
+    const app = createApiApp({ ctx, token: TOKEN });
+
+    const response = await app.request(fileUrl("guide.md"), {
+      headers: authHeaders(),
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      path: "guide.md",
+      name: "guide.md",
+      size: Buffer.byteLength(content, "utf8"),
+      previewType: "markdown",
+      status: "ready",
+      content,
+    });
+  });
+
   it("不支持的类型只返回元数据与状态，不返回预览地址", async () => {
     const ctx = await tempContext();
     const workspace = await createDemoAgent(ctx);

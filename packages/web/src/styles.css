@@ -8084,3 +8084,19 @@ kbd {
   color: var(--ink-3);
   font-size: 12px;
 }
+
+.files-markdown {
+  align-self: flex-start;
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.7;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.files-markdown img {
+  max-width: 100%;
+}
