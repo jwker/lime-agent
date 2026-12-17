@@ -214,20 +214,24 @@ describe("安全 Markdown 渲染", () => {
 });
 
 describe("对话路由", () => {
-  it("对话路由在详情路由之前注册", () => {
+  it("会话路由注册在 Agent 管理壳之前并保留详情子路由", () => {
     const chatIndex = appRoutes.findIndex(
       (route) => route.path === "/agents/:id/chat",
     );
     const sessionIndex = appRoutes.findIndex(
       (route) => route.path === "/agents/:id/chat/:sessionId",
     );
-    const detailIndex = appRoutes.findIndex(
-      (route) => route.path === "/agents/:id",
+    const agentsIndex = appRoutes.findIndex(
+      (route) => route.path === "/agents",
     );
     expect(chatIndex).toBeGreaterThanOrEqual(0);
     expect(sessionIndex).toBeGreaterThanOrEqual(0);
-    expect(chatIndex).toBeLessThan(detailIndex);
-    expect(sessionIndex).toBeLessThan(detailIndex);
+    expect(chatIndex).toBeLessThan(agentsIndex);
+    expect(sessionIndex).toBeLessThan(agentsIndex);
+    const agentsRoute = appRoutes[agentsIndex];
+    expect(
+      agentsRoute?.children?.find((route) => route.path === ":id")?.name,
+    ).toBe("agent-detail");
   });
 
   it("登录守卫覆盖对话页并保留返回地址", async () => {
@@ -283,7 +287,7 @@ describe("Agent 详情页入口", () => {
 
     const entry = wrapper.find("[data-chat-agent]");
     expect(entry.exists()).toBe(true);
-    expect(entry.text()).toBe("对话");
+    expect(entry.text()).toBe("会话");
     expect(entry.attributes("href")).toBe("/agents/demo/chat");
 
     await entry.trigger("click");

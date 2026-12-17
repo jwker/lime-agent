@@ -88,6 +88,7 @@ async function mountList(): Promise<{ wrapper: VueWrapper; router: Router }> {
 
 async function mountDetail(): Promise<{ wrapper: VueWrapper; router: Router }> {
   return mountView(AgentDetailView, "/agents/demo", [
+    { path: "/agents", component: { template: "<div>agents</div>" } },
     { path: "/agents/:id", component: AgentDetailView },
   ]);
 }
@@ -466,7 +467,7 @@ describe("详情页复制与归档", () => {
       "/api/agents/demo",
       expect.objectContaining({ method: "DELETE" }),
     );
-    expect(router.currentRoute.value.path).toBe("/");
+    expect(router.currentRoute.value.path).toBe("/agents");
   });
 
   it("归档失败时保留弹窗并展示错误", async () => {

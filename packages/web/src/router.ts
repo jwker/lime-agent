@@ -4,6 +4,8 @@ import AgentCreateView from "./views/AgentCreateView.vue";
 import AgentDetailView from "./views/AgentDetailView.vue";
 import AgentEditView from "./views/AgentEditView.vue";
 import AgentListView from "./views/AgentListView.vue";
+import AgentManagementEmptyView from "./views/AgentManagementEmptyView.vue";
+import AgentManagementView from "./views/AgentManagementView.vue";
 import ChatView from "./views/ChatView.vue";
 import LoginView from "./views/LoginView.vue";
 import WorkspaceFilesView from "./views/WorkspaceFilesView.vue";
@@ -21,16 +23,6 @@ export const routes: RouteRecordRaw[] = [
     component: AgentListView,
   },
   {
-    path: "/agents/new",
-    name: "agent-create",
-    component: AgentCreateView,
-  },
-  {
-    path: "/agents/:id/edit",
-    name: "agent-edit",
-    component: AgentEditView,
-  },
-  {
     path: "/agents/:id/chat",
     name: "agent-chat",
     component: ChatView,
@@ -46,9 +38,30 @@ export const routes: RouteRecordRaw[] = [
     component: WorkspaceFilesView,
   },
   {
-    path: "/agents/:id",
-    name: "agent-detail",
-    component: AgentDetailView,
+    path: "/agents",
+    component: AgentManagementView,
+    children: [
+      {
+        path: "",
+        name: "agents-empty",
+        component: AgentManagementEmptyView,
+      },
+      {
+        path: "new",
+        name: "agent-create",
+        component: AgentCreateView,
+      },
+      {
+        path: ":id/edit",
+        name: "agent-edit",
+        component: AgentEditView,
+      },
+      {
+        path: ":id",
+        name: "agent-detail",
+        component: AgentDetailView,
+      },
+    ],
   },
   {
     path: "/:pathMatch(.*)*",

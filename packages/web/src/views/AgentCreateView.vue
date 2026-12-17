@@ -9,10 +9,11 @@ import type {
   CreateAgentInput,
 } from "../api/types.js";
 import AgentForm from "../components/AgentForm.vue";
-import AppTopbar from "../components/AppTopbar.vue";
 import NoticeWarn from "../components/NoticeWarn.vue";
+import { useAgentShell } from "../composables/useAgentShell.js";
 
 const router = useRouter();
+const shell = useAgentShell();
 const meta = ref<AgentMeta | null>(null);
 const status = ref<"loading" | "ready" | "error">("loading");
 const loadError = ref<ErrorDescription | null>(null);
@@ -46,6 +47,7 @@ async function createAgent(payload: CreateAgentInput): Promise<void> {
       method: "POST",
       body: JSON.stringify(payload),
     });
+    await shell?.refreshAgents();
     await router.replace(
       `/agents/${encodeURIComponent(response.agent.config.id)}`,
     );
@@ -57,7 +59,7 @@ async function createAgent(payload: CreateAgentInput): Promise<void> {
 }
 
 function cancel(): void {
-  void router.push("/");
+  void router.push("/agents");
 }
 
 onMounted(() => {
@@ -70,32 +72,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="detail-page create-page">
-    <AppTopbar hide-brand>
-      <button
-        class="btn btn-sm topbar-back"
-        type="button"
-        aria-label="返回上一页"
-        title="返回上一页"
-        data-back
-        @click="router.back()"
-      >
-        <svg
-          width="17"
-          height="17"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M19 12H5M11 6l-6 6 6 6" />
-        </svg>
-      </button>
-    </AppTopbar>
-
+  <div class="agents-content create-page">
     <main class="detail-container">
       <div v-if="status === 'loading'" class="detail-card detail-state" role="status">
         正在加载表单配置…
@@ -106,7 +83,7 @@ onUnmounted(() => {
         <div v-if="loadError?.hint" class="page-hint">{{ loadError.hint }}</div>
         <div class="detail-actions">
           <button class="btn" type="button" @click="loadMeta">重试</button>
-          <RouterLink class="btn btn-ghost" to="/">返回列表</RouterLink>
+          <RouterLink class="btn btn-ghost" to="/agents">返回列表</RouterLink>
         </div>
       </div>
 

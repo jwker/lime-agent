@@ -5,10 +5,10 @@ import { apiRequest } from "../api/client.js";
 import { describeError, type ErrorDescription } from "../api/errors.js";
 import type { AgentDetail, AgentDetailResponse } from "../api/types.js";
 import AgentAvatar from "../components/AgentAvatar.vue";
-import AppTopbar from "../components/AppTopbar.vue";
 import ArchiveAgentDialog from "../components/ArchiveAgentDialog.vue";
 import CopyAgentDialog from "../components/CopyAgentDialog.vue";
 import NoticeWarn from "../components/NoticeWarn.vue";
+import { useAgentShell } from "../composables/useAgentShell.js";
 import { useCopyArchiveActions } from "../composables/useCopyArchiveActions.js";
 
 const KIND_LABELS: Record<string, string> = {
@@ -19,6 +19,7 @@ const KIND_LABELS: Record<string, string> = {
 
 const route = useRoute();
 const router = useRouter();
+const shell = useAgentShell();
 const agent = ref<AgentDetail | null>(null);
 const status = ref<"loading" | "ready" | "error">("loading");
 const error = ref<ErrorDescription | null>(null);
@@ -104,12 +105,14 @@ const {
   confirmArchive,
 } = useCopyArchiveActions({
   async onCopySuccess(copied) {
+    await shell?.refreshAgents();
     await router.replace(
       `/agents/${encodeURIComponent(copied.config.id)}`,
     );
   },
-  async onArchiveSuccess() {
-    await router.replace("/");
+  async onArchiveSuccess(target) {
+    shell?.removeAgent(target.id);
+    await router.replace("/agents");
   },
 });
 
@@ -127,32 +130,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="detail-page">
-    <AppTopbar hide-brand>
-      <button
-        class="btn btn-sm topbar-back"
-        type="button"
-        aria-label="返回上一页"
-        title="返回上一页"
-        data-back
-        @click="router.back()"
-      >
-        <svg
-          width="17"
-          height="17"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M19 12H5M11 6l-6 6 6 6" />
-        </svg>
-      </button>
-    </AppTopbar>
-
+  <div class="agents-content">
     <main class="detail-container">
       <div v-if="status === 'loading'" class="detail-card detail-state" role="status">
         正在加载 Agent 详情…
@@ -163,7 +141,7 @@ onUnmounted(() => {
         <div v-if="error?.hint" class="page-hint">{{ error.hint }}</div>
         <div class="detail-actions">
           <button class="btn" type="button" @click="load">重试</button>
-          <RouterLink class="btn btn-ghost" to="/">返回列表</RouterLink>
+          <RouterLink class="btn btn-ghost" to="/agents">返回列表</RouterLink>
         </div>
       </div>
 
@@ -184,7 +162,7 @@ onUnmounted(() => {
               :to="`/agents/${encodeURIComponent(agent.config.id)}/chat`"
               data-chat-agent
             >
-              对话
+              会话
             </RouterLink>
             <a
               class="btn btn-sm"

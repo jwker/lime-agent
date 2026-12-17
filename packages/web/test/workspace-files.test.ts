@@ -148,15 +148,19 @@ afterEach(() => {
 });
 
 describe("文件预览页路由与入口", () => {
-  it("文件预览路由在详情路由之前注册，并接入登录守卫保留 redirect", async () => {
+  it("文件预览路由注册在 Agent 管理壳之前，并接入登录守卫保留 redirect", async () => {
     const filesIndex = appRoutes.findIndex(
       (route) => route.path === "/agents/:id/files",
     );
-    const detailIndex = appRoutes.findIndex(
-      (route) => route.path === "/agents/:id",
+    const agentsIndex = appRoutes.findIndex(
+      (route) => route.path === "/agents",
     );
     expect(filesIndex).toBeGreaterThanOrEqual(0);
-    expect(filesIndex).toBeLessThan(detailIndex);
+    expect(filesIndex).toBeLessThan(agentsIndex);
+    const agentsRoute = appRoutes[agentsIndex];
+    expect(
+      agentsRoute?.children?.some((route) => route.path === ":id"),
+    ).toBe(true);
 
     window.localStorage.clear();
     window.history.replaceState({}, "", "/");
