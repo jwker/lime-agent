@@ -201,7 +201,7 @@ describe("文件预览页路由与入口", () => {
   it("对话页会话侧边栏顶部提供文件入口", async () => {
     mockFetch({
       "/api/agents/demo": jsonResponse(agentDetailResponse),
-      "/api/agents/demo/chat/sessions": jsonResponse({ sessions: [] }),
+      "/api/chat/sessions": jsonResponse({ sessions: [] }),
     });
     const router = createRouter({
       history: createMemoryHistory(),

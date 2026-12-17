@@ -1719,7 +1719,7 @@ body.avatars-mark .avatar.has-img svg {
   background: currentColor;
 }
 
-.chat-session-time {
+.chat-session-agent {
   font-size: 11px;
   color: var(--ink-3);
 }
@@ -4092,7 +4092,7 @@ kbd {
   }
 }
 
-.chat-session-time {
+.chat-session-agent {
   color: var(--muted);
   font-size: 10.5px;
 }
@@ -6146,7 +6146,7 @@ kbd {
   animation: pulse-dot 1.4s ease-in-out infinite;
 }
 
-.chat-session-time {
+.chat-session-agent {
   color: var(--ink-3);
   font-size: 10.5px;
 }

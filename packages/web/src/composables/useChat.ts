@@ -82,9 +82,13 @@ export function useChat() {
     retryableErrorIds.value = [...retryableErrorIds.value, errorId];
   }
 
-  function updateSessionRunning(sessionId: string, isRunning: boolean): void {
+  function updateSessionRunning(
+    agentId: string,
+    sessionId: string,
+    isRunning: boolean,
+  ): void {
     const index = sessions.value.findIndex(
-      (session) => session.id === sessionId,
+      (session) => session.agent.id === agentId && session.id === sessionId,
     );
     if (index === -1) return;
     const current = sessions.value[index];
@@ -111,6 +115,7 @@ export function useChat() {
   }
 
   function applyHistoryReady(
+    agentId: string,
     sessionId: string,
     response: ChatHistoryResponse,
   ): void {
@@ -119,10 +124,11 @@ export function useChat() {
     nextCursor.value = response.nextCursor ?? null;
     running.value = response.running;
     historyStatus.value = "ready";
-    updateSessionRunning(sessionId, response.running);
+    updateSessionRunning(agentId, sessionId, response.running);
   }
 
   function applyFinishedHistory(
+    agentId: string,
     sessionId: string,
     response: ChatHistoryResponse,
   ): void {
@@ -140,7 +146,7 @@ export function useChat() {
     historyItems.value = response.items;
     nextCursor.value = response.nextCursor ?? null;
     historyStatus.value = "ready";
-    updateSessionRunning(sessionId, false);
+    updateSessionRunning(agentId, sessionId, false);
   }
 
   function startRunningPoll(agentId: string, sessionId: string): void {
@@ -166,18 +172,18 @@ export function useChat() {
         );
         if (!isCurrent()) return;
         if (response.running) {
-          updateSessionRunning(sessionId, true);
+          updateSessionRunning(agentId, sessionId, true);
           schedule();
           return;
         }
-        applyFinishedHistory(sessionId, response);
+        applyFinishedHistory(agentId, sessionId, response);
       } catch (caught) {
         if (!isCurrent()) return;
         if (isTerminalRequestError(caught)) {
           stopRunningPoll();
           running.value = false;
           stopping.value = false;
-          updateSessionRunning(sessionId, false);
+          updateSessionRunning(agentId, sessionId, false);
           appendRequestError(
             caught,
             "无法更新会话运行状态。",
@@ -192,13 +198,13 @@ export function useChat() {
     schedule();
   }
 
-  async function loadSessions(agentId: string): Promise<void> {
+  async function loadSessions(): Promise<void> {
     const seq = ++sessionsSeq;
     sessionsStatus.value = "loading";
     sessionsError.value = null;
     try {
       const response = await apiRequest<ChatSessionsResponse>(
-        `/api/agents/${encodeURIComponent(agentId)}/chat/sessions`,
+        "/api/chat/sessions",
       );
       if (seq !== sessionsSeq) return;
       sessions.value = response.sessions;
@@ -236,7 +242,7 @@ export function useChat() {
         chatHistoryPath(agentId, sessionId),
       );
       if (seq !== historySeq) return;
-      applyHistoryReady(sessionId, response);
+      applyHistoryReady(agentId, sessionId, response);
       if (response.running && activeStreamView !== viewSeq) {
         startRunningPoll(agentId, sessionId);
       }
@@ -276,7 +282,7 @@ export function useChat() {
       earlierStatus.value = "idle";
       if (response.running && activeStreamView !== view) {
         running.value = true;
-        updateSessionRunning(sessionId, true);
+        updateSessionRunning(agentId, sessionId, true);
         startRunningPoll(agentId, sessionId);
       }
     } catch (caught) {
@@ -379,7 +385,7 @@ export function useChat() {
         historyStatus.value = "ready";
         historyError.value = null;
         upsertItem(event.userItem);
-        updateSessionRunning(event.sessionId, true);
+        updateSessionRunning(context.agentId, event.sessionId, true);
         if (
           context.requestedSessionId === null ||
           context.requestedSessionId !== event.sessionId
@@ -407,10 +413,10 @@ export function useChat() {
         sending.value = false;
         stopping.value = false;
         if (endedSessionId !== null) {
-          updateSessionRunning(endedSessionId, false);
+          updateSessionRunning(context.agentId, endedSessionId, false);
         }
         if (context.requestedSessionId === null) {
-          void loadSessions(context.agentId);
+          void loadSessions();
         }
         break;
       }
@@ -459,7 +465,7 @@ export function useChat() {
       if (viewSeq !== streamView) return;
       if (isTerminalRequestError(caught)) {
         running.value = false;
-        updateSessionRunning(sessionId, false);
+        updateSessionRunning(agentId, sessionId, false);
         appendRequestError(
           caught,
           "无法获取会话运行状态。",
@@ -474,11 +480,11 @@ export function useChat() {
     if (viewSeq !== streamView) return;
     if (response.running) {
       running.value = true;
-      updateSessionRunning(sessionId, true);
+      updateSessionRunning(agentId, sessionId, true);
       startRunningPoll(agentId, sessionId);
       return;
     }
-    applyFinishedHistory(sessionId, response);
+    applyFinishedHistory(agentId, sessionId, response);
   }
 
   async function sendMessage(
@@ -504,7 +510,7 @@ export function useChat() {
     sending.value = true;
     running.value = true;
     if (sessionId !== null) {
-      updateSessionRunning(sessionId, true);
+      updateSessionRunning(agentId, sessionId, true);
     }
 
     let streamSessionId: string | null = sessionId;
@@ -530,10 +536,10 @@ export function useChat() {
               if (event.type === "turn_end") {
                 const endedSessionId = streamSessionId ?? requestedSessionId;
                 if (endedSessionId !== null) {
-                  updateSessionRunning(endedSessionId, false);
+                  updateSessionRunning(agentId, endedSessionId, false);
                 }
                 if (requestedSessionId === null) {
-                  void loadSessions(agentId);
+                  void loadSessions();
                 }
                 if (token === streamToken) {
                   sending.value = false;
@@ -574,7 +580,7 @@ export function useChat() {
           );
           running.value = false;
           if (sessionId !== null) {
-            updateSessionRunning(sessionId, false);
+            updateSessionRunning(agentId, sessionId, false);
           }
         }
       } else if (interrupted && viewSeq === streamView) {

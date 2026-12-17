@@ -4,6 +4,7 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 import { apiRequest } from "../api/client.js";
 import { describeError, type ErrorDescription } from "../api/errors.js";
 import type { AgentConfig, AgentDetailResponse } from "../api/types.js";
+import type { ChatSessionSummary } from "../api/chat-types.js";
 import ChatComposer from "../components/ChatComposer.vue";
 import ChatMessageList from "../components/ChatMessageList.vue";
 import ChatSessionSidebar from "../components/ChatSessionSidebar.vue";
@@ -100,18 +101,20 @@ async function loadAgent(id: string): Promise<void> {
   }
 }
 
-async function openSession(id: string): Promise<void> {
+async function openSession(session: ChatSessionSummary): Promise<void> {
   sidebarOpen.value = false;
-  if (sessionId.value === id) return;
+  if (agentId.value === session.agent.id && sessionId.value === session.id) {
+    return;
+  }
   await router.replace(
-    `/agents/${encodeURIComponent(agentId.value)}/chat/${encodeURIComponent(id)}`,
+    `/agents/${encodeURIComponent(session.agent.id)}/chat/${encodeURIComponent(session.id)}`,
   );
 }
 
 async function startNewSession(): Promise<void> {
   sidebarOpen.value = false;
   if (isNewSession.value) {
-    void loadSessions(agentId.value);
+    void loadSessions();
     return;
   }
   await router.replace({
@@ -190,7 +193,7 @@ watch(
     }
     sidebarOpen.value = false;
     if (sid !== null) rememberLastSession(id, sid);
-    const sessionsLoaded = loadSessions(id);
+    const sessionsLoaded = loadSessions();
     if (sid === null) {
       clearHistory();
       if (!isNewSession.value) {
@@ -202,12 +205,15 @@ watch(
           ) {
             return;
           }
+          const agentSessions = sessions.value.filter(
+            (session) => session.agent.id === id,
+          );
           const rememberedId = readLastSession(id);
           const target =
             (rememberedId === null
               ? undefined
-              : sessions.value.find((session) => session.id === rememberedId)) ??
-            sessions.value[0];
+              : agentSessions.find((session) => session.id === rememberedId)) ??
+            agentSessions[0];
           if (target === undefined) return;
           void router.replace(
             `/agents/${encodeURIComponent(id)}/chat/${encodeURIComponent(target.id)}`,
@@ -259,7 +265,7 @@ onUnmounted(() => {
           :current-session-id="sessionId"
           @new-session="startNewSession"
           @select="openSession"
-          @retry="loadSessions(agentId)"
+          @retry="loadSessions()"
           @close="sidebarOpen = false"
         />
       </aside>

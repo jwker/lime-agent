@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import {
   ChatService,
   LimeError,
+  listAllChatSessions,
   listChatSessions,
   PiSdkDriver,
   readChatHistory,
@@ -34,6 +35,11 @@ export function registerChatRoutes(
 
   const isRunning = (agentId: string, sessionId: string): boolean =>
     service.isRunning(agentId, sessionId);
+
+  app.get("/api/chat/sessions", async (c) => {
+    const sessions = await listAllChatSessions(ctx, { isRunning });
+    return c.json({ sessions });
+  });
 
   app.get("/api/agents/:id/chat/sessions", async (c) => {
     const sessions = await listChatSessions(ctx, c.req.param("id"), {

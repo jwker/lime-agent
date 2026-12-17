@@ -46,9 +46,23 @@ const agentDetailResponse = {
   },
 };
 
+const demoAgent = { id: "demo", name: "演示 Agent" };
+
 const sessions = [
-  { id: "s2", name: "第二个会话", createdAt: "2026-12-15T09:30:00" },
-  { id: "s1", name: "第一个会话", createdAt: "2026-12-14T08:00:00" },
+  {
+    id: "s2",
+    name: "第二个会话",
+    createdAt: "2026-12-15T09:30:00",
+    running: false,
+    agent: demoAgent,
+  },
+  {
+    id: "s1",
+    name: "第一个会话",
+    createdAt: "2026-12-14T08:00:00",
+    running: false,
+    agent: demoAgent,
+  },
 ];
 
 const historyItems = [
@@ -137,7 +151,7 @@ async function mountChat(path: string): Promise<{
 function standardHandlers(): Record<string, FetchHandler | Response> {
   return {
     "/api/agents/demo": jsonResponse(agentDetailResponse),
-    "/api/agents/demo/chat/sessions": jsonResponse({ sessions }),
+    "/api/chat/sessions": jsonResponse({ sessions }),
     "/api/agents/demo/chat/sessions/s1/messages": jsonResponse({
       items: historyItems,
       running: false,
@@ -320,7 +334,7 @@ describe("对话页骨架与会话侧栏", () => {
     });
     mockFetch({
       "/api/agents/demo": jsonResponse(agentDetailResponse),
-      "/api/agents/demo/chat/sessions": () => pendingSessions,
+      "/api/chat/sessions": () => pendingSessions,
     });
     const router = createRouter({
       history: createMemoryHistory(),
@@ -343,27 +357,27 @@ describe("对话页骨架与会话侧栏", () => {
     expect(wrapper.findAll(".chat-session-item")).toHaveLength(2);
   });
 
-  it("会话列表显示名称与创建时间，空列表显示提示", async () => {
+  it("会话列表显示名称与所属 Agent 副标题且不显示创建时间，空列表显示提示", async () => {
     mockFetch({
       "/api/agents/demo": jsonResponse(agentDetailResponse),
-      "/api/agents/demo/chat/sessions": jsonResponse({ sessions }),
+      "/api/chat/sessions": jsonResponse({ sessions }),
     });
     const { wrapper } = await mountChat("/agents/demo/chat?new=1");
 
     const items = wrapper.findAll(".chat-session-item");
     expect(items).toHaveLength(2);
     expect(items[0].find(".chat-session-name").text()).toBe("第二个会话");
-    expect(items[0].find(".chat-session-time").text()).toBe(
-      "2026-12-15 09:30",
-    );
+    expect(items[0].find(".chat-session-agent").text()).toBe("演示 Agent");
+    expect(items[0].find(".chat-session-time").exists()).toBe(false);
+    expect(items[0].text()).not.toContain("2026-12-15");
     expect(items[1].find(".chat-session-name").text()).toBe("第一个会话");
-    expect(items[1].find(".chat-session-time").text()).toBe(
-      "2026-12-14 08:00",
-    );
+    expect(items[1].find(".chat-session-agent").text()).toBe("演示 Agent");
+    expect(items[1].find(".chat-session-time").exists()).toBe(false);
+    expect(items[1].text()).not.toContain("2026-12-14");
 
     mockFetch({
       "/api/agents/demo": jsonResponse(agentDetailResponse),
-      "/api/agents/demo/chat/sessions": jsonResponse({ sessions: [] }),
+      "/api/chat/sessions": jsonResponse({ sessions: [] }),
     });
     const empty = await mountChat("/agents/demo/chat?new=1");
     expect(empty.wrapper.findAll(".chat-session-item")).toHaveLength(0);
@@ -373,11 +387,153 @@ describe("对话页骨架与会话侧栏", () => {
     );
   });
 
+  it("会话列表展示所有 Agent 的会话、所属 Agent 副标题与运行中标记", async () => {
+    const allSessions = [
+      {
+        id: "other-running",
+        name: "别家运行中",
+        createdAt: "2026-12-16T11:00:00",
+        running: true,
+        agent: { id: "other", name: "其他 Agent" },
+      },
+      ...sessions,
+    ];
+    const fetchMock = mockFetch({
+      ...standardHandlers(),
+      "/api/chat/sessions": jsonResponse({ sessions: allSessions }),
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+
+    const items = wrapper.findAll(".chat-session-item");
+    expect(items).toHaveLength(3);
+    expect(items[0].find(".chat-session-name").text()).toBe("别家运行中");
+    expect(items[0].find(".chat-session-agent").text()).toBe("其他 Agent");
+    expect(items[0].text()).not.toContain("2026-12-16");
+    expect(items[0].find("[data-session-running]").exists()).toBe(true);
+    expect(items[0].attributes("data-session-agent-id")).toBe("other");
+    expect(items[1].find(".chat-session-agent").text()).toBe("演示 Agent");
+    expect(items[1].find("[data-session-running]").exists()).toBe(false);
+    expect(countCalls(fetchMock, "/api/chat/sessions")).toBe(1);
+    expect(
+      fetchMock.mock.calls.some(
+        ([input]) => String(input) === "/api/agents/demo/chat/sessions",
+      ),
+    ).toBe(false);
+  });
+
+  it("当前会话高亮按 Agent id 与会话 id 组合判定", async () => {
+    mockFetch({
+      ...standardHandlers(),
+      "/api/chat/sessions": jsonResponse({
+        sessions: [
+          {
+            id: "s1",
+            name: "其他 Agent 同名会话",
+            createdAt: "2026-12-16T11:00:00",
+            running: false,
+            agent: { id: "other", name: "其他 Agent" },
+          },
+          {
+            id: "s1",
+            name: "第一个会话",
+            createdAt: "2026-12-14T08:00:00",
+            running: false,
+            agent: demoAgent,
+          },
+        ],
+      }),
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+
+    const active = wrapper.findAll(".chat-session-item.is-active");
+    expect(active).toHaveLength(1);
+    expect(active[0]!.find(".chat-session-name").text()).toBe("第一个会话");
+    expect(active[0]!.attributes("data-session-agent-id")).toBe("demo");
+    expect(
+      wrapper
+        .find('[data-session-agent-id="other"][data-session-id="s1"]')
+        .classes(),
+    ).not.toContain("is-active");
+  });
+
+  it("点击其他 Agent 的会话切换 Agent 并加载该会话历史", async () => {
+    const otherConfig = {
+      ...agentConfig,
+      id: "other",
+      name: "其他 Agent",
+    };
+    const fetchMock = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/other": jsonResponse({
+        agent: {
+          config: otherConfig,
+          unknownFields: {},
+          warnings: [],
+        },
+      }),
+      "/api/chat/sessions": jsonResponse({
+        sessions: [
+          {
+            id: "s1",
+            name: "其他 Agent 的会话",
+            createdAt: "2026-12-16T11:00:00",
+            running: false,
+            agent: { id: "other", name: "其他 Agent" },
+          },
+          {
+            id: "s2",
+            name: "第二个会话",
+            createdAt: "2026-12-15T09:30:00",
+            running: false,
+            agent: demoAgent,
+          },
+        ],
+      }),
+      "/api/agents/demo/chat/sessions/s2/messages": jsonResponse({
+        items: [
+          {
+            type: "assistant_message",
+            id: "a2",
+            text: "第二个会话的回答",
+          },
+        ],
+        running: false,
+      }),
+      "/api/agents/other/chat/sessions/s1/messages": jsonResponse({
+        items: [
+          {
+            type: "assistant_message",
+            id: "a-other",
+            text: "其他 Agent 的回答",
+          },
+        ],
+        running: false,
+      }),
+    });
+    const { wrapper, router } = await mountChat("/agents/demo/chat/s2");
+
+    await wrapper
+      .find('[data-session-agent-id="other"][data-session-id="s1"]')
+      .trigger("click");
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe("/agents/other/chat/s1");
+    expect(wrapper.text()).toContain("其他 Agent 的回答");
+    expect(wrapper.text()).not.toContain("第二个会话的回答");
+    const active = wrapper.find(".chat-session-item.is-active");
+    expect(active.attributes("data-session-agent-id")).toBe("other");
+    expect(active.find(".chat-session-name").text()).toBe("其他 Agent 的会话");
+    expect(countCalls(fetchMock, "/api/agents/other")).toBe(1);
+    expect(
+      countCalls(fetchMock, "/api/agents/other/chat/sessions/s1/messages"),
+    ).toBe(1);
+  });
+
   it("会话列表失败时显示原因并可重试", async () => {
     let fail = true;
     const fetchMock = mockFetch({
       "/api/agents/demo": jsonResponse(agentDetailResponse),
-      "/api/agents/demo/chat/sessions": () =>
+      "/api/chat/sessions": () =>
         fail
           ? jsonResponse(
               {
@@ -395,13 +551,13 @@ describe("对话页骨架与会话侧栏", () => {
 
     expect(wrapper.text()).toContain("会话目录读取失败。");
     expect(wrapper.text()).toContain("请检查数据目录权限。");
-    expect(countCalls(fetchMock, "/api/agents/demo/chat/sessions")).toBe(1);
+    expect(countCalls(fetchMock, "/api/chat/sessions")).toBe(1);
 
     fail = false;
     await wrapper.find("[data-retry-sessions]").trigger("click");
     await flushPromises();
 
-    expect(countCalls(fetchMock, "/api/agents/demo/chat/sessions")).toBe(2);
+    expect(countCalls(fetchMock, "/api/chat/sessions")).toBe(2);
     expect(wrapper.findAll(".chat-session-item")).toHaveLength(2);
   });
 
@@ -429,7 +585,7 @@ describe("对话页骨架与会话侧栏", () => {
     };
     const fetchMock = mockFetch({
       "/api/agents/demo": jsonResponse(agentDetailResponse),
-      "/api/agents/demo/chat/sessions": jsonResponse({ sessions }),
+      "/api/chat/sessions": jsonResponse({ sessions }),
       "/api/agents/demo/chat/sessions/s1/messages": historyHandler,
     });
     const router = createRouter({
@@ -505,7 +661,7 @@ describe("对话页骨架与会话侧栏", () => {
     };
     const fetchMock = mockFetch({
       "/api/agents/demo": jsonResponse(agentDetailResponse),
-      "/api/agents/demo/chat/sessions": jsonResponse({ sessions }),
+      "/api/chat/sessions": jsonResponse({ sessions }),
       "/api/agents/demo/chat/sessions/s1/messages": jsonResponse({
         items: historyBySession.s1,
         running: false,
@@ -518,7 +674,7 @@ describe("对话页骨架与会话侧栏", () => {
     const { wrapper, router } = await mountChat("/agents/demo/chat/s1");
     expect(wrapper.text()).toContain("请解释");
     expect(
-      countCalls(fetchMock, "/api/agents/demo/chat/sessions"),
+      countCalls(fetchMock, "/api/chat/sessions"),
     ).toBe(1);
 
     await wrapper.find('[data-session-id="s2"]').trigger("click");
@@ -531,7 +687,7 @@ describe("对话页骨架与会话侧栏", () => {
     expect(wrapper.text()).toContain("第二个会话的回答");
     expect(wrapper.find(".chat-session-item.is-active").attributes("data-session-id")).toBe("s2");
     expect(
-      countCalls(fetchMock, "/api/agents/demo/chat/sessions"),
+      countCalls(fetchMock, "/api/chat/sessions"),
     ).toBe(2);
 
     router.back();
@@ -541,7 +697,7 @@ describe("对话页骨架与会话侧栏", () => {
 
     expect(router.currentRoute.value.path).toBe("/");
     expect(
-      countCalls(fetchMock, "/api/agents/demo/chat/sessions"),
+      countCalls(fetchMock, "/api/chat/sessions"),
     ).toBe(2);
 
     const refreshed = await mountChat("/agents/demo/chat/s2");
@@ -611,7 +767,7 @@ describe("对话页骨架与会话侧栏", () => {
     );
     expect(wrapper.findAll(".chat-row")).toHaveLength(0);
     expect(document.activeElement).not.toBe(wrapper.find("textarea").element);
-    expect(countCalls(fetchMock, "/api/agents/demo/chat/sessions")).toBe(2);
+    expect(countCalls(fetchMock, "/api/chat/sessions")).toBe(2);
     for (const [, init] of fetchMock.mock.calls) {
       expect(init?.method ?? "GET").toBe("GET");
     }
@@ -667,15 +823,7 @@ describe("对话页骨架与会话侧栏", () => {
         },
         404,
       ),
-      "/api/agents/missing/chat/sessions": jsonResponse(
-        {
-          error: {
-            code: "AGENT_NOT_FOUND",
-            message: "Agent 不存在。",
-          },
-        },
-        404,
-      ),
+      "/api/chat/sessions": jsonResponse({ sessions: [] }),
     });
     const { wrapper } = await mountChat("/agents/missing/chat");
 
@@ -777,7 +925,7 @@ describe("对话发送与流式显示", () => {
     let stream: ReturnType<typeof sseResponse> | undefined;
     const fetchMock = mockFetch({
       "/api/agents/demo": jsonResponse(agentDetailResponse),
-      "/api/agents/demo/chat/sessions": () =>
+      "/api/chat/sessions": () =>
         jsonResponse({
           sessions: newSessionCreated
             ? [
@@ -785,6 +933,8 @@ describe("对话发送与流式显示", () => {
                   id: "new-session",
                   name: "新会话",
                   createdAt: "2026-12-16T10:00:00",
+                  running: false,
+                  agent: demoAgent,
                 },
                 ...sessions,
               ]
@@ -798,7 +948,7 @@ describe("对话发送与流式显示", () => {
     const { wrapper, router } = await mountChat("/agents/demo/chat?new=1");
     const initialSessionsCalls = countCalls(
       fetchMock,
-      "/api/agents/demo/chat/sessions",
+      "/api/chat/sessions",
     );
 
     const textarea = wrapper.find(".chat-composer textarea");
@@ -877,7 +1027,7 @@ describe("对话发送与流式显示", () => {
 
     const beforeEndCalls = countCalls(
       fetchMock,
-      "/api/agents/demo/chat/sessions",
+      "/api/chat/sessions",
     );
     stream!.enqueue({
       type: "turn_end",
@@ -893,10 +1043,10 @@ describe("对话发送与流式显示", () => {
     );
     expect(wrapper.find(".chat-composer textarea").attributes("disabled")).toBeUndefined();
     expect(
-      countCalls(fetchMock, "/api/agents/demo/chat/sessions"),
+      countCalls(fetchMock, "/api/chat/sessions"),
     ).toBeGreaterThan(beforeEndCalls);
     expect(
-      countCalls(fetchMock, "/api/agents/demo/chat/sessions"),
+      countCalls(fetchMock, "/api/chat/sessions"),
     ).toBeGreaterThan(initialSessionsCalls);
     const rows = wrapper.findAll(".chat-row[data-item-type]");
     expect(rows.map((row) => row.attributes("data-item-type"))).toEqual([
@@ -1775,7 +1925,7 @@ describe("加载更早历史", () => {
     const urls: string[] = [];
     mockFetch({
       "/api/agents/demo": jsonResponse(agentDetailResponse),
-      "/api/agents/demo/chat/sessions": jsonResponse({ sessions }),
+      "/api/chat/sessions": jsonResponse({ sessions }),
       "/api/agents/demo/chat/sessions/s1/messages": (url) => {
         urls.push(url);
         if (url.includes("before=cursor-1")) return pendingEarlier;
@@ -1850,7 +2000,7 @@ describe("加载更早历史", () => {
     const urls: string[] = [];
     mockFetch({
       "/api/agents/demo": jsonResponse(agentDetailResponse),
-      "/api/agents/demo/chat/sessions": jsonResponse({ sessions }),
+      "/api/chat/sessions": jsonResponse({ sessions }),
       "/api/agents/demo/chat/sessions/s1/messages": (url) => {
         urls.push(url);
         if (!url.includes("before=cursor-1")) {
@@ -1926,7 +2076,7 @@ describe("加载更早历史", () => {
     });
     mockFetch({
       "/api/agents/demo": jsonResponse(agentDetailResponse),
-      "/api/agents/demo/chat/sessions": jsonResponse({ sessions }),
+      "/api/chat/sessions": jsonResponse({ sessions }),
       "/api/agents/demo/chat/sessions/s1/messages": (url) => {
         if (url.includes("before=cursor-1")) return pendingEarlier;
         return jsonResponse({
@@ -2182,7 +2332,7 @@ describe("运行中状态与断开恢复", () => {
     const historyUrl = "/api/agents/demo/chat/sessions/s1/messages";
     const fetchMock = mockFetch({
       "/api/agents/demo": jsonResponse(agentDetailResponse),
-      "/api/agents/demo/chat/sessions": jsonResponse({
+      "/api/chat/sessions": jsonResponse({
         sessions: [
           { ...sessions[0]!, running: false },
           { ...sessions[1]!, running: false },
@@ -2268,7 +2418,7 @@ describe("运行中状态与断开恢复", () => {
     const cancelUrl = "/api/agents/demo/chat/sessions/s1/cancel";
     const fetchMock = mockFetch({
       "/api/agents/demo": jsonResponse(agentDetailResponse),
-      "/api/agents/demo/chat/sessions": jsonResponse({
+      "/api/chat/sessions": jsonResponse({
         sessions: [
           { ...sessions[0]!, running: false },
           { ...sessions[1]!, running: true },
@@ -2334,7 +2484,7 @@ describe("运行中状态与断开恢复", () => {
     let phase: "idle" | "running" | "finished" = "idle";
     const fetchMock = mockFetch({
       "/api/agents/demo": jsonResponse(agentDetailResponse),
-      "/api/agents/demo/chat/sessions": jsonResponse({ sessions }),
+      "/api/chat/sessions": jsonResponse({ sessions }),
       [historyUrl]: () => {
         if (phase === "idle") {
           return jsonResponse({ items: historyItems, running: false });
@@ -2440,7 +2590,7 @@ describe("运行中状态与断开恢复", () => {
     let calls = 0;
     const fetchMock = mockFetch({
       "/api/agents/demo": jsonResponse(agentDetailResponse),
-      "/api/agents/demo/chat/sessions": jsonResponse({ sessions }),
+      "/api/chat/sessions": jsonResponse({ sessions }),
       [historyUrl]: () => {
         calls += 1;
         if (calls === 1) {
@@ -2542,7 +2692,7 @@ describe("运行中状态与断开恢复", () => {
     const historyUrl = "/api/agents/demo/chat/sessions/s1/messages";
     const fetchMock = mockFetch({
       "/api/agents/demo": jsonResponse(agentDetailResponse),
-      "/api/agents/demo/chat/sessions": jsonResponse({ sessions }),
+      "/api/chat/sessions": jsonResponse({ sessions }),
       [historyUrl]: jsonResponse({ items: [], running: true }),
     });
     const { wrapper } = await mountChat("/agents/demo/chat/s1");

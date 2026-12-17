@@ -1,5 +1,6 @@
 import { loadAgent, type AgentConfig } from "../config.js";
 import type { CoreContext } from "../context.js";
+import { listAgents } from "../create.js";
 import { LimeError } from "../errors.js";
 import { resolveRunContext, type ResolvedRunContext } from "../run-context.js";
 import {
@@ -17,6 +18,13 @@ export interface ChatSessionSummary {
   name: string;
   createdAt: string;
   running: boolean;
+}
+
+export interface CrossAgentChatSessionSummary extends ChatSessionSummary {
+  agent: {
+    id: string;
+    name: string;
+  };
 }
 
 export interface ChatSessionQueryOptions {
@@ -42,6 +50,41 @@ export async function listChatSessions(
     createdAt: session.createdAt,
     running: options.isRunning?.(agentId, session.id) ?? false,
   }));
+}
+
+export async function listAllChatSessions(
+  ctx: CoreContext,
+  options: ChatSessionQueryOptions = {},
+): Promise<CrossAgentChatSessionSummary[]> {
+  const agents = await listAgents(ctx);
+  const sessions: CrossAgentChatSessionSummary[] = [];
+  for (const agent of agents) {
+    let agentSessions: ChatSessionSummary[];
+    try {
+      agentSessions = await listChatSessions(ctx, agent.id, options);
+    } catch (error) {
+      if (error instanceof LimeError && error.code === "AGENT_NOT_FOUND") {
+        continue;
+      }
+      throw error;
+    }
+    for (const session of agentSessions) {
+      sessions.push({
+        ...session,
+        agent: { id: agent.id, name: agent.name },
+      });
+    }
+  }
+  sessions.sort((a, b) => {
+    if (a.createdAt !== b.createdAt) {
+      return a.createdAt < b.createdAt ? 1 : -1;
+    }
+    if (a.agent.id !== b.agent.id) {
+      return a.agent.id < b.agent.id ? -1 : 1;
+    }
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+  return sessions;
 }
 
 export interface ResolvedChatSession {

@@ -1,8 +1,11 @@
+import type { AgentTarget } from "./types.js";
+
 export interface ChatSessionSummary {
   id: string;
   name: string;
   createdAt: string;
   running: boolean;
+  agent: AgentTarget;
 }
 
 export interface ChatSessionsResponse {

@@ -4,7 +4,6 @@ import type { AgentConfig } from "../api/types.js";
 import type { ChatLoadStatus, ChatSessionSummary } from "../api/chat-types.js";
 import type { ErrorDescription } from "../api/errors.js";
 import AgentAvatar from "./AgentAvatar.vue";
-import { formatChatTime } from "../lib/time.js";
 
 defineProps<{
   agent: AgentConfig | null;
@@ -17,7 +16,7 @@ defineProps<{
 
 defineEmits<{
   "new-session": [];
-  select: [id: string];
+  select: [session: ChatSessionSummary];
   retry: [];
   close: [];
 }>();
@@ -108,16 +107,22 @@ defineEmits<{
       </div>
 
       <ul v-else class="chat-session-items">
-        <li v-for="session in sessions" :key="session.id">
+        <li v-for="session in sessions" :key="`${session.agent.id}:${session.id}`">
           <button
             class="chat-session-item"
-            :class="{ 'is-active': session.id === currentSessionId }"
+            :class="{
+              'is-active':
+                session.agent.id === agentId &&
+                session.id === currentSessionId,
+            }"
             type="button"
             :data-session-id="session.id"
-            @click="$emit('select', session.id)"
+            :data-session-agent-id="session.agent.id"
+            @click="$emit('select', session)"
           >
             <span class="chat-session-name">{{ session.name }}</span>
             <span class="chat-session-meta">
+              <span class="chat-session-agent">{{ session.agent.name }}</span>
               <span
                 v-if="session.running"
                 class="chat-session-running"
@@ -129,7 +134,6 @@ defineEmits<{
                 ></span>
                 运行中
               </span>
-              <span class="chat-session-time mono">{{ formatChatTime(session.createdAt) }}</span>
             </span>
           </button>
         </li>
