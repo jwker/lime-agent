@@ -252,6 +252,7 @@ onUnmounted(() => {
       >
         <ChatSessionSidebar
           :agent="agent"
+          :agent-id="agentId"
           :sessions="sessions"
           :status="sessionsStatus"
           :error="sessionsError"

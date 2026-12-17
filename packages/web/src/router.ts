@@ -6,6 +6,7 @@ import AgentEditView from "./views/AgentEditView.vue";
 import AgentListView from "./views/AgentListView.vue";
 import ChatView from "./views/ChatView.vue";
 import LoginView from "./views/LoginView.vue";
+import WorkspaceFilesView from "./views/WorkspaceFilesView.vue";
 
 export const routes: RouteRecordRaw[] = [
   {
@@ -38,6 +39,11 @@ export const routes: RouteRecordRaw[] = [
     path: "/agents/:id/chat/:sessionId",
     name: "agent-chat-session",
     component: ChatView,
+  },
+  {
+    path: "/agents/:id/files",
+    name: "agent-files",
+    component: WorkspaceFilesView,
   },
   {
     path: "/agents/:id",

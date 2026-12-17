@@ -1,0 +1,399 @@
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createMemoryHistory,
+  createRouter,
+  type RouteRecordRaw,
+  type Router,
+} from "vue-router";
+import type { AgentConfig } from "../src/api/types.js";
+import { createAppRouter, routes as appRoutes } from "../src/router.js";
+import AgentDetailView from "../src/views/AgentDetailView.vue";
+import ChatView from "../src/views/ChatView.vue";
+import WorkspaceFilesView from "../src/views/WorkspaceFilesView.vue";
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+const agentConfig: AgentConfig = {
+  id: "demo",
+  name: "演示 Agent",
+  description: "演示描述",
+  model: "anthropic/claude-sonnet-5",
+  thinking: "high",
+  tools: ["read"],
+  prompt: "演示提示词。",
+  promptMode: "append",
+  extensions: [],
+  skills: [],
+  kind: "conversational",
+  runtime: "pi-sdk",
+};
+
+const agentDetailResponse = {
+  agent: {
+    config: agentConfig,
+    unknownFields: {},
+    warnings: [],
+  },
+};
+
+type FetchHandler = (
+  url: string,
+  init?: RequestInit,
+) => Response | Promise<Response>;
+
+function mockFetch(
+  handlers: Record<string, FetchHandler | Response>,
+): ReturnType<typeof vi.fn> {
+  const fetchMock = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      const handler = handlers[url] ?? handlers[url.split("?")[0] ?? url];
+      if (handler === undefined) {
+        throw new Error(`Unexpected fetch: ${url}`);
+      }
+      if (typeof handler === "function") {
+        return await handler(url, init);
+      }
+      return handler.clone();
+    },
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+function countCalls(
+  fetchMock: ReturnType<typeof vi.fn>,
+  url: string,
+): number {
+  return fetchMock.mock.calls.filter(([input]) => String(input) === url)
+    .length;
+}
+
+const wrappers: VueWrapper[] = [];
+
+function track<T extends VueWrapper>(wrapper: T): T {
+  wrappers.push(wrapper);
+  return wrapper;
+}
+
+const rootEntries = [
+  { name: "docs", path: "docs", type: "directory" },
+  {
+    name: "readme.md",
+    path: "readme.md",
+    type: "file",
+    size: 18,
+    previewType: "markdown",
+  },
+];
+
+const docsEntries = [
+  {
+    name: "guide.md",
+    path: "docs/guide.md",
+    type: "file",
+    size: 12,
+    previewType: "markdown",
+  },
+];
+
+function filesRoutes(): RouteRecordRaw[] {
+  return [
+    { path: "/", component: { template: "<div>home</div>" } },
+    { path: "/agents/:id/files", component: WorkspaceFilesView },
+    { path: "/agents/:id", component: { template: "<div>detail</div>" } },
+  ];
+}
+
+async function mountFiles(path = "/agents/demo/files"): Promise<{
+  wrapper: VueWrapper;
+  router: Router;
+}> {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: filesRoutes(),
+  });
+  await router.push(path);
+  await router.isReady();
+  const wrapper = track(
+    mount(WorkspaceFilesView, { global: { plugins: [router] } }),
+  );
+  await flushPromises();
+  return { wrapper, router };
+}
+
+beforeEach(() => {
+  window.localStorage.clear();
+  window.localStorage.setItem("lime.token", "test-token");
+});
+
+afterEach(() => {
+  for (const wrapper of wrappers.splice(0)) {
+    wrapper.unmount();
+  }
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("文件预览页路由与入口", () => {
+  it("文件预览路由在详情路由之前注册，并接入登录守卫保留 redirect", async () => {
+    const filesIndex = appRoutes.findIndex(
+      (route) => route.path === "/agents/:id/files",
+    );
+    const detailIndex = appRoutes.findIndex(
+      (route) => route.path === "/agents/:id",
+    );
+    expect(filesIndex).toBeGreaterThanOrEqual(0);
+    expect(filesIndex).toBeLessThan(detailIndex);
+
+    window.localStorage.clear();
+    window.history.replaceState({}, "", "/");
+    const router = createAppRouter();
+    await router.push("/agents/demo/files?path=docs/guide.md");
+    expect(router.currentRoute.value.path).toBe("/login");
+    expect(router.currentRoute.value.query.redirect).toBe(
+      "/agents/demo/files?path=docs/guide.md",
+    );
+    window.history.replaceState({}, "", "/");
+  });
+
+  it("Agent 详情页头部提供在新标签页打开的文件入口", async () => {
+    mockFetch({ "/api/agents/demo": jsonResponse(agentDetailResponse) });
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/", component: { template: "<div>home</div>" } },
+        { path: "/agents/:id", component: AgentDetailView },
+        { path: "/agents/:id/chat", component: { template: "<div>chat</div>" } },
+        {
+          path: "/agents/:id/edit",
+          component: { template: "<div>edit</div>" },
+        },
+      ],
+    });
+    await router.push("/agents/demo");
+    await router.isReady();
+    const wrapper = track(
+      mount(AgentDetailView, { global: { plugins: [router] } }),
+    );
+    await flushPromises();
+
+    const link = wrapper.find("[data-files-link]");
+    expect(link.exists()).toBe(true);
+    expect(link.text()).toBe("文件");
+    expect(link.attributes("href")).toBe("/agents/demo/files");
+    expect(link.attributes("target")).toBe("_blank");
+    expect(link.attributes("rel")).toContain("noopener");
+  });
+
+  it("对话页会话侧边栏顶部提供文件入口", async () => {
+    mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/chat/sessions": jsonResponse({ sessions: [] }),
+    });
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/", component: { template: "<div>home</div>" } },
+        { path: "/agents/:id/chat", component: ChatView },
+        { path: "/agents/:id/chat/:sessionId", component: ChatView },
+        { path: "/agents/:id", component: { template: "<div>detail</div>" } },
+        { path: "/agents/:id/edit", component: { template: "<div>edit</div>" } },
+      ],
+    });
+    await router.push("/agents/demo/chat?new=1");
+    await router.isReady();
+    const wrapper = track(
+      mount(ChatView, {
+        global: { plugins: [router] },
+        attachTo: document.body,
+      }),
+    );
+    await flushPromises();
+
+    const link = wrapper.find(".chat-sidebar-head-actions [data-files-link]");
+    expect(link.exists()).toBe(true);
+    expect(link.text()).toBe("文件");
+    expect(link.attributes("href")).toBe("/agents/demo/files");
+    expect(link.attributes("target")).toBe("_blank");
+    expect(link.attributes("rel")).toContain("noopener");
+  });
+});
+
+describe("WorkspaceFilesView 目录树", () => {
+  it("展示 Agent 名称与当前文件路径，目录按需懒加载并保留展开状态", async () => {
+    const fetchMock = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": jsonResponse({
+        path: "",
+        entries: rootEntries,
+      }),
+      "/api/agents/demo/workspace/tree?path=docs": jsonResponse({
+        path: "docs",
+        entries: docsEntries,
+      }),
+    });
+    const { wrapper } = await mountFiles();
+
+    expect(wrapper.find("[data-files-agent-name]").text()).toBe("演示 Agent");
+    expect(wrapper.find("[data-current-path]").text()).toBe("未选择文件");
+    expect(wrapper.find('[data-tree-dir="docs"]').exists()).toBe(true);
+    expect(wrapper.find('[data-tree-file="readme.md"]').exists()).toBe(true);
+    expect(wrapper.find('[data-tree-file="docs/guide.md"]').exists()).toBe(false);
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/workspace/tree?path=docs"),
+    ).toBe(0);
+
+    await wrapper.find('[data-tree-dir="docs"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-tree-file="docs/guide.md"]').exists()).toBe(true);
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/workspace/tree?path=docs"),
+    ).toBe(1);
+
+    await wrapper.find('[data-tree-dir="docs"]').trigger("click");
+    expect(wrapper.find('[data-tree-file="docs/guide.md"]').exists()).toBe(false);
+
+    await wrapper.find('[data-tree-dir="docs"]').trigger("click");
+    expect(wrapper.find('[data-tree-file="docs/guide.md"]').exists()).toBe(true);
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/workspace/tree?path=docs"),
+    ).toBe(1);
+
+    await wrapper.find('[data-tree-file="readme.md"]').trigger("click");
+    expect(wrapper.find("[data-current-path]").text()).toBe("readme.md");
+    expect(
+      wrapper.find('[data-tree-file="readme.md"]').classes(),
+    ).toContain("is-selected");
+  });
+
+  it("空 workspace 显示目录为空的提示与引导文案", async () => {
+    mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": jsonResponse({
+        path: "",
+        entries: [],
+      }),
+    });
+    const { wrapper } = await mountFiles();
+
+    const empty = wrapper.find("[data-empty-tree]");
+    expect(empty.exists()).toBe(true);
+    expect(empty.text()).toContain("目录为空");
+    expect(empty.text()).toContain("让 Agent 在对话中生成文件");
+    expect(wrapper.find(".files-preview").text()).toContain("workspace 目录为空");
+  });
+
+  it("根目录加载失败显示错误并可重试", async () => {
+    let attempts = 0;
+    mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": () => {
+        attempts += 1;
+        if (attempts === 1) {
+          return jsonResponse(
+            { error: { code: "INTERNAL_ERROR", message: "读取目录失败。" } },
+            500,
+          );
+        }
+        return jsonResponse({ path: "", entries: rootEntries });
+      },
+    });
+    const { wrapper } = await mountFiles();
+
+    expect(wrapper.find("[data-tree-error]").text()).toContain("读取目录失败。");
+    await wrapper.find("[data-retry-tree]").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[data-tree-error]").exists()).toBe(false);
+    expect(wrapper.find('[data-tree-dir="docs"]').exists()).toBe(true);
+  });
+
+  it("子目录加载失败显示错误并可重试", async () => {
+    let docsAttempts = 0;
+    mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": jsonResponse({
+        path: "",
+        entries: rootEntries,
+      }),
+      "/api/agents/demo/workspace/tree?path=docs": () => {
+        docsAttempts += 1;
+        if (docsAttempts === 1) {
+          return jsonResponse(
+            { error: { code: "INTERNAL_ERROR", message: "子目录读取失败。" } },
+            500,
+          );
+        }
+        return jsonResponse({ path: "docs", entries: docsEntries });
+      },
+    });
+    const { wrapper } = await mountFiles();
+
+    await wrapper.find('[data-tree-dir="docs"]').trigger("click");
+    await flushPromises();
+
+    const status = wrapper.find('[data-tree-status="error"]');
+    expect(status.text()).toContain("子目录读取失败。");
+    await wrapper.find('[data-retry-dir="docs"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-tree-status="error"]').exists()).toBe(false);
+    expect(wrapper.find('[data-tree-file="docs/guide.md"]').exists()).toBe(true);
+  });
+
+  it("窄屏目录按钮打开浮层，点击遮罩关闭", async () => {
+    mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": jsonResponse({
+        path: "",
+        entries: rootEntries,
+      }),
+    });
+    const { wrapper } = await mountFiles();
+
+    const panel = wrapper.find("[data-tree-panel]");
+    expect(panel.classes()).not.toContain("is-open");
+    const toggle = wrapper.find("[data-toggle-tree]");
+    expect(toggle.text()).toBe("目录");
+
+    await toggle.trigger("click");
+    expect(panel.classes()).toContain("is-open");
+    expect(wrapper.find("[data-tree-backdrop]").exists()).toBe(true);
+
+    await wrapper.find("[data-tree-backdrop]").trigger("click");
+    expect(panel.classes()).not.toContain("is-open");
+    expect(wrapper.find("[data-tree-backdrop]").exists()).toBe(false);
+  });
+
+  it("Agent 不存在时展示错误并可重试或返回列表", async () => {
+    mockFetch({
+      "/api/agents/missing": jsonResponse(
+        {
+          error: {
+            code: "AGENT_NOT_FOUND",
+            message: 'Agent "missing" 不存在。',
+          },
+        },
+        404,
+      ),
+    });
+    const { wrapper } = await mountFiles("/agents/missing/files");
+
+    expect(wrapper.text()).toContain('Agent "missing" 不存在。');
+    expect(wrapper.find("[data-retry-agent]").exists()).toBe(true);
+    expect(wrapper.find('a[href="/"]').exists()).toBe(true);
+  });
+});

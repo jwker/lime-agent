@@ -122,3 +122,24 @@ export interface UpdateAgentInput {
 export type ModelListResult =
   | { ok: true; output: string }
   | { ok: false; message: string };
+
+export type WorkspacePreviewType =
+  | "html"
+  | "markdown"
+  | "image"
+  | "unsupported";
+
+export type WorkspaceEntry =
+  | { name: string; path: string; type: "directory" }
+  | {
+      name: string;
+      path: string;
+      type: "file";
+      size: number;
+      previewType: WorkspacePreviewType;
+    };
+
+export interface WorkspaceTreeResponse {
+  path: string;
+  entries: WorkspaceEntry[];
+}

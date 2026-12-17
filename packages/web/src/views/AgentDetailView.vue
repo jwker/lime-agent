@@ -186,6 +186,15 @@ onUnmounted(() => {
             >
               对话
             </RouterLink>
+            <a
+              class="btn btn-sm"
+              :href="`/agents/${encodeURIComponent(agent.config.id)}/files`"
+              target="_blank"
+              rel="noopener"
+              data-files-link
+            >
+              文件
+            </a>
             <button
               class="btn btn-sm"
               type="button"

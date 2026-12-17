@@ -8,6 +8,7 @@ import { formatChatTime } from "../lib/time.js";
 
 defineProps<{
   agent: AgentConfig | null;
+  agentId: string;
   sessions: ChatSessionSummary[];
   status: ChatLoadStatus;
   error: ErrorDescription | null;
@@ -54,6 +55,17 @@ defineEmits<{
             <path d="M9.5 21v-6h5v6" />
           </svg>
         </RouterLink>
+        <a
+          class="btn btn-ghost btn-sm chat-sidebar-files"
+          :href="`/agents/${encodeURIComponent(agentId)}/files`"
+          target="_blank"
+          rel="noopener"
+          aria-label="文件"
+          title="文件预览"
+          data-files-link
+        >
+          文件
+        </a>
         <button
           class="btn btn-primary btn-sm"
           type="button"

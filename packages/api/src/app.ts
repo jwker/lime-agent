@@ -7,6 +7,7 @@ import { registerAgentRoutes } from "./routes/agents.js";
 import { registerChatRoutes, type ChatRouteOptions } from "./routes/chat.js";
 import { registerMetaRoutes } from "./routes/meta.js";
 import { registerModelRoutes } from "./routes/models.js";
+import { registerWorkspaceRoutes } from "./routes/workspace.js";
 
 export interface ApiAppOptions {
   ctx: CoreContext;
@@ -35,6 +36,7 @@ export function createApiApp(options: ApiAppOptions): Hono {
   registerMetaRoutes(app, options.env);
   registerModelRoutes(app, options.ctx, options.env);
   registerAgentRoutes(app, options.ctx);
+  registerWorkspaceRoutes(app, options.ctx);
   registerChatRoutes(app, options.ctx, {
     ...(options.chatDriver === undefined ? {} : { driver: options.chatDriver }),
     ...(options.chatService === undefined
