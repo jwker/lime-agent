@@ -711,64 +711,6 @@ watch(
 
 <template>
   <div class="files-page" data-files-page>
-    <main class="files-shell">
-      <header class="files-toolbar">
-        <button
-          class="btn btn-sm files-dir-toggle"
-          type="button"
-          data-toggle-tree
-          :aria-expanded="treeOpen ? 'true' : 'false'"
-          @click="treeOpen = !treeOpen"
-        >
-          目录
-        </button>
-        <span class="files-agent-name" data-files-agent-name>
-          {{ agent?.name ?? agentId }}
-        </span>
-        <span class="files-current-path mono" data-current-path>
-          {{ currentPathLabel }}
-        </span>
-        <div class="files-toolbar-actions">
-          <div
-            v-if="isHtmlPreview"
-            class="files-view-toggle"
-            data-html-view-toggle
-            role="group"
-            aria-label="HTML 预览视图"
-          >
-            <button
-              class="btn btn-sm"
-              :class="{ 'is-active': htmlViewMode === 'desktop' }"
-              type="button"
-              :aria-pressed="htmlViewMode === 'desktop' ? 'true' : 'false'"
-              data-html-view-desktop
-              @click="htmlViewMode = 'desktop'"
-            >
-              桌面
-            </button>
-            <button
-              class="btn btn-sm"
-              :class="{ 'is-active': htmlViewMode === 'mobile' }"
-              type="button"
-              :aria-pressed="htmlViewMode === 'mobile' ? 'true' : 'false'"
-              data-html-view-mobile
-              @click="htmlViewMode = 'mobile'"
-            >
-              手机
-            </button>
-          </div>
-          <button
-            class="btn btn-sm files-refresh-button"
-            type="button"
-            data-refresh-files
-            :disabled="agentStatus === 'loading'"
-            @click="handleManualRefresh"
-          >
-            刷新
-          </button>
-        </div>
-      </header>
-
       <div v-if="agentStatus === 'error'" class="files-agent-error">
         <NoticeWarn :message="agentError?.message ?? '无法加载 Agent 详情。'" />
         <p v-if="agentError?.hint" class="page-hint">{{ agentError.hint }}</p>
@@ -799,18 +741,66 @@ watch(
           data-tree-panel
           aria-label="workspace 目录"
         >
-          <div class="files-tree-head">
-            <span class="files-tree-title">目录</span>
-            <button
-              class="btn btn-ghost btn-sm files-tree-close"
-              type="button"
-              aria-label="关闭目录"
-              data-close-tree
-              @click="treeOpen = false"
-            >
-              ×
-            </button>
-          </div>
+          <div class="files-tree-inner">
+            <div class="files-tree-head">
+              <div class="files-tree-heading">
+                <span class="files-tree-title">目录</span>
+                <button
+                  class="btn btn-ghost btn-sm files-tree-close"
+                  type="button"
+                  aria-label="关闭目录"
+                  data-close-tree
+                  @click="treeOpen = false"
+                >
+                  ×
+                </button>
+              </div>
+              <span class="files-agent-name" data-files-agent-name>
+                {{ agent?.name ?? agentId }}
+              </span>
+              <span class="files-current-path mono" data-current-path>
+                {{ currentPathLabel }}
+              </span>
+              <div class="files-tree-actions">
+                <div
+                  v-if="isHtmlPreview"
+                  class="files-view-toggle"
+                  data-html-view-toggle
+                  role="group"
+                  aria-label="HTML 预览视图"
+                >
+                  <button
+                    class="btn btn-sm"
+                    :class="{ 'is-active': htmlViewMode === 'desktop' }"
+                    type="button"
+                    :aria-pressed="htmlViewMode === 'desktop' ? 'true' : 'false'"
+                    data-html-view-desktop
+                    @click="htmlViewMode = 'desktop'"
+                  >
+                    桌面
+                  </button>
+                  <button
+                    class="btn btn-sm"
+                    :class="{ 'is-active': htmlViewMode === 'mobile' }"
+                    type="button"
+                    :aria-pressed="htmlViewMode === 'mobile' ? 'true' : 'false'"
+                    data-html-view-mobile
+                    @click="htmlViewMode = 'mobile'"
+                  >
+                    手机
+                  </button>
+                </div>
+                <button
+                  class="btn btn-sm files-refresh-button"
+                  type="button"
+                  data-refresh-files
+                  :disabled="agentStatus === 'loading'"
+                  @click="handleManualRefresh"
+                >
+                  刷新
+                </button>
+              </div>
+            </div>
 
           <div class="files-tree-list">
             <div v-if="agentStatus === 'loading'" class="files-tree-status" role="status">
@@ -908,14 +898,26 @@ watch(
                 </div>
               </template>
             </template>
+            </div>
           </div>
         </aside>
 
-        <section
-          class="files-preview"
-          :class="{ 'is-html-preview': isHtmlPreview }"
-          data-preview
-        >
+        <section class="files-main">
+          <button
+            class="files-dir-toggle"
+            type="button"
+            data-toggle-tree
+            :aria-expanded="treeOpen ? 'true' : 'false'"
+            aria-label="打开目录"
+            @click="treeOpen = !treeOpen"
+          >
+            目录
+          </button>
+          <div
+            class="files-preview"
+            :class="{ 'is-html-preview': isHtmlPreview }"
+            data-preview
+          >
           <div
             v-if="selectedPath === null"
             class="files-preview-placeholder"
@@ -1042,8 +1044,8 @@ watch(
             <p class="files-preview-name">{{ fileMetadata.name }}</p>
             <p class="files-preview-path mono">{{ fileMetadata.path }}</p>
           </div>
+          </div>
         </section>
       </div>
-    </main>
   </div>
 </template>
