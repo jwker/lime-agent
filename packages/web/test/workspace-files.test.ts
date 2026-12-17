@@ -978,3 +978,511 @@ describe("WorkspaceFilesView HTML 预览", () => {
     expect(wrapper.find("[data-preview-html]").exists()).toBe(true);
   });
 });
+
+describe("WorkspaceFilesView 刷新、深链与状态保留", () => {
+  const refreshRootEntries = [
+    {
+      name: "docs",
+      path: "docs",
+      type: "directory",
+    },
+    {
+      name: "readme.md",
+      path: "readme.md",
+      type: "file",
+      size: 18,
+      previewType: "markdown",
+    },
+  ];
+
+  const refreshDocsEntries = [
+    {
+      name: "guide.md",
+      path: "docs/guide.md",
+      type: "file",
+      size: 12,
+      previewType: "markdown",
+    },
+    {
+      name: "sub",
+      path: "docs/sub",
+      type: "directory",
+    },
+  ];
+
+  function markdownFile(path: string, content: string) {
+    return jsonResponse({
+      path,
+      name: path.split("/").pop() ?? path,
+      size: content.length,
+      previewType: "markdown",
+      status: "ready",
+      content,
+    });
+  }
+
+  it("手动刷新重新加载目录树与选中文件，并保留展开目录和选中状态", async () => {
+    let readmeContent = "第一版内容";
+    let docsEntries = [...refreshDocsEntries];
+    const fetchMock = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": () =>
+        jsonResponse({ path: "", entries: refreshRootEntries }),
+      "/api/agents/demo/workspace/tree?path=docs": () =>
+        jsonResponse({ path: "docs", entries: docsEntries }),
+      "/api/agents/demo/workspace/file?path=readme.md": () =>
+        markdownFile("readme.md", readmeContent),
+    });
+    const { wrapper } = await mountFiles();
+
+    await wrapper.find('[data-tree-dir="docs"]').trigger("click");
+    await flushPromises();
+    await wrapper.find('[data-tree-file="readme.md"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[data-preview-markdown]").text()).toContain(
+      "第一版内容",
+    );
+    expect(wrapper.find('[data-tree-file="docs/guide.md"]').exists()).toBe(
+      true,
+    );
+    const rootCalls = countCalls(
+      fetchMock,
+      "/api/agents/demo/workspace/tree",
+    );
+    const docsCalls = countCalls(
+      fetchMock,
+      "/api/agents/demo/workspace/tree?path=docs",
+    );
+    const fileCalls = countCalls(
+      fetchMock,
+      "/api/agents/demo/workspace/file?path=readme.md",
+    );
+
+    readmeContent = "第二版内容";
+    docsEntries = [
+      {
+        name: "new.md",
+        path: "docs/new.md",
+        type: "file",
+        size: 8,
+        previewType: "markdown",
+      },
+    ];
+    const refreshButton = wrapper.find("[data-refresh-files]");
+    expect(refreshButton.text()).toBe("刷新");
+    await refreshButton.trigger("click");
+    await flushPromises();
+
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/workspace/tree"),
+    ).toBe(rootCalls + 1);
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/workspace/tree?path=docs"),
+    ).toBe(docsCalls + 1);
+    expect(
+      countCalls(
+        fetchMock,
+        "/api/agents/demo/workspace/file?path=readme.md",
+      ),
+    ).toBe(fileCalls + 1);
+    expect(wrapper.find("[data-current-path]").text()).toBe("readme.md");
+    expect(wrapper.find('[data-tree-file="readme.md"]').classes()).toContain(
+      "is-selected",
+    );
+    expect(wrapper.find('[data-tree-file="docs/new.md"]').exists()).toBe(true);
+    expect(wrapper.find("[data-preview-markdown]").text()).toContain(
+      "第二版内容",
+    );
+    expect(wrapper.find("[data-preview-markdown]").text()).not.toContain(
+      "第一版内容",
+    );
+  });
+
+  it("标签页重新可见或获得焦点时自动刷新，并在节流窗口内避免重复请求", async () => {
+    let currentTime = Date.parse("2026-12-17T00:00:00.000Z");
+    vi.spyOn(Date, "now").mockImplementation(() => currentTime);
+    const fetchMock = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": () =>
+        jsonResponse({ path: "", entries: refreshRootEntries }),
+      "/api/agents/demo/workspace/file?path=readme.md": () =>
+        markdownFile("readme.md", "内容"),
+    });
+    const { wrapper } = await mountFiles();
+
+    await wrapper.find('[data-tree-file="readme.md"]').trigger("click");
+    await flushPromises();
+    const rootCalls = countCalls(
+      fetchMock,
+      "/api/agents/demo/workspace/tree",
+    );
+    const fileCalls = countCalls(
+      fetchMock,
+      "/api/agents/demo/workspace/file?path=readme.md",
+    );
+
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flushPromises();
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/workspace/tree"),
+    ).toBe(rootCalls + 1);
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/workspace/file?path=readme.md"),
+    ).toBe(fileCalls + 1);
+
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flushPromises();
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/workspace/tree"),
+    ).toBe(rootCalls + 1);
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/workspace/file?path=readme.md"),
+    ).toBe(fileCalls + 1);
+
+    currentTime += 1001;
+    window.dispatchEvent(new Event("focus"));
+    await flushPromises();
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/workspace/tree"),
+    ).toBe(rootCalls + 2);
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/workspace/file?path=readme.md"),
+    ).toBe(fileCalls + 2);
+  });
+
+  it("选中文件刷新后不存在时清空预览并提示文件不存在", async () => {
+    let deleted = false;
+    mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": () =>
+        jsonResponse({
+          path: "",
+          entries: deleted
+            ? refreshRootEntries.filter((entry) => entry.name !== "readme.md")
+            : refreshRootEntries,
+        }),
+      "/api/agents/demo/workspace/file?path=readme.md": () =>
+        deleted
+          ? jsonResponse(
+              {
+                error: {
+                  code: "WORKSPACE_FILE_NOT_FOUND",
+                  message: "文件不存在：readme.md。",
+                },
+              },
+              404,
+            )
+          : markdownFile("readme.md", "待删除内容"),
+    });
+    const { wrapper } = await mountFiles();
+
+    await wrapper.find('[data-tree-file="readme.md"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-preview-markdown]").exists()).toBe(true);
+
+    deleted = true;
+    await wrapper.find("[data-refresh-files]").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[data-preview-markdown]").exists()).toBe(false);
+    expect(wrapper.find("[data-preview-image]").exists()).toBe(false);
+    expect(wrapper.find("[data-preview-html]").exists()).toBe(false);
+    const error = wrapper.find("[data-preview-error]");
+    expect(error.exists()).toBe(true);
+    expect(error.text()).toContain("文件不存在");
+    expect(wrapper.find("[data-current-path]").text()).toBe("readme.md");
+  });
+
+  it("展开目录刷新后不存在时回退到有效上级目录并裁剪失效子树", async () => {
+    let docsEntries = [...refreshDocsEntries];
+    mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": () =>
+        jsonResponse({ path: "", entries: refreshRootEntries }),
+      "/api/agents/demo/workspace/tree?path=docs": () =>
+        jsonResponse({ path: "docs", entries: docsEntries }),
+      "/api/agents/demo/workspace/tree?path=docs%2Fsub": () =>
+        jsonResponse({
+          path: "docs/sub",
+          entries: [
+            {
+              name: "deep.md",
+              path: "docs/sub/deep.md",
+              type: "file",
+              size: 4,
+              previewType: "markdown",
+            },
+          ],
+        }),
+      "/api/agents/demo/workspace/file?path=docs%2Fguide.md": () =>
+        markdownFile("docs/guide.md", "上级目录文件"),
+    });
+    const { wrapper } = await mountFiles();
+
+    await wrapper.find('[data-tree-dir="docs"]').trigger("click");
+    await flushPromises();
+    await wrapper.find('[data-tree-dir="docs/sub"]').trigger("click");
+    await flushPromises();
+    await wrapper.find('[data-tree-file="docs/guide.md"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-tree-file="docs/sub/deep.md"]').exists()).toBe(
+      true,
+    );
+
+    docsEntries = [
+      {
+        name: "guide.md",
+        path: "docs/guide.md",
+        type: "file",
+        size: 12,
+        previewType: "markdown",
+      },
+    ];
+    await wrapper.find("[data-refresh-files]").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-tree-dir="docs/sub"]').exists()).toBe(false);
+    expect(wrapper.find('[data-tree-file="docs/sub/deep.md"]').exists()).toBe(
+      false,
+    );
+    expect(wrapper.find('[data-tree-file="docs/guide.md"]').exists()).toBe(
+      true,
+    );
+    expect(wrapper.find('[data-tree-status="error"]').exists()).toBe(false);
+    expect(wrapper.find("[data-current-path]").text()).toBe("docs/guide.md");
+    expect(wrapper.find("[data-preview-markdown]").text()).toContain(
+      "上级目录文件",
+    );
+  });
+
+  it("已展开子目录及其选中文件在刷新后消失时回退到上级目录并提示文件不存在", async () => {
+    let docsEntries = [...refreshDocsEntries];
+    mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": () =>
+        jsonResponse({ path: "", entries: refreshRootEntries }),
+      "/api/agents/demo/workspace/tree?path=docs": () =>
+        jsonResponse({ path: "docs", entries: docsEntries }),
+      "/api/agents/demo/workspace/tree?path=docs%2Fsub": () =>
+        jsonResponse({
+          path: "docs/sub",
+          entries: [
+            {
+              name: "deep.md",
+              path: "docs/sub/deep.md",
+              type: "file",
+              size: 4,
+              previewType: "markdown",
+            },
+          ],
+        }),
+      "/api/agents/demo/workspace/file?path=docs%2Fsub%2Fdeep.md": () =>
+        docsEntries.some((entry) => entry.path === "docs/sub")
+          ? markdownFile("docs/sub/deep.md", "子目录内容")
+          : jsonResponse(
+              {
+                error: {
+                  code: "WORKSPACE_FILE_NOT_FOUND",
+                  message: "文件不存在：docs/sub/deep.md。",
+                },
+              },
+              404,
+            ),
+    });
+    const { wrapper } = await mountFiles();
+
+    await wrapper.find('[data-tree-dir="docs"]').trigger("click");
+    await flushPromises();
+    await wrapper.find('[data-tree-dir="docs/sub"]').trigger("click");
+    await flushPromises();
+    await wrapper
+      .find('[data-tree-file="docs/sub/deep.md"]')
+      .trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-preview-markdown]").text()).toContain(
+      "子目录内容",
+    );
+
+    docsEntries = [
+      {
+        name: "guide.md",
+        path: "docs/guide.md",
+        type: "file",
+        size: 12,
+        previewType: "markdown",
+      },
+    ];
+    await wrapper.find("[data-refresh-files]").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-tree-dir="docs/sub"]').exists()).toBe(false);
+    expect(wrapper.find('[data-tree-file="docs/guide.md"]').exists()).toBe(
+      true,
+    );
+    expect(wrapper.find("[data-preview-markdown]").exists()).toBe(false);
+    expect(wrapper.find("[data-preview-error]").text()).toContain(
+      "文件不存在",
+    );
+  });
+
+  it("子目录刷新返回目录不存在时移除该目录并回退到上级目录", async () => {
+    let subMissing = false;
+    mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": () =>
+        jsonResponse({ path: "", entries: refreshRootEntries }),
+      "/api/agents/demo/workspace/tree?path=docs": () =>
+        jsonResponse({ path: "docs", entries: refreshDocsEntries }),
+      "/api/agents/demo/workspace/tree?path=docs%2Fsub": () =>
+        subMissing
+          ? jsonResponse(
+              {
+                error: {
+                  code: "WORKSPACE_DIR_NOT_FOUND",
+                  message: "目录不存在：docs/sub。",
+                },
+              },
+              404,
+            )
+          : jsonResponse({ path: "docs/sub", entries: [] }),
+    });
+    const { wrapper } = await mountFiles();
+
+    await wrapper.find('[data-tree-dir="docs"]').trigger("click");
+    await flushPromises();
+    await wrapper.find('[data-tree-dir="docs/sub"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-tree-dir="docs/sub"]').exists()).toBe(true);
+
+    subMissing = true;
+    await wrapper.find("[data-refresh-files]").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find('[data-tree-dir="docs/sub"]').exists()).toBe(false);
+    expect(wrapper.find('[data-tree-file="docs/guide.md"]').exists()).toBe(
+      true,
+    );
+    expect(wrapper.find('[data-tree-status="error"]').exists()).toBe(false);
+  });
+
+  it("使用 ?path= 打开预览页时直接展示目标文件", async () => {
+    const fetchMock = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": () =>
+        jsonResponse({ path: "", entries: refreshRootEntries }),
+      "/api/agents/demo/workspace/file?path=docs%2Fguide.md": () =>
+        markdownFile("docs/guide.md", "# 深链指南\n\n直接打开目标文件"),
+    });
+    const { wrapper, router } = await mountFiles(
+      "/agents/demo/files?path=docs/guide.md",
+    );
+
+    expect(wrapper.find("[data-current-path]").text()).toBe("docs/guide.md");
+    expect(wrapper.find("[data-preview-markdown]").text()).toContain(
+      "直接打开目标文件",
+    );
+    expect(wrapper.find("[data-preview-markdown]").find("h1").text()).toBe(
+      "深链指南",
+    );
+    expect(wrapper.find("[data-preview-notice]").exists()).toBe(false);
+    expect(
+      countCalls(
+        fetchMock,
+        "/api/agents/demo/workspace/file?path=docs%2Fguide.md",
+      ),
+    ).toBe(1);
+    expect(router.currentRoute.value.query.path).toBe("docs/guide.md");
+  });
+
+  it("?path= 路径非法或越界时回退到未选中状态并提示", async () => {
+    const fetchMock = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": () =>
+        jsonResponse({ path: "", entries: refreshRootEntries }),
+    });
+    const { wrapper, router } = await mountFiles(
+      `/agents/demo/files?path=${encodeURIComponent("../secret.txt")}`,
+    );
+
+    expect(wrapper.find("[data-current-path]").text()).toBe("未选择文件");
+    expect(wrapper.find("[data-preview-notice]").text()).toContain(
+      "路径无效或越界",
+    );
+    expect(wrapper.find("[data-preview-error]").exists()).toBe(false);
+    expect(router.currentRoute.value.query.path).toBeUndefined();
+    const fileCalls = fetchMock.mock.calls.filter(([input]) =>
+      String(input).includes("/workspace/file"),
+    );
+    expect(fileCalls).toHaveLength(0);
+
+    const absolute = await mountFiles(
+      `/agents/demo/files?path=${encodeURIComponent("/etc/passwd")}`,
+    );
+    expect(absolute.wrapper.find("[data-current-path]").text()).toBe(
+      "未选择文件",
+    );
+    expect(
+      absolute.wrapper.find("[data-preview-notice]").text(),
+    ).toContain("路径无效或越界");
+    expect(absolute.router.currentRoute.value.query.path).toBeUndefined();
+  });
+
+  it("?path= 指向不存在或被拒绝的文件时回退到未选中状态并提示", async () => {
+    const first = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": () =>
+        jsonResponse({ path: "", entries: refreshRootEntries }),
+      "/api/agents/demo/workspace/file?path=missing.md": () =>
+        jsonResponse(
+          {
+            error: {
+              code: "WORKSPACE_FILE_NOT_FOUND",
+              message: "文件不存在：missing.md。",
+            },
+          },
+          404,
+        ),
+    });
+    const missing = await mountFiles("/agents/demo/files?path=missing.md");
+
+    expect(missing.wrapper.find("[data-current-path]").text()).toBe(
+      "未选择文件",
+    );
+    expect(
+      missing.wrapper.find("[data-preview-notice]").text(),
+    ).toContain("文件不存在");
+    expect(missing.router.currentRoute.value.query.path).toBeUndefined();
+    expect(
+      countCalls(first, "/api/agents/demo/workspace/file?path=missing.md"),
+    ).toBe(1);
+
+    mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": () =>
+        jsonResponse({ path: "", entries: refreshRootEntries }),
+      "/api/agents/demo/workspace/file?path=escape.txt": () =>
+        jsonResponse(
+          {
+            error: {
+              code: "WORKSPACE_PATH_FORBIDDEN",
+              message: "路径超出 workspace 目录范围。",
+            },
+          },
+          403,
+        ),
+    });
+    const forbidden = await mountFiles(
+      "/agents/demo/files?path=escape.txt",
+    );
+
+    expect(forbidden.wrapper.find("[data-current-path]").text()).toBe(
+      "未选择文件",
+    );
+    expect(
+      forbidden.wrapper.find("[data-preview-notice]").text(),
+    ).toContain("路径无效或越界");
+    expect(forbidden.router.currentRoute.value.query.path).toBeUndefined();
+  });
+});

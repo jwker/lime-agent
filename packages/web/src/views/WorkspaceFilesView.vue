@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
-import { RouterLink, useRoute } from "vue-router";
-import { apiRequest } from "../api/client.js";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+import { ApiError, apiRequest } from "../api/client.js";
 import { describeError, type ErrorDescription } from "../api/errors.js";
 import {
   renderWorkspaceMarkdown,
@@ -35,6 +35,9 @@ type TreeRow =
     };
 
 const route = useRoute();
+const router = useRouter();
+
+const AUTO_REFRESH_THROTTLE_MS = 1000;
 
 const agentId = computed(() => {
   const raw = route.params.id;
@@ -59,14 +62,17 @@ const htmlViewMode = ref<"desktop" | "mobile">("desktop");
 const htmlFrameKey = ref(0);
 const markdownHtml = ref<string | null>(null);
 const markdownContainer = ref<HTMLElement | null>(null);
+const previewNotice = ref<string | null>(null);
 
 const EXTERNAL_HREF_PATTERN = /^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|\/\/)/;
 
 let loadGeneration = 0;
 let directoryGeneration = 0;
 let fileGeneration = 0;
+let refreshGeneration = 0;
 let previewTicketExpiresAt = 0;
 let htmlReloadAttempts = 0;
+let lastAutoRefreshAt: number | null = null;
 
 const rootState = computed(() => directories.get(""));
 const workspaceEmpty = computed(
@@ -166,6 +172,15 @@ function relativeTargetPath(raw: string): string {
   return separator === -1 ? raw : raw.slice(0, separator);
 }
 
+function hasUnsafePathPrefix(path: string): boolean {
+  return (
+    path.length === 0 ||
+    path.startsWith("/") ||
+    path.includes("\\") ||
+    path.includes("\0")
+  );
+}
+
 function resolveWorkspacePath(
   baseFilePath: string,
   rawTarget: string,
@@ -176,13 +191,7 @@ function resolveWorkspacePath(
   } catch {
     return null;
   }
-  if (
-    decoded.length === 0 ||
-    decoded.startsWith("/") ||
-    decoded.startsWith("\\") ||
-    decoded.includes("\\") ||
-    decoded.includes("\0")
-  ) {
+  if (hasUnsafePathPrefix(decoded)) {
     return null;
   }
   const segments = baseFilePath
@@ -276,6 +285,8 @@ async function loadAgent(): Promise<void> {
     agent.value = { id: response.agent.config.id, name: response.agent.config.name };
     agentStatus.value = "loaded";
     await loadDirectory("");
+    if (seq !== loadGeneration) return;
+    await restorePathFromQuery();
   } catch (caught) {
     if (seq !== loadGeneration) return;
     agent.value = null;
@@ -284,10 +295,61 @@ async function loadAgent(): Promise<void> {
   }
 }
 
-async function loadDirectory(path: string): Promise<void> {
-  if (directories.get(path)?.status === "loading") return;
+function removeDirectorySubtree(path: string): void {
+  const prefix = `${path}/`;
+  for (const key of Array.from(directories.keys())) {
+    if (key === path || key.startsWith(prefix)) directories.delete(key);
+  }
+  for (const key of Array.from(expanded)) {
+    if (key === path || key.startsWith(prefix)) expanded.delete(key);
+  }
+}
+
+function pruneCollapsedDirectoryCaches(): void {
+  for (const key of Array.from(directories.keys())) {
+    if (key.length > 0 && !expanded.has(key)) directories.delete(key);
+  }
+}
+
+function pruneRemovedChildDirectories(
+  parentPath: string,
+  entries: WorkspaceEntry[],
+): void {
+  const childDirs = new Set(
+    entries
+      .filter((entry) => entry.type === "directory")
+      .map((entry) => entry.path),
+  );
+  const prefix = parentPath === "" ? "" : `${parentPath}/`;
+  for (const expandedPath of Array.from(expanded)) {
+    if (!expandedPath.startsWith(prefix)) continue;
+    const remainder = expandedPath.slice(prefix.length);
+    if (remainder.length === 0 || remainder.includes("/")) continue;
+    if (!childDirs.has(expandedPath)) removeDirectorySubtree(expandedPath);
+  }
+}
+
+function removeEntryFromParent(path: string): void {
+  const slash = path.lastIndexOf("/");
+  const parentPath = slash === -1 ? "" : path.slice(0, slash);
+  const parentState = directories.get(parentPath);
+  if (parentState?.status !== "loaded") return;
+  directories.set(parentPath, {
+    ...parentState,
+    entries: parentState.entries.filter((entry) => entry.path !== path),
+  });
+}
+
+async function loadDirectory(
+  path: string,
+  options: { refresh?: boolean } = {},
+): Promise<void> {
+  const current = directories.get(path);
+  if (!options.refresh && current?.status === "loading") return;
   const seq = directoryGeneration;
-  directories.set(path, { status: "loading", entries: [], error: null });
+  if (!options.refresh || current === undefined) {
+    directories.set(path, { status: "loading", entries: [], error: null });
+  }
   try {
     const response = await apiRequest<WorkspaceTreeResponse>(treeUrl(path));
     if (seq !== directoryGeneration) return;
@@ -296,8 +358,19 @@ async function loadDirectory(path: string): Promise<void> {
       entries: response.entries,
       error: null,
     });
+    pruneRemovedChildDirectories(path, response.entries);
   } catch (caught) {
     if (seq !== directoryGeneration) return;
+    if (
+      options.refresh &&
+      path.length > 0 &&
+      caught instanceof ApiError &&
+      caught.code === "WORKSPACE_DIR_NOT_FOUND"
+    ) {
+      removeDirectorySubtree(path);
+      removeEntryFromParent(path);
+      return;
+    }
     directories.set(path, {
       status: "error",
       entries: [],
@@ -350,16 +423,145 @@ async function reloadHtmlPreview(): Promise<void> {
   htmlFrameKey.value += 1;
 }
 
-async function loadFile(path: string): Promise<void> {
-  const seq = ++fileGeneration;
-  fileStatus.value = "loading";
-  fileError.value = null;
+function describeFileError(caught: unknown): ErrorDescription {
+  if (caught instanceof ApiError) {
+    if (caught.code === "WORKSPACE_FILE_NOT_FOUND") {
+      return { message: "文件不存在" };
+    }
+    if (caught.code === "WORKSPACE_PATH_FORBIDDEN") {
+      return { message: "路径无效或越界" };
+    }
+  }
+  return describeError(caught, "无法加载文件。");
+}
+
+function currentQueryPath(): string | null {
+  const raw = route.query.path;
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function isValidWorkspaceRelativePath(path: string): boolean {
+  if (hasUnsafePathPrefix(path)) return false;
+  return path
+    .split("/")
+    .every(
+      (segment) =>
+        segment.length > 0 && segment !== "." && segment !== "..",
+    );
+}
+
+function clearPreviewContent(): void {
   fileMetadata.value = null;
   previewImageUrl.value = null;
   previewHtmlUrl.value = null;
   htmlViewMode.value = "desktop";
-  htmlReloadAttempts = 0;
   markdownHtml.value = null;
+}
+
+function updateRoutePath(path: string | null): void {
+  if (currentQueryPath() === path) return;
+  const query = { ...route.query };
+  if (path === null) {
+    delete query.path;
+  } else {
+    query.path = path;
+  }
+  void router.replace({ path: route.path, query });
+}
+
+function fallbackUnselected(notice: string): void {
+  fileGeneration += 1;
+  selectedPath.value = null;
+  treeOpen.value = false;
+  fileStatus.value = "idle";
+  fileError.value = null;
+  clearPreviewContent();
+  htmlFrameKey.value = 0;
+  previewNotice.value = notice;
+  updateRoutePath(null);
+}
+
+async function restorePathFromQuery(): Promise<void> {
+  const path = currentQueryPath();
+  if (path === null) return;
+  if (!isValidWorkspaceRelativePath(path)) {
+    fallbackUnselected("路径无效或越界");
+    return;
+  }
+  selectedPath.value = path;
+  previewNotice.value = null;
+  await loadFile(path);
+  if (selectedPath.value !== path) return;
+  if (fileStatus.value === "error") {
+    fallbackUnselected(fileError.value?.message ?? "无法加载文件。");
+  }
+}
+
+async function refreshWorkspace(): Promise<void> {
+  if (agentStatus.value !== "loaded") return;
+  const seq = ++refreshGeneration;
+  await loadDirectory("", { refresh: true });
+  if (seq !== refreshGeneration) return;
+  pruneCollapsedDirectoryCaches();
+
+  const expandedPaths = Array.from(expanded)
+    .filter((path) => path.length > 0)
+    .sort(
+      (left, right) =>
+        left.split("/").length - right.split("/").length,
+    );
+  for (const path of expandedPaths) {
+    if (seq !== refreshGeneration) return;
+    if (!expanded.has(path)) continue;
+    await loadDirectory(path, { refresh: true });
+  }
+  if (seq !== refreshGeneration) return;
+
+  const path = selectedPath.value;
+  if (path !== null) {
+    await loadFile(path);
+  }
+}
+
+function handleManualRefresh(): void {
+  if (agentStatus.value === "error") {
+    retryAll();
+    return;
+  }
+  void refreshWorkspace();
+}
+
+function handleAutoRefresh(): void {
+  if (document.visibilityState === "hidden") return;
+  if (agentStatus.value !== "loaded") return;
+  const now = Date.now();
+  if (
+    lastAutoRefreshAt !== null &&
+    now - lastAutoRefreshAt < AUTO_REFRESH_THROTTLE_MS
+  ) {
+    return;
+  }
+  lastAutoRefreshAt = now;
+  void refreshWorkspace();
+}
+
+onMounted(() => {
+  document.addEventListener("visibilitychange", handleAutoRefresh);
+  window.addEventListener("focus", handleAutoRefresh);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener("visibilitychange", handleAutoRefresh);
+  window.removeEventListener("focus", handleAutoRefresh);
+});
+
+async function loadFile(path: string): Promise<void> {
+  const seq = ++fileGeneration;
+  fileStatus.value = "loading";
+  fileError.value = null;
+  htmlReloadAttempts = 0;
+  clearPreviewContent();
   try {
     const metadata = await apiRequest<WorkspaceFileMetadataResponse>(
       fileUrl(path),
@@ -410,17 +612,17 @@ async function loadFile(path: string): Promise<void> {
     fileStatus.value = "ready";
   } catch (caught) {
     if (seq !== fileGeneration) return;
-    fileMetadata.value = null;
-    previewHtmlUrl.value = null;
-    markdownHtml.value = null;
-    fileError.value = describeError(caught, "无法加载文件。");
+    clearPreviewContent();
+    fileError.value = describeFileError(caught);
     fileStatus.value = "error";
   }
 }
 
 function openWorkspacePath(path: string): void {
   selectedPath.value = path;
+  previewNotice.value = null;
   treeOpen.value = false;
+  updateRoutePath(path);
   void loadFile(path);
 }
 
@@ -476,19 +678,18 @@ function handleMarkdownClick(event: MouseEvent): void {
 function resetState(): void {
   directoryGeneration += 1;
   fileGeneration += 1;
+  refreshGeneration += 1;
+  lastAutoRefreshAt = null;
+  previewNotice.value = null;
   directories.clear();
   expanded.clear();
   selectedPath.value = null;
   treeOpen.value = false;
   fileStatus.value = "idle";
-  fileMetadata.value = null;
   fileError.value = null;
-  previewImageUrl.value = null;
-  previewHtmlUrl.value = null;
-  htmlViewMode.value = "desktop";
+  clearPreviewContent();
   htmlFrameKey.value = 0;
   htmlReloadAttempts = 0;
-  markdownHtml.value = null;
   previewTicketExpiresAt = 0;
 }
 
@@ -527,32 +728,43 @@ watch(
         <span class="files-current-path mono" data-current-path>
           {{ currentPathLabel }}
         </span>
-        <div
-          v-if="isHtmlPreview"
-          class="files-view-toggle"
-          data-html-view-toggle
-          role="group"
-          aria-label="HTML 预览视图"
-        >
-          <button
-            class="btn btn-sm"
-            :class="{ 'is-active': htmlViewMode === 'desktop' }"
-            type="button"
-            :aria-pressed="htmlViewMode === 'desktop' ? 'true' : 'false'"
-            data-html-view-desktop
-            @click="htmlViewMode = 'desktop'"
+        <div class="files-toolbar-actions">
+          <div
+            v-if="isHtmlPreview"
+            class="files-view-toggle"
+            data-html-view-toggle
+            role="group"
+            aria-label="HTML 预览视图"
           >
-            桌面
-          </button>
+            <button
+              class="btn btn-sm"
+              :class="{ 'is-active': htmlViewMode === 'desktop' }"
+              type="button"
+              :aria-pressed="htmlViewMode === 'desktop' ? 'true' : 'false'"
+              data-html-view-desktop
+              @click="htmlViewMode = 'desktop'"
+            >
+              桌面
+            </button>
+            <button
+              class="btn btn-sm"
+              :class="{ 'is-active': htmlViewMode === 'mobile' }"
+              type="button"
+              :aria-pressed="htmlViewMode === 'mobile' ? 'true' : 'false'"
+              data-html-view-mobile
+              @click="htmlViewMode = 'mobile'"
+            >
+              手机
+            </button>
+          </div>
           <button
-            class="btn btn-sm"
-            :class="{ 'is-active': htmlViewMode === 'mobile' }"
+            class="btn btn-sm files-refresh-button"
             type="button"
-            :aria-pressed="htmlViewMode === 'mobile' ? 'true' : 'false'"
-            data-html-view-mobile
-            @click="htmlViewMode = 'mobile'"
+            data-refresh-files
+            :disabled="agentStatus === 'loading'"
+            @click="handleManualRefresh"
           >
-            手机
+            刷新
           </button>
         </div>
       </header>
@@ -708,7 +920,15 @@ watch(
             v-if="selectedPath === null"
             class="files-preview-placeholder"
           >
-            <p>从左侧目录树选择文件查看预览。</p>
+            <p
+              v-if="previewNotice !== null"
+              class="files-preview-notice"
+              role="alert"
+              data-preview-notice
+            >
+              {{ previewNotice }}
+            </p>
+            <p v-else>从左侧目录树选择文件查看预览。</p>
             <p v-if="workspaceEmpty" class="files-tree-hint">
               workspace 目录为空，让 Agent 在对话中生成文件后再来查看。
             </p>

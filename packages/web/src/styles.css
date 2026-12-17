@@ -8170,3 +8170,24 @@ kbd {
   overflow: hidden;
   box-shadow: 0 12px 32px rgba(24, 28, 24, 0.18);
 }
+
+.files-toolbar-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.files-toolbar-actions .files-view-toggle {
+  margin-left: 0;
+}
+
+.files-refresh-button {
+  flex: none;
+}
+
+.files-preview-notice {
+  color: var(--red-fg);
+  font-weight: 600;
+}
