@@ -3,11 +3,11 @@ import { hasToken } from "./composables/useToken.js";
 import AgentCreateView from "./views/AgentCreateView.vue";
 import AgentDetailView from "./views/AgentDetailView.vue";
 import AgentEditView from "./views/AgentEditView.vue";
-import AgentListView from "./views/AgentListView.vue";
 import AgentManagementEmptyView from "./views/AgentManagementEmptyView.vue";
 import AgentManagementView from "./views/AgentManagementView.vue";
 import ChatView from "./views/ChatView.vue";
 import LoginView from "./views/LoginView.vue";
+import SessionHomeView from "./views/SessionHomeView.vue";
 import WorkspaceFilesView from "./views/WorkspaceFilesView.vue";
 
 export const routes: RouteRecordRaw[] = [
@@ -19,8 +19,8 @@ export const routes: RouteRecordRaw[] = [
   },
   {
     path: "/",
-    name: "agents",
-    component: AgentListView,
+    name: "chat-home",
+    component: SessionHomeView,
   },
   {
     path: "/agents/:id/chat",

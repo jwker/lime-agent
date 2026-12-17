@@ -1,10 +1,8 @@
 import {
   flushPromises,
   mount,
-  type DOMWrapper,
   type VueWrapper,
 } from "@vue/test-utils";
-import { nextTick } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createMemoryHistory,
@@ -16,7 +14,6 @@ import type { AgentMeta } from "../src/api/types.js";
 import AgentForm from "../src/components/AgentForm.vue";
 import AgentDetailView from "../src/views/AgentDetailView.vue";
 import AgentEditView from "../src/views/AgentEditView.vue";
-import AgentListView from "../src/views/AgentListView.vue";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -71,21 +68,6 @@ function detail(overrides: Partial<typeof config> = {}, warnings: string[] = [])
   };
 }
 
-const summaries = [
-  {
-    id: "writer",
-    name: "写作助手",
-    description: "起草和改写中文长文。",
-    model: "anthropic/claude-opus-4-5",
-  },
-  {
-    id: "coder",
-    name: "代码评审",
-    description: "审查未提交改动。",
-    model: "openai/gpt-5.1",
-  },
-];
-
 async function mountFormEdit(): Promise<VueWrapper> {
   return mount(AgentForm, {
     props: { meta, mode: "edit", initialConfig: config },
@@ -108,19 +90,6 @@ async function mountView(
   await router.isReady();
   const wrapper = mount(component, { global: { plugins: [router] } });
   return { wrapper, router };
-}
-
-async function openCellMenu(cell: DOMWrapper<Element>): Promise<void> {
-  vi.useFakeTimers();
-  await cell.trigger("pointerdown", {
-    pointerType: "touch",
-    clientX: 30,
-    clientY: 40,
-  });
-  vi.advanceTimersByTime(500);
-  vi.useRealTimers();
-  await nextTick();
-  await flushPromises();
 }
 
 describe("AgentForm 编辑模式", () => {
@@ -546,102 +515,5 @@ describe("AgentDetailView 同步", () => {
     expect(wrapper.text()).toContain("请检查扩展文件。");
     expect(wrapper.text()).toContain("演示 Agent");
     expect(wrapper.find("[data-sync-agent]").attributes("disabled")).toBeUndefined();
-  });
-});
-
-describe("AgentListView 同步", () => {
-  beforeEach(() => {
-    window.localStorage.clear();
-    window.localStorage.setItem("lime.token", "test-token");
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-  });
-
-  it("同步成功后刷新列表并显示状态", async () => {
-    let listCalls = 0;
-    const fetchMock = vi.fn(
-      async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input);
-        const method = init?.method ?? "GET";
-        if (url === "/api/agents" && method === "GET") {
-          listCalls += 1;
-          return jsonResponse({
-            agents:
-              listCalls === 1
-                ? summaries
-                : [{ ...summaries[0], name: "写作助手（已同步）" }, summaries[1]],
-          });
-        }
-        if (url === "/api/agents/writer/sync" && method === "POST") {
-          return jsonResponse({ agent: detail({ id: "writer" }) });
-        }
-        throw new Error(`unexpected request ${method} ${url}`);
-      },
-    );
-    vi.stubGlobal("fetch", fetchMock);
-
-    const { wrapper } = await mountView(AgentListView, "/", [
-      { path: "/", component: AgentListView },
-      { path: "/agents/:id/edit", component: { template: "<div>edit</div>" } },
-      { path: "/agents/:id", component: { template: "<div>detail</div>" } },
-    ]);
-    await flushPromises();
-
-    const firstCell = wrapper.findAll(".cell")[0];
-    await openCellMenu(firstCell);
-    await wrapper.find("[data-sync-agent]").trigger("click");
-    await flushPromises();
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/agents/writer/sync",
-      expect.objectContaining({ method: "POST" }),
-    );
-    expect(listCalls).toBe(2);
-    expect(wrapper.text()).toContain("写作助手（已同步）");
-    expect(wrapper.text()).toContain("已同步 写作助手。");
-  });
-
-  it("同步失败展示错误信息并保留列表", async () => {
-    const fetchMock = vi.fn(
-      async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input);
-        const method = init?.method ?? "GET";
-        if (url === "/api/agents" && method === "GET") {
-          return jsonResponse({ agents: summaries });
-        }
-        if (url === "/api/agents/writer/sync" && method === "POST") {
-          return jsonResponse(
-            {
-              error: {
-                code: "RESOURCE_PATH_ESCAPE",
-                message: "资源路径越界。",
-                hint: "请使用 Agent 目录内的路径。",
-              },
-            },
-            400,
-          );
-        }
-        throw new Error(`unexpected request ${method} ${url}`);
-      },
-    );
-    vi.stubGlobal("fetch", fetchMock);
-
-    const { wrapper } = await mountView(AgentListView, "/", [
-      { path: "/", component: AgentListView },
-      { path: "/agents/:id/edit", component: { template: "<div>edit</div>" } },
-      { path: "/agents/:id", component: { template: "<div>detail</div>" } },
-    ]);
-    await flushPromises();
-
-    await openCellMenu(wrapper.findAll(".cell")[0]);
-    await wrapper.find("[data-sync-agent]").trigger("click");
-    await flushPromises();
-
-    expect(wrapper.text()).toContain("资源路径越界。");
-    expect(wrapper.text()).toContain("请使用 Agent 目录内的路径。");
-    expect(wrapper.findAll(".cell")).toHaveLength(2);
   });
 });

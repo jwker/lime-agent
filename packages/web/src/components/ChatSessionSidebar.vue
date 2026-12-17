@@ -1,88 +1,72 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import type { AgentConfig } from "../api/types.js";
 import type { ChatLoadStatus, ChatSessionSummary } from "../api/chat-types.js";
 import type { ErrorDescription } from "../api/errors.js";
 import AgentAvatar from "./AgentAvatar.vue";
+import AppMoreMenu from "./AppMoreMenu.vue";
 
-defineProps<{
+const props = defineProps<{
   agent: AgentConfig | null;
-  agentId: string;
+  currentAgentId: string | null;
+  currentSessionId: string | null;
   sessions: ChatSessionSummary[];
   status: ChatLoadStatus;
   error: ErrorDescription | null;
-  currentSessionId: string | null;
 }>();
 
 defineEmits<{
   "new-session": [];
   select: [session: ChatSessionSummary];
   retry: [];
-  close: [];
 }>();
+
+const filesHref = computed(() =>
+  props.currentAgentId === null || props.currentAgentId.length === 0
+    ? null
+    : `/agents/${encodeURIComponent(props.currentAgentId)}/files`,
+);
 </script>
 
 <template>
   <div class="chat-sidebar-inner">
-    <div class="chat-sidebar-head">
-      <div class="chat-sidebar-heading">
-        <h2 class="serif">会话</h2>
-        <span class="chat-session-count mono">{{ sessions.length }}</span>
-      </div>
-      <div class="chat-sidebar-head-actions">
-        <RouterLink
-          class="btn btn-ghost chat-sidebar-home"
-          to="/"
-          replace
-          aria-label="返回首页"
-          title="返回首页"
-          data-home-link
-        >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M3 10.5 12 3l9 7.5" />
-            <path d="M5 9.5V21h14V9.5" />
-            <path d="M9.5 21v-6h5v6" />
-          </svg>
-        </RouterLink>
-        <a
-          class="btn btn-ghost chat-sidebar-home chat-sidebar-files"
-          :href="`/agents/${encodeURIComponent(agentId)}/files`"
-          target="_blank"
-          rel="noopener"
-          aria-label="文件"
-          title="文件预览"
-          data-files-link
-        >
-          文件
-        </a>
-        <button
-          class="btn btn-primary btn-sm"
-          type="button"
-          data-new-session
-          @click="$emit('new-session')"
-        >
-          新建会话
-        </button>
-        <button
-          class="btn btn-ghost btn-sm chat-sidebar-close"
-          type="button"
-          aria-label="关闭会话列表"
-          data-close-sidebar
-          @click="$emit('close')"
-        >
-          ×
-        </button>
-      </div>
+    <div class="sidebar-head chat-sidebar-head">
+      <h1 class="sidebar-title">Lime Agent</h1>
+    </div>
+
+    <div class="chat-sidebar-actions">
+      <button
+        class="btn btn-primary chat-new-session"
+        type="button"
+        data-new-session
+        @click="$emit('new-session')"
+      >
+        新建会话
+      </button>
+      <a
+        v-if="filesHref"
+        class="btn chat-sidebar-files"
+        :href="filesHref"
+        target="_blank"
+        rel="noopener"
+        aria-label="文件"
+        title="文件预览"
+        data-files-link
+      >
+        文件
+      </a>
+      <button
+        v-else
+        class="btn chat-sidebar-files"
+        type="button"
+        disabled
+        aria-label="文件"
+        data-files-link
+      >
+        文件
+      </button>
+      <AppMoreMenu />
     </div>
 
     <div class="chat-session-list">
@@ -112,7 +96,7 @@ defineEmits<{
             class="chat-session-item"
             :class="{
               'is-active':
-                session.agent.id === agentId &&
+                session.agent.id === currentAgentId &&
                 session.id === currentSessionId,
             }"
             type="button"

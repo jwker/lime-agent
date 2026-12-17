@@ -227,7 +227,7 @@ describe("文件预览页路由与入口", () => {
     );
     await flushPromises();
 
-    const link = wrapper.find(".chat-sidebar-head-actions [data-files-link]");
+    const link = wrapper.find(".chat-sidebar-actions [data-files-link]");
     expect(link.exists()).toBe(true);
     expect(link.text()).toBe("文件");
     expect(link.attributes("href")).toBe("/agents/demo/files");

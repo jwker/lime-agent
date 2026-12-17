@@ -711,44 +711,41 @@ describe("对话页骨架与会话侧栏", () => {
     expect(refreshed.wrapper.text()).toContain("第二个会话的回答");
   });
 
-  it("进入 Agent 对话地址时默认打开最近的会话", async () => {
+  it("/agents/:id/chat 始终进入新建会话状态，不自动跳转最近会话或读取本地记录", async () => {
+    window.localStorage.setItem("lime.chat.lastSession.demo", "s1");
     const fetchMock = mockFetch(standardHandlers());
     const { wrapper, router } = await mountChat("/agents/demo/chat");
     await flushPromises();
 
-    expect(router.currentRoute.value.path).toBe("/agents/demo/chat/s2");
-    expect(
-      wrapper.find(".chat-session-item.is-active").attributes("data-session-id"),
-    ).toBe("s2");
-    expect(wrapper.text()).toContain("第二个会话的回答");
-    expect(
-      countCalls(fetchMock, "/api/agents/demo/chat/sessions/s2/messages"),
-    ).toBe(1);
-
-    router.back();
-    await flushPromises();
-    await nextTick();
-    await flushPromises();
-    expect(router.currentRoute.value.path).toBe("/");
-  });
-
-  it("默认打开该 Agent 最后一次进入的会话而不是最近新建的会话", async () => {
-    const fetchMock = mockFetch(standardHandlers());
-    const { wrapper, router } = await mountChat("/agents/demo/chat/s2");
-    await wrapper.find('[data-session-id="s1"]').trigger("click");
-    await flushPromises();
-    expect(router.currentRoute.value.path).toBe("/agents/demo/chat/s1");
-
-    const remounted = await mountChat("/agents/demo/chat");
-    await flushPromises();
-
-    expect(remounted.router.currentRoute.value.path).toBe(
-      "/agents/demo/chat/s1",
-    );
-    expect(remounted.wrapper.text()).toContain("请解释");
+    expect(router.currentRoute.value.path).toBe("/agents/demo/chat");
+    expect(wrapper.find(".chat-session-item.is-active").exists()).toBe(false);
+    expect(wrapper.find("[data-empty-chat]").exists()).toBe(true);
+    expect(wrapper.findAll(".chat-row")).toHaveLength(0);
     expect(
       countCalls(fetchMock, "/api/agents/demo/chat/sessions/s1/messages"),
-    ).toBe(2);
+    ).toBe(0);
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/chat/sessions/s2/messages"),
+    ).toBe(0);
+  });
+
+  it("?new=1 同样进入新建会话状态且选择会话不写入上次会话记录", async () => {
+    const fetchMock = mockFetch(standardHandlers());
+    const { wrapper, router } = await mountChat("/agents/demo/chat?new=1");
+
+    expect(router.currentRoute.value.path).toBe("/agents/demo/chat");
+    expect(router.currentRoute.value.query.new).toBe("1");
+    expect(wrapper.find(".chat-session-item.is-active").exists()).toBe(false);
+    expect(wrapper.find("[data-empty-chat]").exists()).toBe(true);
+
+    await wrapper.find('[data-session-id="s1"]').trigger("click");
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe("/agents/demo/chat/s1");
+    expect(window.localStorage.getItem("lime.chat.lastSession.demo")).toBeNull();
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/chat/sessions/s1/messages"),
+    ).toBe(1);
   });
 
   it("新会话地址显示空提示且不自动聚焦输入框，不创建会话或发送请求", async () => {
@@ -763,7 +760,7 @@ describe("对话页骨架与会话侧栏", () => {
     await nextTick();
 
     expect(router.currentRoute.value.path).toBe("/agents/demo/chat");
-    expect(router.currentRoute.value.query.new).toBe("1");
+    expect(router.currentRoute.value.query.new).toBeUndefined();
     expect(wrapper.find(".chat-titlebar").exists()).toBe(false);
     expect(wrapper.find(".chat-session-item.is-active").exists()).toBe(false);
     expect(wrapper.find("[data-empty-chat]").text()).toContain(

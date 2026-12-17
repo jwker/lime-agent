@@ -91,7 +91,7 @@ onUnmounted(() => {
       aria-label="Agent 管理侧栏"
     >
       <div class="sidebar-head agents-sidebar-head">
-        <h1 class="agents-sidebar-title">Lime Agent</h1>
+        <h1 class="sidebar-title">Lime Agent</h1>
       </div>
 
       <div class="agents-sidebar-actions">

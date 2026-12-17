@@ -58,29 +58,7 @@ const sessionId = computed(() => {
   const raw = routeParam(route.params.sessionId);
   return raw.length > 0 ? raw : null;
 });
-const isNewSession = computed(
-  () => sessionId.value === null && route.query.new === "1",
-);
-
-function lastSessionKey(agentIdValue: string): string {
-  return `lime.chat.lastSession.${agentIdValue}`;
-}
-
-function readLastSession(agentIdValue: string): string | null {
-  try {
-    return window.localStorage.getItem(lastSessionKey(agentIdValue));
-  } catch {
-    return null;
-  }
-}
-
-function rememberLastSession(agentIdValue: string, id: string): void {
-  try {
-    window.localStorage.setItem(lastSessionKey(agentIdValue), id);
-  } catch {
-    // 存储不可用时退回到默认会话。
-  }
-}
+const isNewSession = computed(() => sessionId.value === null);
 
 async function loadAgent(id: string): Promise<void> {
   const seq = ++agentSeq;
@@ -117,10 +95,7 @@ async function startNewSession(): Promise<void> {
     void loadSessions();
     return;
   }
-  await router.replace({
-    path: `/agents/${encodeURIComponent(agentId.value)}/chat`,
-    query: { new: "1" },
-  });
+  await router.replace(`/agents/${encodeURIComponent(agentId.value)}/chat`);
 }
 
 async function retryHistory(): Promise<void> {
@@ -192,34 +167,9 @@ watch(
       void loadAgent(id);
     }
     sidebarOpen.value = false;
-    if (sid !== null) rememberLastSession(id, sid);
-    const sessionsLoaded = loadSessions();
+    void loadSessions();
     if (sid === null) {
       clearHistory();
-      if (!isNewSession.value) {
-        void sessionsLoaded.then(() => {
-          if (
-            agentId.value !== id ||
-            sessionId.value !== null ||
-            isNewSession.value
-          ) {
-            return;
-          }
-          const agentSessions = sessions.value.filter(
-            (session) => session.agent.id === id,
-          );
-          const rememberedId = readLastSession(id);
-          const target =
-            (rememberedId === null
-              ? undefined
-              : agentSessions.find((session) => session.id === rememberedId)) ??
-            agentSessions[0];
-          if (target === undefined) return;
-          void router.replace(
-            `/agents/${encodeURIComponent(id)}/chat/${encodeURIComponent(target.id)}`,
-          );
-        });
-      }
     } else if (pendingStreamSessionId === sid) {
       pendingStreamSessionId = null;
     } else {
@@ -254,19 +204,19 @@ onUnmounted(() => {
       <aside
         class="chat-sidebar"
         :class="{ 'is-open': sidebarOpen }"
+        data-chat-sidebar
         aria-label="会话列表"
       >
         <ChatSessionSidebar
           :agent="agent"
-          :agent-id="agentId"
+          :current-agent-id="agentId"
+          :current-session-id="sessionId"
           :sessions="sessions"
           :status="sessionsStatus"
           :error="sessionsError"
-          :current-session-id="sessionId"
           @new-session="startNewSession"
           @select="openSession"
           @retry="loadSessions()"
-          @close="sidebarOpen = false"
         />
       </aside>
 
