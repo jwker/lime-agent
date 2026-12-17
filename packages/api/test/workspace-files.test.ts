@@ -410,6 +410,59 @@ describe("受限预览接口", () => {
     });
   });
 
+  it("HTML 预览返回文档内容与受限 CSP，票据过期后重新签发可继续加载", async () => {
+    const ctx = await tempContext();
+    const workspace = await createDemoAgent(ctx);
+    const html =
+      '<!doctype html><script>window.ran = true</script><p>HTML 内容</p>';
+    await mkdir(join(workspace, "site"), { recursive: true });
+    await writeFile(join(workspace, "site", "index.html"), html, "utf8");
+    const app = createApiApp({ ctx, token: TOKEN });
+
+    const metadata = await app.request(fileUrl("site/index.html"), {
+      headers: authHeaders(),
+    });
+    expect(metadata.status).toBe(200);
+    expect(await metadata.json()).toEqual({
+      path: "site/index.html",
+      name: "index.html",
+      size: Buffer.byteLength(html, "utf8"),
+      previewType: "html",
+      status: "ready",
+      previewUrl: previewUrl("site/index.html"),
+    });
+
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-17T00:00:00.000Z"));
+    const first = await issueTicket(app);
+
+    const firstPreview = await app.request(previewUrl("site/index.html"), {
+      headers: { Cookie: `${COOKIE_NAME}=${first.ticket}` },
+    });
+    expect(firstPreview.status).toBe(200);
+    expect(firstPreview.headers.get("content-type")).toBe(
+      "text/html; charset=utf-8",
+    );
+    expect(firstPreview.headers.get("content-security-policy")).toBe(
+      "sandbox allow-scripts allow-forms allow-modals allow-popups",
+    );
+    expect(await firstPreview.text()).toBe(html);
+
+    vi.setSystemTime(new Date("2026-12-17T00:30:00.001Z"));
+    const expired = await app.request(previewUrl("site/index.html"), {
+      headers: { Cookie: `${COOKIE_NAME}=${first.ticket}` },
+    });
+    expect(expired.status).toBe(401);
+
+    const second = await issueTicket(app);
+    expect(second.ticket).not.toBe(first.ticket);
+    const refreshed = await app.request(previewUrl("site/index.html"), {
+      headers: { Cookie: `${COOKIE_NAME}=${second.ticket}` },
+    });
+    expect(refreshed.status).toBe(200);
+    expect(await refreshed.text()).toBe(html);
+  });
+
   it("按正确 MIME 返回图片与 HTML 相对资源，并附加 sandbox CSP 且不设置 X-Frame-Options", async () => {
     const ctx = await tempContext();
     const workspace = await createDemoAgent(ctx);

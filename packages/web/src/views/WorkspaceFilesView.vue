@@ -54,6 +54,9 @@ const fileStatus = ref<"idle" | "loading" | "ready" | "error">("idle");
 const fileMetadata = ref<WorkspaceFileMetadataResponse | null>(null);
 const fileError = ref<ErrorDescription | null>(null);
 const previewImageUrl = ref<string | null>(null);
+const previewHtmlUrl = ref<string | null>(null);
+const htmlViewMode = ref<"desktop" | "mobile">("desktop");
+const htmlFrameKey = ref(0);
 const markdownHtml = ref<string | null>(null);
 const markdownContainer = ref<HTMLElement | null>(null);
 
@@ -63,6 +66,7 @@ let loadGeneration = 0;
 let directoryGeneration = 0;
 let fileGeneration = 0;
 let previewTicketExpiresAt = 0;
+let htmlReloadAttempts = 0;
 
 const rootState = computed(() => directories.get(""));
 const workspaceEmpty = computed(
@@ -111,6 +115,14 @@ const rows = computed<TreeRow[]>(() => {
 
 const currentPathLabel = computed(
   () => selectedPath.value ?? "未选择文件",
+);
+
+const isHtmlPreview = computed(
+  () =>
+    fileStatus.value === "ready" &&
+    fileMetadata.value !== null &&
+    fileMetadata.value.previewType === "html" &&
+    previewHtmlUrl.value !== null,
 );
 
 function rowKey(row: TreeRow): string {
@@ -310,16 +322,32 @@ function retryDirectory(path: string): void {
   void loadDirectory(path);
 }
 
-async function ensurePreviewTicket(): Promise<void> {
-  if (previewTicketExpiresAt > Date.now()) return;
-  const response = await apiRequest<PreviewTicketResponse>(
-    previewTicketUrl(),
-    { method: "POST" },
-  );
-  const expiresAt = Date.parse(response.expiresAt);
-  previewTicketExpiresAt = Number.isNaN(expiresAt)
-    ? Date.now() + 30 * 60 * 1000
-    : expiresAt;
+async function ensurePreviewTicket(force = false): Promise<void> {
+  if (!force && previewTicketExpiresAt > Date.now()) return;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const response = await apiRequest<PreviewTicketResponse>(
+      previewTicketUrl(),
+      { method: "POST" },
+    );
+    const expiresAt = Date.parse(response.expiresAt);
+    previewTicketExpiresAt = Number.isNaN(expiresAt)
+      ? Date.now() + 30 * 60 * 1000
+      : expiresAt;
+    if (previewTicketExpiresAt > Date.now()) return;
+  }
+}
+
+async function reloadHtmlPreview(): Promise<void> {
+  if (previewHtmlUrl.value === null || htmlReloadAttempts >= 1) return;
+  htmlReloadAttempts += 1;
+  const seq = fileGeneration;
+  try {
+    await ensurePreviewTicket(true);
+  } catch {
+    return;
+  }
+  if (seq !== fileGeneration || previewHtmlUrl.value === null) return;
+  htmlFrameKey.value += 1;
 }
 
 async function loadFile(path: string): Promise<void> {
@@ -328,6 +356,9 @@ async function loadFile(path: string): Promise<void> {
   fileError.value = null;
   fileMetadata.value = null;
   previewImageUrl.value = null;
+  previewHtmlUrl.value = null;
+  htmlViewMode.value = "desktop";
+  htmlReloadAttempts = 0;
   markdownHtml.value = null;
   try {
     const metadata = await apiRequest<WorkspaceFileMetadataResponse>(
@@ -366,11 +397,21 @@ async function loadFile(path: string): Promise<void> {
       await ensurePreviewTicket();
       if (seq !== fileGeneration) return;
       previewImageUrl.value = metadata.previewUrl;
+    } else if (
+      metadata.status === "ready" &&
+      metadata.previewType === "html" &&
+      metadata.previewUrl !== undefined
+    ) {
+      await ensurePreviewTicket();
+      if (seq !== fileGeneration) return;
+      previewHtmlUrl.value = metadata.previewUrl;
+      htmlFrameKey.value += 1;
     }
     fileStatus.value = "ready";
   } catch (caught) {
     if (seq !== fileGeneration) return;
     fileMetadata.value = null;
+    previewHtmlUrl.value = null;
     markdownHtml.value = null;
     fileError.value = describeError(caught, "无法加载文件。");
     fileStatus.value = "error";
@@ -443,6 +484,10 @@ function resetState(): void {
   fileMetadata.value = null;
   fileError.value = null;
   previewImageUrl.value = null;
+  previewHtmlUrl.value = null;
+  htmlViewMode.value = "desktop";
+  htmlFrameKey.value = 0;
+  htmlReloadAttempts = 0;
   markdownHtml.value = null;
   previewTicketExpiresAt = 0;
 }
@@ -482,6 +527,34 @@ watch(
         <span class="files-current-path mono" data-current-path>
           {{ currentPathLabel }}
         </span>
+        <div
+          v-if="isHtmlPreview"
+          class="files-view-toggle"
+          data-html-view-toggle
+          role="group"
+          aria-label="HTML 预览视图"
+        >
+          <button
+            class="btn btn-sm"
+            :class="{ 'is-active': htmlViewMode === 'desktop' }"
+            type="button"
+            :aria-pressed="htmlViewMode === 'desktop' ? 'true' : 'false'"
+            data-html-view-desktop
+            @click="htmlViewMode = 'desktop'"
+          >
+            桌面
+          </button>
+          <button
+            class="btn btn-sm"
+            :class="{ 'is-active': htmlViewMode === 'mobile' }"
+            type="button"
+            :aria-pressed="htmlViewMode === 'mobile' ? 'true' : 'false'"
+            data-html-view-mobile
+            @click="htmlViewMode = 'mobile'"
+          >
+            手机
+          </button>
+        </div>
       </header>
 
       <div v-if="agentStatus === 'error'" class="files-agent-error">
@@ -626,7 +699,11 @@ watch(
           </div>
         </aside>
 
-        <section class="files-preview" data-preview>
+        <section
+          class="files-preview"
+          :class="{ 'is-html-preview': isHtmlPreview }"
+          data-preview
+        >
           <div
             v-if="selectedPath === null"
             class="files-preview-placeholder"
@@ -682,6 +759,33 @@ watch(
               {{ formatFileSize(fileMetadata.size) }}
             </p>
             <p>文件过大</p>
+          </div>
+          <div
+            v-else-if="
+              fileMetadata !== null &&
+              previewHtmlUrl !== null &&
+              isHtmlPreview
+            "
+            class="files-preview-html"
+            :class="{
+              'is-desktop': htmlViewMode === 'desktop',
+              'is-mobile': htmlViewMode === 'mobile',
+            }"
+            :data-html-view="htmlViewMode"
+            :data-html-view-width="htmlViewMode === 'mobile' ? '390' : 'full'"
+            data-preview-html-wrap
+          >
+            <div class="files-html-device" data-html-device>
+              <iframe
+                :key="htmlFrameKey"
+                class="files-html-frame"
+                :src="previewHtmlUrl"
+                :title="fileMetadata.name"
+                sandbox="allow-scripts allow-forms allow-modals allow-popups"
+                data-preview-html
+                @error="reloadHtmlPreview"
+              ></iframe>
+            </div>
           </div>
           <div
             v-else-if="

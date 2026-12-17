@@ -765,3 +765,216 @@ describe("WorkspaceFilesView Markdown 预览", () => {
     ).toBe(1);
   });
 });
+
+describe("WorkspaceFilesView HTML 预览", () => {
+  const htmlEntries = [
+    {
+      name: "page.html",
+      path: "page.html",
+      type: "file",
+      size: 512,
+      previewType: "html",
+    },
+    {
+      name: "big.html",
+      path: "big.html",
+      type: "file",
+      size: 11 * 1024 * 1024,
+      previewType: "html",
+    },
+    {
+      name: "logo.png",
+      path: "logo.png",
+      type: "file",
+      size: 10,
+      previewType: "image",
+    },
+  ];
+
+  function htmlFetchMock(): ReturnType<typeof vi.fn> {
+    return mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": jsonResponse({
+        path: "",
+        entries: htmlEntries,
+      }),
+      "/api/agents/demo/workspace/file?path=page.html": jsonResponse({
+        path: "page.html",
+        name: "page.html",
+        size: 512,
+        previewType: "html",
+        status: "ready",
+        previewUrl: "/api/agents/demo/workspace/preview/page.html",
+      }),
+      "/api/agents/demo/workspace/file?path=big.html": jsonResponse({
+        path: "big.html",
+        name: "big.html",
+        size: 11 * 1024 * 1024,
+        previewType: "html",
+        status: "too_large",
+        limitBytes: 10 * 1024 * 1024,
+      }),
+      "/api/agents/demo/workspace/file?path=logo.png": jsonResponse({
+        path: "logo.png",
+        name: "logo.png",
+        size: 10,
+        previewType: "image",
+        status: "ready",
+        previewUrl: "/api/agents/demo/workspace/preview/logo.png",
+      }),
+      "/api/agents/demo/workspace/preview-ticket": jsonResponse({
+        expiresAt: "2099-01-01T00:00:00.000Z",
+      }),
+    });
+  }
+
+  it("HTML 在 sandbox iframe 中通过受限地址渲染，仅 HTML 显示视图切换并默认桌面", async () => {
+    const fetchMock = htmlFetchMock();
+    const { wrapper } = await mountFiles();
+
+    await wrapper.find('[data-tree-file="page.html"]').trigger("click");
+    await flushPromises();
+
+    const frame = wrapper.find("[data-preview-html]");
+    expect(frame.exists()).toBe(true);
+    expect(frame.element.tagName).toBe("IFRAME");
+    expect(frame.attributes("src")).toBe(
+      "/api/agents/demo/workspace/preview/page.html",
+    );
+    const sandbox = (frame.attributes("sandbox") ?? "").split(/\s+/);
+    expect(sandbox).toEqual(
+      expect.arrayContaining([
+        "allow-scripts",
+        "allow-forms",
+        "allow-modals",
+        "allow-popups",
+      ]),
+    );
+    expect(sandbox).not.toContain("allow-same-origin");
+
+    const wrap = wrapper.find("[data-preview-html-wrap]");
+    expect(wrap.attributes("data-html-view")).toBe("desktop");
+    expect(wrap.attributes("data-html-view-width")).toBe("full");
+    expect(wrapper.find("[data-preview]").classes()).toContain(
+      "is-html-preview",
+    );
+
+    const toggle = wrapper.find("[data-html-view-toggle]");
+    expect(toggle.exists()).toBe(true);
+    const desktopButton = wrapper.find("[data-html-view-desktop]");
+    const mobileButton = wrapper.find("[data-html-view-mobile]");
+    expect(desktopButton.text()).toBe("桌面");
+    expect(mobileButton.text()).toBe("手机");
+    expect(desktopButton.attributes("aria-pressed")).toBe("true");
+    expect(mobileButton.attributes("aria-pressed")).toBe("false");
+
+    await mobileButton.trigger("click");
+    expect(wrap.attributes("data-html-view")).toBe("mobile");
+    expect(wrap.attributes("data-html-view-width")).toBe("390");
+    expect(wrap.classes()).toContain("is-mobile");
+    expect(mobileButton.attributes("aria-pressed")).toBe("true");
+    expect(desktopButton.attributes("aria-pressed")).toBe("false");
+
+    await desktopButton.trigger("click");
+    expect(wrap.attributes("data-html-view")).toBe("desktop");
+    expect(wrap.attributes("data-html-view-width")).toBe("full");
+    expect(desktopButton.attributes("aria-pressed")).toBe("true");
+
+    await wrapper.find('[data-tree-file="logo.png"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-html-view-toggle]").exists()).toBe(false);
+    expect(wrapper.find("[data-preview-html]").exists()).toBe(false);
+    expect(wrapper.find("[data-preview]").classes()).not.toContain(
+      "is-html-preview",
+    );
+    expect(
+      countCalls(
+        fetchMock,
+        "/api/agents/demo/workspace/preview-ticket",
+      ),
+    ).toBe(1);
+  });
+
+  it("超过 10MB 的 HTML 显示文件过大且不请求预览票据", async () => {
+    const fetchMock = htmlFetchMock();
+    const { wrapper } = await mountFiles();
+
+    await wrapper.find('[data-tree-file="big.html"]').trigger("click");
+    await flushPromises();
+
+    const tooLarge = wrapper.find("[data-preview-too-large]");
+    expect(tooLarge.exists()).toBe(true);
+    expect(tooLarge.text()).toContain("big.html");
+    expect(tooLarge.text()).toContain("11 MB");
+    expect(tooLarge.text()).toContain("文件过大");
+    expect(wrapper.find("[data-preview-html]").exists()).toBe(false);
+    expect(wrapper.find("[data-html-view-toggle]").exists()).toBe(false);
+    expect(
+      countCalls(
+        fetchMock,
+        "/api/agents/demo/workspace/preview-ticket",
+      ),
+    ).toBe(0);
+  });
+
+  it("预览票据过期后重新签发并加载 HTML", async () => {
+    let currentTime = Date.parse("2026-12-17T00:00:00.000Z");
+    vi.spyOn(Date, "now").mockImplementation(() => currentTime);
+    const fetchMock = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": jsonResponse({
+        path: "",
+        entries: htmlEntries,
+      }),
+      "/api/agents/demo/workspace/file?path=page.html": jsonResponse({
+        path: "page.html",
+        name: "page.html",
+        size: 512,
+        previewType: "html",
+        status: "ready",
+        previewUrl: "/api/agents/demo/workspace/preview/page.html",
+      }),
+      "/api/agents/demo/workspace/preview-ticket": () =>
+        jsonResponse({
+          expiresAt: new Date(currentTime + 30 * 60 * 1000).toISOString(),
+        }),
+    });
+    const { wrapper } = await mountFiles();
+
+    await wrapper.find('[data-tree-file="page.html"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-preview-html]").attributes("src")).toBe(
+      "/api/agents/demo/workspace/preview/page.html",
+    );
+    expect(
+      countCalls(
+        fetchMock,
+        "/api/agents/demo/workspace/preview-ticket",
+      ),
+    ).toBe(1);
+
+    currentTime += 31 * 60 * 1000;
+    await wrapper.find('[data-tree-file="page.html"]').trigger("click");
+    await flushPromises();
+
+    expect(
+      countCalls(
+        fetchMock,
+        "/api/agents/demo/workspace/preview-ticket",
+      ),
+    ).toBe(2);
+    expect(wrapper.find("[data-preview-html]").attributes("src")).toBe(
+      "/api/agents/demo/workspace/preview/page.html",
+    );
+
+    await wrapper.find("[data-preview-html]").trigger("error");
+    await flushPromises();
+    expect(
+      countCalls(
+        fetchMock,
+        "/api/agents/demo/workspace/preview-ticket",
+      ),
+    ).toBe(3);
+    expect(wrapper.find("[data-preview-html]").exists()).toBe(true);
+  });
+});
