@@ -213,6 +213,7 @@ describe("会话首页", () => {
     expect(empty.text()).toBe("从左侧选择会话，或新建会话");
 
     expect(wrapper.find(".topbar").exists()).toBe(false);
+    expect(wrapper.find("[data-agent-panel-toggle]").exists()).toBe(false);
     expect(wrapper.find(".grid").exists()).toBe(false);
     expect(wrapper.find(".cell").exists()).toBe(false);
     expect(wrapper.find("input[type='search']").exists()).toBe(false);
@@ -502,6 +503,139 @@ describe("会话首页", () => {
     expect(files.attributes("rel")).toContain("noopener");
     expect(wrapper.find(".topbar").exists()).toBe(false);
     expect(wrapper.find("[data-home-link]").exists()).toBe(false);
+  });
+
+  it("会话页右上角显示浮动“...”按钮，点击打开当前 Agent 面板并展示头像、名称与模型", async () => {
+    mockFetch({
+      "GET /api/chat/sessions": () => jsonResponse({ sessions }),
+      "GET /api/agents/writer": () =>
+        jsonResponse(agentDetail("writer", "写作助手")),
+      "GET /api/agents/writer/chat/sessions/s1/messages": () =>
+        jsonResponse({
+          items: [
+            {
+              type: "assistant_message",
+              id: "a1",
+              text: "写作历史回答",
+            },
+          ],
+          running: false,
+        }),
+    });
+
+    const { wrapper } = await mountApp("/agents/writer/chat/s1");
+
+    expect(wrapper.find("[data-agent-detail]").exists()).toBe(false);
+    expect(wrapper.find(".topbar").exists()).toBe(false);
+    expect(wrapper.find(".chat-titlebar").exists()).toBe(false);
+
+    const toggle = wrapper.find(".chat-main [data-agent-panel-toggle]");
+    expect(toggle.exists()).toBe(true);
+    expect(toggle.text()).toBe("...");
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    expect(wrapper.find("[data-agent-panel]").exists()).toBe(false);
+
+    await toggle.trigger("click");
+    await flushPromises();
+
+    expect(toggle.attributes("aria-expanded")).toBe("true");
+    const panel = wrapper.find("[data-agent-panel]");
+    expect(panel.exists()).toBe(true);
+    expect(panel.find("[data-agent-panel-avatar]").exists()).toBe(true);
+    expect(panel.find("[data-agent-panel-name]").text()).toBe("写作助手");
+    expect(panel.find("[data-agent-panel-model]").text()).toBe(
+      "anthropic/claude-sonnet-5",
+    );
+
+    const detail = panel.find("[data-agent-panel-detail]");
+    expect(detail.text()).toBe("Agent 详情");
+    expect(detail.attributes("href")).toBe("/agents/writer");
+
+    const panelFiles = panel.find("[data-agent-panel-files]");
+    expect(panelFiles.text()).toBe("文件");
+    expect(panelFiles.attributes("href")).toBe("/agents/writer/files");
+    expect(panelFiles.attributes("target")).toBe("_blank");
+    expect(panelFiles.attributes("rel")).toContain("noopener");
+
+    const sidebarFiles = wrapper.find("[data-files-link]");
+    expect(sidebarFiles.attributes("href")).toBe("/agents/writer/files");
+    expect(sidebarFiles.attributes("target")).toBe("_blank");
+    expect(sidebarFiles.attributes("rel")).toContain("noopener");
+    expect(sidebarFiles.attributes("href")).toBe(
+      panelFiles.attributes("href"),
+    );
+  });
+
+  for (const path of ["/agents/writer/chat/s1", "/agents/writer/chat"]) {
+    it(`${path} 在已有会话与新建会话状态都显示“...”按钮且不新增顶栏`, async () => {
+      mockFetch({
+        "GET /api/chat/sessions": () => jsonResponse({ sessions }),
+        "GET /api/agents/writer": () =>
+          jsonResponse(agentDetail("writer", "写作助手")),
+        "GET /api/agents/writer/chat/sessions/s1/messages": () =>
+          jsonResponse({ items: [], running: false }),
+      });
+
+      const { wrapper } = await mountApp(path);
+
+      expect(wrapper.find(".chat-main [data-agent-panel-toggle]").exists()).toBe(
+        true,
+      );
+      expect(wrapper.find(".chat-main .topbar").exists()).toBe(false);
+      expect(wrapper.find(".chat-titlebar").exists()).toBe(false);
+    });
+  }
+
+  it("点击面板外部或按 Esc 关闭 Agent 面板", async () => {
+    mockFetch({
+      "GET /api/chat/sessions": () => jsonResponse({ sessions }),
+      "GET /api/agents/writer": () =>
+        jsonResponse(agentDetail("writer", "写作助手")),
+      "GET /api/agents/writer/chat/sessions/s1/messages": () =>
+        jsonResponse({ items: [], running: false }),
+    });
+
+    const { wrapper } = await mountApp("/agents/writer/chat/s1");
+    const toggle = wrapper.find("[data-agent-panel-toggle]");
+
+    await toggle.trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-agent-panel]").exists()).toBe(true);
+
+    await wrapper.find("[data-agent-panel-name]").trigger("pointerdown");
+    await nextTick();
+    expect(wrapper.find("[data-agent-panel]").exists()).toBe(true);
+
+    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    await nextTick();
+    expect(wrapper.find("[data-agent-panel]").exists()).toBe(false);
+
+    await toggle.trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-agent-panel]").exists()).toBe(true);
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await nextTick();
+    expect(wrapper.find("[data-agent-panel]").exists()).toBe(false);
+  });
+
+  it("点击面板“Agent 详情”进入当前 Agent 详情页", async () => {
+    mockFetch({
+      "GET /api/chat/sessions": () => jsonResponse({ sessions }),
+      "GET /api/agents": () => jsonResponse({ agents: agentSummaries }),
+      "GET /api/agents/writer": () =>
+        jsonResponse(agentDetail("writer", "写作助手")),
+      "GET /api/agents/writer/chat/sessions/s1/messages": () =>
+        jsonResponse({ items: [], running: false }),
+    });
+
+    const { wrapper, router } = await mountApp("/agents/writer/chat/s1");
+    await wrapper.find("[data-agent-panel-toggle]").trigger("click");
+    await flushPromises();
+    await wrapper.find("[data-agent-panel-detail]").trigger("click");
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe("/agents/writer");
   });
 
   for (const path of ["/agents/demo/chat", "/agents/demo/chat?new=1"]) {

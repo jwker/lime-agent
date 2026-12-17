@@ -1,15 +1,12 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { RouterLink } from "vue-router";
-import type { AgentConfig } from "../api/types.js";
 import type { ChatLoadStatus, ChatSessionSummary } from "../api/chat-types.js";
 import type { ErrorDescription } from "../api/errors.js";
-import AgentAvatar from "./AgentAvatar.vue";
+import { agentFilesPath } from "../lib/agent-paths.js";
 import AppMoreMenu from "./AppMoreMenu.vue";
 
 const props = withDefaults(
   defineProps<{
-    agent: AgentConfig | null;
     currentAgentId: string | null;
     currentSessionId: string | null;
     sessions: ChatSessionSummary[];
@@ -31,7 +28,7 @@ defineEmits<{
 const filesHref = computed(() =>
   props.currentAgentId === null || props.currentAgentId.length === 0
     ? null
-    : `/agents/${encodeURIComponent(props.currentAgentId)}/files`,
+    : agentFilesPath(props.currentAgentId),
 );
 </script>
 
@@ -131,35 +128,6 @@ const filesHref = computed(() =>
           </li>
         </ul>
       </template>
-    </div>
-
-    <div v-if="agent" class="chat-sidebar-foot">
-      <RouterLink
-        class="chat-agent-identity"
-        :to="`/agents/${encodeURIComponent(agent.id)}`"
-        title="查看 Agent 详情"
-        data-agent-detail
-      >
-        <AgentAvatar :id="agent.id" :size="36" />
-        <div class="chat-agent-meta">
-          <div class="chat-agent-name">{{ agent.name }}</div>
-          <div class="chat-agent-model mono">{{ agent.model }}</div>
-        </div>
-        <svg
-          class="chat-agent-chevron"
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="m9 6 6 6-6 6" />
-        </svg>
-      </RouterLink>
     </div>
   </div>
 </template>

@@ -5,6 +5,8 @@ import { apiRequest } from "../api/client.js";
 import { describeError, type ErrorDescription } from "../api/errors.js";
 import type { AgentConfig, AgentDetailResponse } from "../api/types.js";
 import type { ChatSessionSummary } from "../api/chat-types.js";
+import { agentFilesPath } from "../lib/agent-paths.js";
+import AgentAvatar from "../components/AgentAvatar.vue";
 import ChatComposer from "../components/ChatComposer.vue";
 import ChatMessageList from "../components/ChatMessageList.vue";
 import ChatSessionSidebar from "../components/ChatSessionSidebar.vue";
@@ -18,6 +20,8 @@ const agent = ref<AgentConfig | null>(null);
 const agentStatus = ref<"loading" | "ready" | "error">("loading");
 const agentError = ref<ErrorDescription | null>(null);
 const sidebarOpen = ref(false);
+const agentPanelOpen = ref(false);
+const agentPanelRoot = ref<HTMLElement | null>(null);
 let agentSeq = 0;
 // 新会话发送后路由替换到服务端分配的会话，跳过一次历史重载以免打断当前流。
 let pendingStreamSessionId: string | null = null;
@@ -64,6 +68,7 @@ async function loadAgent(id: string): Promise<void> {
   const seq = ++agentSeq;
   agentStatus.value = "loading";
   agentError.value = null;
+  agent.value = null;
   try {
     const response = await apiRequest<AgentDetailResponse>(
       `/api/agents/${encodeURIComponent(id)}`,
@@ -106,6 +111,10 @@ async function retryHistory(): Promise<void> {
 function handleLoadEarlier(): void {
   if (sessionId.value === null) return;
   void loadEarlier(agentId.value, sessionId.value);
+}
+
+function closeAgentPanel(): void {
+  agentPanelOpen.value = false;
 }
 
 function handleStop(): void {
@@ -151,10 +160,22 @@ function handleRetryError(errorId: string): void {
   });
 }
 
-function onWindowKeydown(event: KeyboardEvent): void {
-  if (event.key === "Escape" && sidebarOpen.value) {
-    sidebarOpen.value = false;
+function onDocumentPointerDown(event: Event): void {
+  const target = event.target;
+  if (
+    agentPanelOpen.value &&
+    agentPanelRoot.value !== null &&
+    target instanceof Node &&
+    !agentPanelRoot.value.contains(target)
+  ) {
+    closeAgentPanel();
   }
+}
+
+function onWindowKeydown(event: KeyboardEvent): void {
+  if (event.key !== "Escape") return;
+  closeAgentPanel();
+  sidebarOpen.value = false;
 }
 
 watch(
@@ -167,6 +188,7 @@ watch(
       void loadAgent(id);
     }
     sidebarOpen.value = false;
+    closeAgentPanel();
     void loadSessions();
     if (sid === null) {
       clearHistory();
@@ -181,10 +203,12 @@ watch(
 );
 
 onMounted(() => {
+  document.addEventListener("pointerdown", onDocumentPointerDown);
   window.addEventListener("keydown", onWindowKeydown);
 });
 
 onUnmounted(() => {
+  document.removeEventListener("pointerdown", onDocumentPointerDown);
   window.removeEventListener("keydown", onWindowKeydown);
   agentSeq += 1;
   dispose();
@@ -208,7 +232,6 @@ onUnmounted(() => {
         aria-label="会话列表"
       >
         <ChatSessionSidebar
-          :agent="agent"
           :current-agent-id="agentId"
           :current-session-id="sessionId"
           :sessions="sessions"
@@ -274,6 +297,68 @@ onUnmounted(() => {
               @load-earlier="handleLoadEarlier"
               @retry-error="handleRetryError"
             />
+            <div
+              v-if="agent"
+              ref="agentPanelRoot"
+              class="chat-agent-panel-anchor"
+            >
+              <button
+                class="chat-agent-panel-toggle"
+                type="button"
+                aria-label="当前 Agent 面板"
+                aria-haspopup="dialog"
+                :aria-expanded="agentPanelOpen"
+                data-agent-panel-toggle
+                @click="agentPanelOpen = !agentPanelOpen"
+              >
+                ...
+              </button>
+              <div
+                v-if="agentPanelOpen"
+                class="chat-agent-panel"
+                role="dialog"
+                aria-label="当前 Agent 面板"
+                data-agent-panel
+              >
+                <div class="chat-agent-panel-head">
+                  <AgentAvatar
+                    :id="agent.id"
+                    :size="36"
+                    data-agent-panel-avatar
+                  />
+                  <div class="chat-agent-panel-meta">
+                    <div class="chat-agent-panel-name" data-agent-panel-name>
+                      {{ agent.name }}
+                    </div>
+                    <div
+                      class="chat-agent-panel-model mono"
+                      data-agent-panel-model
+                    >
+                      {{ agent.model }}
+                    </div>
+                  </div>
+                </div>
+                <div class="chat-agent-panel-actions">
+                  <RouterLink
+                    class="chat-agent-panel-link"
+                    :to="`/agents/${encodeURIComponent(agent.id)}`"
+                    data-agent-panel-detail
+                    @click="closeAgentPanel"
+                  >
+                    Agent 详情
+                  </RouterLink>
+                  <a
+                    class="chat-agent-panel-link"
+                    :href="agentFilesPath(agent.id)"
+                    target="_blank"
+                    rel="noopener"
+                    data-agent-panel-files
+                  >
+                    文件
+                  </a>
+                </div>
+              </div>
+            </div>
           </div>
 
           <div

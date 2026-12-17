@@ -85,7 +85,6 @@ onUnmounted(() => {
         aria-label="会话列表"
       >
         <ChatSessionSidebar
-          :agent="null"
           :current-agent-id="null"
           :current-session-id="null"
           :sessions="sessions"

@@ -296,8 +296,8 @@ describe("Agent 详情页入口", () => {
   });
 });
 
-describe("对话页骨架与会话侧栏", () => {
-  it("无顶栏，包含侧栏、标题栏、消息区、输入区和状态栏，并显示 Agent 身份与空闲状态", async () => {
+describe("会话页骨架与会话侧栏", () => {
+  it("无顶栏，包含侧栏、标题栏、消息区、输入区和状态栏，并显示空闲状态且无旧侧栏身份区", async () => {
     mockFetch(standardHandlers());
     const { wrapper } = await mountChat("/agents/demo/chat/s1");
 
@@ -315,16 +315,7 @@ describe("对话页骨架与会话侧栏", () => {
       wrapper.find(".chat-session-item.is-active .chat-session-name").text(),
     ).toBe("第一个会话");
 
-    const footer = wrapper.find(".chat-sidebar-foot");
-    expect(footer.find(".avatar").exists()).toBe(true);
-    expect(footer.text()).toContain("演示 Agent");
-    expect(footer.text()).toContain("anthropic/claude-sonnet-5");
-    const detailLink = footer.find("[data-agent-detail]");
-    expect(detailLink.exists()).toBe(true);
-    expect(detailLink.attributes("href")).toBe("/agents/demo");
-    expect(detailLink.text()).toContain("演示 Agent");
-    expect(footer.text()).not.toContain("workspace");
-    expect(footer.text()).not.toContain("作用域");
+    expect(wrapper.find("[data-agent-detail]").exists()).toBe(false);
 
     expect(wrapper.find(".chat-page").attributes("data-chat-running")).toBe(
       "false",
