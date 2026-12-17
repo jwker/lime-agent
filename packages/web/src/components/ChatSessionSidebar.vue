@@ -56,7 +56,7 @@ defineEmits<{
           </svg>
         </RouterLink>
         <a
-          class="btn btn-ghost btn-sm chat-sidebar-files"
+          class="btn btn-ghost chat-sidebar-home chat-sidebar-files"
           :href="`/agents/${encodeURIComponent(agentId)}/files`"
           target="_blank"
           rel="noopener"

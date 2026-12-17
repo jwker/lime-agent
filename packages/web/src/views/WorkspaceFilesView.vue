@@ -791,7 +791,7 @@ watch(
                   </button>
                 </div>
                 <button
-                  class="btn btn-sm files-refresh-button"
+                  class="btn btn-primary btn-sm files-refresh-button"
                   type="button"
                   data-refresh-files
                   :disabled="agentStatus === 'loading'"
