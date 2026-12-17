@@ -9,7 +9,7 @@ import type {
   AgentSummary,
 } from "../api/types.js";
 import AgentAvatar from "../components/AgentAvatar.vue";
-import BrandMark from "../components/BrandMark.vue";
+import BackgroundPicker from "../components/BackgroundPicker.vue";
 import ArchiveAgentDialog from "../components/ArchiveAgentDialog.vue";
 import CopyAgentDialog from "../components/CopyAgentDialog.vue";
 import NoticeWarn from "../components/NoticeWarn.vue";
@@ -198,16 +198,6 @@ function onCellPointerMove(event: PointerEvent): void {
   }
 }
 
-function openCellContextMenu(
-  event: MouseEvent,
-  agent: AgentSummary,
-): void {
-  event.preventDefault();
-  cancelLongPress();
-  suppressCellClick = true;
-  openCellMenuAt(agent, event.clientX, event.clientY);
-}
-
 function onCellClickCapture(event: MouseEvent): void {
   if (!suppressCellClick) return;
   event.preventDefault();
@@ -295,154 +285,146 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="list-page">
-    <header class="list-header">
-      <BrandMark />
-      <span class="spacer"></span>
-      <div ref="moreMenuRef" class="list-more">
-        <button
-          class="btn btn-ghost btn-icon list-more-trigger"
-          type="button"
-          aria-label="更多操作"
-          aria-haspopup="menu"
-          :aria-expanded="moreMenuOpen"
-          data-agent-menu
-          @click="toggleMoreMenu"
-        >
-          ...
-        </button>
-        <div
-          v-if="moreMenuOpen"
-          class="menu is-open list-more-menu"
-          role="menu"
-          aria-label="页面操作"
-        >
-          <button
-            type="button"
-            role="menuitem"
-            data-create-agent
-            @click="newAgent"
-          >
-            新建 Agent
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            class="menu-danger"
-            data-logout
-            @click="logout"
-          >
-            退出登录
-          </button>
-        </div>
-      </div>
-    </header>
-
-    <main class="launcher list-main">
-      <div class="greeting">
-        <h1>我的 Agent</h1>
-        <p>选一个 Agent 开始对话，或者新建一个。</p>
-      </div>
-
-      <div class="search list-search">
-        <svg
-          width="22"
-          height="22"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="11" cy="11" r="6.5" />
-          <path d="M16 16l4.5 4.5" />
-        </svg>
-        <input
-          ref="searchInput"
-          v-model="keyword"
-          class="input"
-          type="search"
-          placeholder="搜索名称、id、描述或模型"
-          aria-label="搜索 Agent"
-        />
-        <kbd>⌘K</kbd>
-      </div>
-
-      <div v-if="status === 'ready' && agents.length > 0" class="section-head">
-        <h2>全部 Agent</h2>
-        <span>{{ filteredAgents.length }} / {{ agents.length }}</span>
-      </div>
-
-      <div v-if="actionError" class="create-error list-action-error" role="alert">
-        <NoticeWarn class="list-error" :message="actionError.message" />
-        <div v-if="actionError.hint" class="page-hint">{{ actionError.hint }}</div>
-      </div>
-      <div
-        v-if="actionMessage"
-        class="page-hint list-action-status"
-        role="status"
-      >
-        {{ actionMessage }}
-      </div>
-
-      <div v-if="status === 'loading'" class="empty" role="status">
-        <b>正在加载 Agent…</b>
-        <span>请稍候。</span>
-      </div>
-
-      <div v-else-if="status === 'error'" class="empty">
-        <NoticeWarn
-          class="list-error"
-          :message="error?.message ?? '无法加载 Agent 列表。'"
-        />
-        <div v-if="error?.hint" class="page-hint">{{ error.hint }}</div>
-        <button class="btn" type="button" @click="load">重试</button>
-      </div>
-
-      <template v-else>
-        <div v-if="agents.length === 0" class="empty">
-          <b>还没有 Agent</b>
-          <p>
-            在终端运行 <span class="mono">lime new &lt;id&gt;</span> 创建第一个 Agent。
-          </p>
-          <button class="btn btn-primary" type="button" @click="newAgent">
-            新建 Agent
-          </button>
-        </div>
-
-        <div v-else-if="filteredAgents.length === 0" class="empty">
-          <b>没有匹配的 Agent</b>
-          <span>换个关键词，或者清除搜索条件。</span>
-          <div>
-            <button class="btn" type="button" @click="clearSearch">清除搜索</button>
-          </div>
-        </div>
-
-        <div v-else class="grid">
-          <div
-            v-for="agent in filteredAgents"
-            :key="agent.id"
-            class="cell"
-            @pointerdown="onCellPointerDown($event, agent)"
-            @pointermove="onCellPointerMove"
-            @pointerup="cancelLongPress"
-            @pointercancel="cancelLongPress"
-            @pointerleave="cancelLongPress"
-            @contextmenu="openCellContextMenu($event, agent)"
-            @click.capture="onCellClickCapture"
-          >
-            <RouterLink
-              class="cell-main"
-              :to="`/agents/${encodeURIComponent(agent.id)}`"
+  <div class="list-page app-shell">
+    <main class="main home-main launcher list-main">
+      <div class="main-top">
+        <div class="main-actions">
+          <BackgroundPicker />
+          <div ref="moreMenuRef" class="list-more">
+            <button
+              class="icon-btn list-more-trigger action-btn"
+              type="button"
+              aria-label="更多操作"
+              aria-haspopup="menu"
+              :aria-expanded="moreMenuOpen"
+              data-agent-menu
+              @click="toggleMoreMenu"
             >
-              <AgentAvatar :id="agent.id" :size="72" />
-              <span class="cell-name">{{ agent.name }}</span>
-            </RouterLink>
+              ...
+            </button>
+            <div
+              v-if="moreMenuOpen"
+              class="menu is-open list-more-menu"
+              role="menu"
+              aria-label="页面操作"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                data-create-agent
+                @click="newAgent"
+              >
+                新建 Agent
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                class="menu-danger"
+                data-logout
+                @click="logout"
+              >
+                退出登录
+              </button>
+            </div>
           </div>
         </div>
-      </template>
+      </div>
+
+      <div class="home-content">
+        <div class="search list-search">
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="6.5" />
+            <path d="M16 16l4.5 4.5" />
+          </svg>
+          <input
+            ref="searchInput"
+            v-model="keyword"
+            class="input"
+            type="search"
+            placeholder="搜索名称、id、描述或模型"
+            aria-label="搜索 Agent"
+          />
+          <kbd>⌘K</kbd>
+        </div>
+
+        <div v-if="actionError" class="create-error list-action-error" role="alert">
+          <NoticeWarn class="list-error" :message="actionError.message" />
+          <div v-if="actionError.hint" class="page-hint">{{ actionError.hint }}</div>
+        </div>
+        <div
+          v-if="actionMessage"
+          class="page-hint list-action-status"
+          role="status"
+        >
+          {{ actionMessage }}
+        </div>
+
+        <div v-if="status === 'loading'" class="empty" role="status">
+          <b>正在加载 Agent…</b>
+          <span>请稍候。</span>
+        </div>
+
+        <div v-else-if="status === 'error'" class="empty">
+          <NoticeWarn
+            class="list-error"
+            :message="error?.message ?? '无法加载 Agent 列表。'"
+          />
+          <div v-if="error?.hint" class="page-hint">{{ error.hint }}</div>
+          <button class="btn" type="button" @click="load">重试</button>
+        </div>
+
+        <template v-else>
+          <div v-if="agents.length === 0" class="empty">
+            <b>还没有 Agent</b>
+            <p>
+              在终端运行 <span class="mono">lime new &lt;id&gt;</span> 创建第一个 Agent。
+            </p>
+            <button class="btn btn-primary" type="button" @click="newAgent">
+              新建 Agent
+            </button>
+          </div>
+
+          <div v-else-if="filteredAgents.length === 0" class="empty">
+            <b>没有匹配的 Agent</b>
+            <span>换个关键词，或者清除搜索条件。</span>
+            <div>
+              <button class="btn" type="button" @click="clearSearch">清除搜索</button>
+            </div>
+          </div>
+
+          <div v-else class="grid">
+            <div
+              v-for="agent in filteredAgents"
+              :key="agent.id"
+              class="cell"
+              @pointerdown="onCellPointerDown($event, agent)"
+              @pointermove="onCellPointerMove"
+              @pointerup="cancelLongPress"
+              @pointercancel="cancelLongPress"
+              @pointerleave="cancelLongPress"
+              @click.capture="onCellClickCapture"
+            >
+              <RouterLink
+                class="cell-main"
+                :to="`/agents/${encodeURIComponent(agent.id)}/chat`"
+              >
+                <AgentAvatar :id="agent.id" :size="72" />
+                <span class="cell-name">{{ agent.name }}</span>
+              </RouterLink>
+            </div>
+          </div>
+        </template>
+      </div>
     </main>
 
     <div

@@ -43,6 +43,7 @@ async function mountList(): Promise<{
       { path: "/", component: AgentListView },
       { path: "/agents/new", component: { template: "<div>new</div>" } },
       { path: "/agents/:id/edit", component: { template: "<div>edit</div>" } },
+      { path: "/agents/:id/chat", component: { template: "<div>chat</div>" } },
       { path: "/agents/:id", component: AgentDetailView },
       { path: "/login", component: { template: "<div>login</div>" } },
     ],
@@ -87,7 +88,7 @@ describe("AgentListView", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    const { wrapper } = await mountList();
+    const { wrapper, router } = await mountList();
     expect(wrapper.text()).toContain("正在加载");
 
     release(jsonResponse({ agents: summaries }));
@@ -111,8 +112,12 @@ describe("AgentListView", () => {
 
     const links = wrapper.findAll(".cell a");
     expect(links).toHaveLength(3);
-    expect(links[0].attributes("href")).toBe("/agents/writer");
+    expect(links[0].attributes("href")).toBe("/agents/writer/chat");
     expect(links[0].text()).toBe("写作助手");
+
+    await links[0].trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/agents/writer/chat");
   });
 
   it("右上角更多菜单提供新建和退出登录", async () => {
@@ -152,30 +157,26 @@ describe("AgentListView", () => {
     expect(router.currentRoute.value.path).toBe("/login");
   });
 
-  it("右键 Agent 展开同步、复制、编辑、归档菜单", async () => {
+  it("右键 Agent 保留浏览器原生菜单，不展开自定义菜单", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => jsonResponse({ agents: summaries })),
     );
-    const { wrapper, router } = await mountList();
+    const { wrapper } = await mountList();
     await flushPromises();
 
-    await wrapper.findAll(".cell")[0].trigger("contextmenu", {
+    const cell = wrapper.findAll(".cell")[0];
+    const event = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
       clientX: 40,
       clientY: 50,
     });
+    cell.element.dispatchEvent(event);
+    await nextTick();
 
-    const menu = wrapper.find(".cell-menu");
-    expect(menu.exists()).toBe(true);
-    expect(
-      menu
-        .findAll('[role="menuitem"]')
-        .map((item) => item.text().trim()),
-    ).toEqual(["同步", "复制", "编辑", "归档"]);
-
-    await menu.find("[data-edit-agent]").trigger("click");
-    await flushPromises();
-    expect(router.currentRoute.value.path).toBe("/agents/writer/edit");
+    expect(event.defaultPrevented).toBe(false);
+    expect(wrapper.find(".cell-menu").exists()).toBe(false);
   });
 
   it("移动端长按展开操作菜单并阻止误触进入详情", async () => {

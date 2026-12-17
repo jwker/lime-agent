@@ -121,8 +121,9 @@ async function mountChat(path: string): Promise<{
     history: createMemoryHistory(),
     routes: chatRoutes(),
   });
-  await router.push(path);
+  await router.push("/");
   await router.isReady();
+  await router.push(path);
   const wrapper = track(
     mount(ChatView, {
       global: { plugins: [router] },
@@ -300,10 +301,10 @@ describe("对话页骨架与会话侧栏", () => {
     expect(footer.find(".avatar").exists()).toBe(true);
     expect(footer.text()).toContain("演示 Agent");
     expect(footer.text()).toContain("anthropic/claude-sonnet-5");
-    expect(footer.find("[data-agent-detail]").text()).toBe("Agent 详情");
-    expect(footer.find("[data-agent-detail]").attributes("href")).toBe(
-      "/agents/demo",
-    );
+    const detailLink = footer.find("[data-agent-detail]");
+    expect(detailLink.exists()).toBe(true);
+    expect(detailLink.attributes("href")).toBe("/agents/demo");
+    expect(detailLink.text()).toContain("演示 Agent");
     expect(footer.text()).not.toContain("workspace");
     expect(footer.text()).not.toContain("作用域");
 
@@ -325,7 +326,7 @@ describe("对话页骨架与会话侧栏", () => {
       history: createMemoryHistory(),
       routes: chatRoutes(),
     });
-    await router.push("/agents/demo/chat");
+    await router.push("/agents/demo/chat?new=1");
     await router.isReady();
     const wrapper = track(
       mount(ChatView, { global: { plugins: [router] }, attachTo: document.body }),
@@ -347,7 +348,7 @@ describe("对话页骨架与会话侧栏", () => {
       "/api/agents/demo": jsonResponse(agentDetailResponse),
       "/api/agents/demo/chat/sessions": jsonResponse({ sessions }),
     });
-    const { wrapper } = await mountChat("/agents/demo/chat");
+    const { wrapper } = await mountChat("/agents/demo/chat?new=1");
 
     const items = wrapper.findAll(".chat-session-item");
     expect(items).toHaveLength(2);
@@ -364,7 +365,7 @@ describe("对话页骨架与会话侧栏", () => {
       "/api/agents/demo": jsonResponse(agentDetailResponse),
       "/api/agents/demo/chat/sessions": jsonResponse({ sessions: [] }),
     });
-    const empty = await mountChat("/agents/demo/chat");
+    const empty = await mountChat("/agents/demo/chat?new=1");
     expect(empty.wrapper.findAll(".chat-session-item")).toHaveLength(0);
     expect(empty.wrapper.text()).toContain("还没有会话");
     expect(empty.wrapper.find("[data-empty-chat]").text()).toContain(
@@ -390,7 +391,7 @@ describe("对话页骨架与会话侧栏", () => {
             )
           : jsonResponse({ sessions }),
     });
-    const { wrapper } = await mountChat("/agents/demo/chat");
+    const { wrapper } = await mountChat("/agents/demo/chat?new=1");
 
     expect(wrapper.text()).toContain("会话目录读取失败。");
     expect(wrapper.text()).toContain("请检查数据目录权限。");
@@ -538,17 +539,56 @@ describe("对话页骨架与会话侧栏", () => {
     await nextTick();
     await flushPromises();
 
-    expect(router.currentRoute.value.path).toBe("/agents/demo/chat/s1");
-    expect(wrapper.text()).toContain("请解释");
+    expect(router.currentRoute.value.path).toBe("/");
     expect(
       countCalls(fetchMock, "/api/agents/demo/chat/sessions"),
-    ).toBeGreaterThanOrEqual(3);
+    ).toBe(2);
 
     const refreshed = await mountChat("/agents/demo/chat/s2");
     expect(
       refreshed.wrapper.find(".chat-session-item.is-active .chat-session-name").text(),
     ).toBe("第二个会话");
     expect(refreshed.wrapper.text()).toContain("第二个会话的回答");
+  });
+
+  it("进入 Agent 对话地址时默认打开最近的会话", async () => {
+    const fetchMock = mockFetch(standardHandlers());
+    const { wrapper, router } = await mountChat("/agents/demo/chat");
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe("/agents/demo/chat/s2");
+    expect(
+      wrapper.find(".chat-session-item.is-active").attributes("data-session-id"),
+    ).toBe("s2");
+    expect(wrapper.text()).toContain("第二个会话的回答");
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/chat/sessions/s2/messages"),
+    ).toBe(1);
+
+    router.back();
+    await flushPromises();
+    await nextTick();
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/");
+  });
+
+  it("默认打开该 Agent 最后一次进入的会话而不是最近新建的会话", async () => {
+    const fetchMock = mockFetch(standardHandlers());
+    const { wrapper, router } = await mountChat("/agents/demo/chat/s2");
+    await wrapper.find('[data-session-id="s1"]').trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/agents/demo/chat/s1");
+
+    const remounted = await mountChat("/agents/demo/chat");
+    await flushPromises();
+
+    expect(remounted.router.currentRoute.value.path).toBe(
+      "/agents/demo/chat/s1",
+    );
+    expect(remounted.wrapper.text()).toContain("请解释");
+    expect(
+      countCalls(fetchMock, "/api/agents/demo/chat/sessions/s1/messages"),
+    ).toBe(2);
   });
 
   it("新会话地址显示空提示且不自动聚焦输入框，不创建会话或发送请求", async () => {
@@ -563,6 +603,7 @@ describe("对话页骨架与会话侧栏", () => {
     await nextTick();
 
     expect(router.currentRoute.value.path).toBe("/agents/demo/chat");
+    expect(router.currentRoute.value.query.new).toBe("1");
     expect(wrapper.find(".chat-titlebar").exists()).toBe(false);
     expect(wrapper.find(".chat-session-item.is-active").exists()).toBe(false);
     expect(wrapper.find("[data-empty-chat]").text()).toContain(
@@ -603,7 +644,7 @@ describe("对话页骨架与会话侧栏", () => {
 
   it("输入区只有纯文本多行输入，空消息不可发送", async () => {
     mockFetch(standardHandlers());
-    const { wrapper } = await mountChat("/agents/demo/chat");
+    const { wrapper } = await mountChat("/agents/demo/chat?new=1");
 
     const composer = wrapper.find(".chat-composer");
     expect(composer.findAll("input")).toHaveLength(0);
@@ -754,7 +795,7 @@ describe("对话发送与流式显示", () => {
         return stream.response;
       },
     });
-    const { wrapper, router } = await mountChat("/agents/demo/chat");
+    const { wrapper, router } = await mountChat("/agents/demo/chat?new=1");
     const initialSessionsCalls = countCalls(
       fetchMock,
       "/api/agents/demo/chat/sessions",
@@ -1468,7 +1509,7 @@ describe("对话发送与流式显示", () => {
       },
       [cancelUrl]: jsonResponse({ cancelled: true }),
     });
-    const { wrapper, router } = await mountChat("/agents/demo/chat");
+    const { wrapper, router } = await mountChat("/agents/demo/chat?new=1");
 
     const textarea = wrapper.find(".chat-composer textarea");
     await textarea.setValue("新会话");

@@ -57,6 +57,29 @@ const sessionId = computed(() => {
   const raw = routeParam(route.params.sessionId);
   return raw.length > 0 ? raw : null;
 });
+const isNewSession = computed(
+  () => sessionId.value === null && route.query.new === "1",
+);
+
+function lastSessionKey(agentIdValue: string): string {
+  return `lime.chat.lastSession.${agentIdValue}`;
+}
+
+function readLastSession(agentIdValue: string): string | null {
+  try {
+    return window.localStorage.getItem(lastSessionKey(agentIdValue));
+  } catch {
+    return null;
+  }
+}
+
+function rememberLastSession(agentIdValue: string, id: string): void {
+  try {
+    window.localStorage.setItem(lastSessionKey(agentIdValue), id);
+  } catch {
+    // 存储不可用时退回到默认会话。
+  }
+}
 
 async function loadAgent(id: string): Promise<void> {
   const seq = ++agentSeq;
@@ -80,18 +103,21 @@ async function loadAgent(id: string): Promise<void> {
 async function openSession(id: string): Promise<void> {
   sidebarOpen.value = false;
   if (sessionId.value === id) return;
-  await router.push(
+  await router.replace(
     `/agents/${encodeURIComponent(agentId.value)}/chat/${encodeURIComponent(id)}`,
   );
 }
 
 async function startNewSession(): Promise<void> {
   sidebarOpen.value = false;
-  if (sessionId.value === null) {
+  if (isNewSession.value) {
     void loadSessions(agentId.value);
     return;
   }
-  await router.push(`/agents/${encodeURIComponent(agentId.value)}/chat`);
+  await router.replace({
+    path: `/agents/${encodeURIComponent(agentId.value)}/chat`,
+    query: { new: "1" },
+  });
 }
 
 async function retryHistory(): Promise<void> {
@@ -163,9 +189,31 @@ watch(
       void loadAgent(id);
     }
     sidebarOpen.value = false;
-    void loadSessions(id);
+    if (sid !== null) rememberLastSession(id, sid);
+    const sessionsLoaded = loadSessions(id);
     if (sid === null) {
       clearHistory();
+      if (!isNewSession.value) {
+        void sessionsLoaded.then(() => {
+          if (
+            agentId.value !== id ||
+            sessionId.value !== null ||
+            isNewSession.value
+          ) {
+            return;
+          }
+          const rememberedId = readLastSession(id);
+          const target =
+            (rememberedId === null
+              ? undefined
+              : sessions.value.find((session) => session.id === rememberedId)) ??
+            sessions.value[0];
+          if (target === undefined) return;
+          void router.replace(
+            `/agents/${encodeURIComponent(id)}/chat/${encodeURIComponent(target.id)}`,
+          );
+        });
+      }
     } else if (pendingStreamSessionId === sid) {
       pendingStreamSessionId = null;
     } else {

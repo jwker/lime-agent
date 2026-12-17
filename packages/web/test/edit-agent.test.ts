@@ -1,4 +1,10 @@
-import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import {
+  flushPromises,
+  mount,
+  type DOMWrapper,
+  type VueWrapper,
+} from "@vue/test-utils";
+import { nextTick } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createMemoryHistory,
@@ -102,6 +108,19 @@ async function mountView(
   await router.isReady();
   const wrapper = mount(component, { global: { plugins: [router] } });
   return { wrapper, router };
+}
+
+async function openCellMenu(cell: DOMWrapper<Element>): Promise<void> {
+  vi.useFakeTimers();
+  await cell.trigger("pointerdown", {
+    pointerType: "touch",
+    clientX: 30,
+    clientY: 40,
+  });
+  vi.advanceTimersByTime(500);
+  vi.useRealTimers();
+  await nextTick();
+  await flushPromises();
 }
 
 describe("AgentForm 编辑模式", () => {
@@ -572,7 +591,7 @@ describe("AgentListView 同步", () => {
     await flushPromises();
 
     const firstCell = wrapper.findAll(".cell")[0];
-    await firstCell.trigger("contextmenu");
+    await openCellMenu(firstCell);
     await wrapper.find("[data-sync-agent]").trigger("click");
     await flushPromises();
 
@@ -617,7 +636,7 @@ describe("AgentListView 同步", () => {
     ]);
     await flushPromises();
 
-    await wrapper.findAll(".cell")[0].trigger("contextmenu");
+    await openCellMenu(wrapper.findAll(".cell")[0]);
     await wrapper.find("[data-sync-agent]").trigger("click");
     await flushPromises();
 

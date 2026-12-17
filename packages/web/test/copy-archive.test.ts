@@ -1,4 +1,5 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { nextTick } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createMemoryHistory,
@@ -92,7 +93,16 @@ async function mountDetail(): Promise<{ wrapper: VueWrapper; router: Router }> {
 }
 
 async function openCellMenu(wrapper: VueWrapper, index = 0) {
-  await wrapper.findAll(".cell")[index].trigger("contextmenu");
+  vi.useFakeTimers();
+  await wrapper.findAll(".cell")[index].trigger("pointerdown", {
+    pointerType: "touch",
+    clientX: 30,
+    clientY: 40,
+  });
+  vi.advanceTimersByTime(500);
+  vi.useRealTimers();
+  await nextTick();
+  await flushPromises();
   return wrapper.find(".cell-menu");
 }
 

@@ -125,19 +125,31 @@ defineEmits<{
     </div>
 
     <div v-if="agent" class="chat-sidebar-foot">
-      <div class="chat-agent-identity">
+      <RouterLink
+        class="chat-agent-identity"
+        :to="`/agents/${encodeURIComponent(agent.id)}`"
+        title="查看 Agent 详情"
+        data-agent-detail
+      >
         <AgentAvatar :id="agent.id" :size="36" />
         <div class="chat-agent-meta">
           <div class="chat-agent-name">{{ agent.name }}</div>
           <div class="chat-agent-model mono">{{ agent.model }}</div>
         </div>
-      </div>
-      <RouterLink
-        class="btn btn-sm chat-agent-detail-link"
-        :to="`/agents/${encodeURIComponent(agent.id)}`"
-        data-agent-detail
-      >
-        Agent 详情
+        <svg
+          class="chat-agent-chevron"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="m9 6 6 6-6 6" />
+        </svg>
       </RouterLink>
     </div>
   </div>
