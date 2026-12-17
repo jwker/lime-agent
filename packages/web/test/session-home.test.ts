@@ -214,6 +214,7 @@ describe("会话首页", () => {
 
     expect(wrapper.find(".topbar").exists()).toBe(false);
     expect(wrapper.find("[data-agent-panel-toggle]").exists()).toBe(false);
+    expect(wrapper.find("[data-mobile-back]").exists()).toBe(false);
     expect(wrapper.find(".grid").exists()).toBe(false);
     expect(wrapper.find(".cell").exists()).toBe(false);
     expect(wrapper.find("input[type='search']").exists()).toBe(false);
@@ -334,6 +335,10 @@ describe("会话首页", () => {
     expect(wrapper.findAll(".chat-session-item")).toHaveLength(2);
     expect(wrapper.find("[data-empty-chat]").exists()).toBe(true);
     expect(wrapper.find(".chat-session-item.is-active").exists()).toBe(false);
+    const back = wrapper.find("[data-mobile-back]");
+    expect(back.exists()).toBe(true);
+    expect(back.attributes("href")).toBe("/");
+    expect(back.attributes("aria-label")).toBe("返回会话列表");
 
     const postCalls = fetchMock.mock.calls.filter(
       ([, init]) => (init as RequestInit | undefined)?.method === "POST",
@@ -503,6 +508,12 @@ describe("会话首页", () => {
     expect(files.attributes("rel")).toContain("noopener");
     expect(wrapper.find(".topbar").exists()).toBe(false);
     expect(wrapper.find("[data-home-link]").exists()).toBe(false);
+
+    router.back();
+    await flushPromises();
+    await nextTick();
+    expect(router.currentRoute.value.path).toBe("/");
+    expect(wrapper.find("[data-session-home]").exists()).toBe(true);
   });
 
   it("会话页右上角显示浮动“...”按钮，点击打开当前 Agent 面板并展示头像、名称与模型", async () => {
@@ -581,6 +592,10 @@ describe("会话首页", () => {
       expect(wrapper.find(".chat-main [data-agent-panel-toggle]").exists()).toBe(
         true,
       );
+      const back = wrapper.find("[data-mobile-back]");
+      expect(back.exists()).toBe(true);
+      expect(back.attributes("href")).toBe("/");
+      expect(back.attributes("aria-label")).toBe("返回会话列表");
       expect(wrapper.find(".chat-main .topbar").exists()).toBe(false);
       expect(wrapper.find(".chat-titlebar").exists()).toBe(false);
     });

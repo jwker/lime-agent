@@ -20,6 +20,10 @@ const currentAgentId = computed(() => {
   return Array.isArray(raw) ? (raw[0] ?? "") : (raw ?? "");
 });
 
+const layout = computed<"list" | "content">(() =>
+  route.name === "agents-empty" ? "list" : "content",
+);
+
 async function load(showLoading = true): Promise<void> {
   const seq = ++requestSeq;
   if (showLoading) {
@@ -84,7 +88,15 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="agents-page" data-agent-shell>
+  <div
+    class="agents-page"
+    :class="{
+      'is-list-page': layout === 'list',
+      'is-content-page': layout === 'content',
+    }"
+    :data-agents-layout="layout"
+    data-agent-shell
+  >
     <aside
       class="sidebar agents-sidebar"
       data-agents-sidebar

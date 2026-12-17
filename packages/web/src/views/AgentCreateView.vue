@@ -9,6 +9,7 @@ import type {
   CreateAgentInput,
 } from "../api/types.js";
 import AgentForm from "../components/AgentForm.vue";
+import MobileBackLink from "../components/MobileBackLink.vue";
 import NoticeWarn from "../components/NoticeWarn.vue";
 import { useAgentShell } from "../composables/useAgentShell.js";
 
@@ -73,6 +74,7 @@ onUnmounted(() => {
 
 <template>
   <div class="agents-content create-page">
+    <MobileBackLink to="/agents" label="返回 Agent 列表" />
     <main class="detail-container">
       <div v-if="status === 'loading'" class="detail-card detail-state" role="status">
         正在加载表单配置…

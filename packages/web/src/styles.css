@@ -1516,10 +1516,6 @@ body.avatars-mark .avatar.has-img svg {
   background: var(--surface);
 }
 
-.chat-sidebar-toggle {
-  display: none;
-}
-
 .chat-title {
   display: flex;
   align-items: baseline;
@@ -2096,52 +2092,7 @@ body.avatars-mark .avatar.has-img svg {
   background: var(--surface);
 }
 
-.chat-sidebar-backdrop {
-  display: none;
-}
-
 @media (max-width: 860px) {
-  .chat-sidebar {
-    position: fixed;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 30;
-    width: min(300px, 84vw);
-    transform: translateX(-105%);
-    transition: transform 0.22s var(--ease);
-  }
-
-  .chat-sidebar.is-open {
-    transform: translateX(0);
-    box-shadow: 0 0 32px rgba(0, 0, 0, 0.16);
-  }
-
-  .chat-sidebar-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 20;
-    display: block;
-    background: rgba(29, 29, 27, 0.32);
-  }
-
-  .chat-sidebar-toggle {
-    position: absolute;
-    top: 10px;
-    left: 12px;
-    z-index: 5;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    border: 1px solid var(--line-2);
-    border-radius: 0;
-    background: var(--surface);
-    color: var(--ink-2);
-    cursor: pointer;
-  }
-
   .chat-titlebar {
     padding: 0 12px;
   }
@@ -3890,14 +3841,6 @@ kbd {
   box-shadow: var(--shadow-card);
 }
 
-.chat-sidebar-toggle {
-  border: 0;
-  border-radius: 50%;
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: var(--shadow-pill);
-}
-
 /* ---------- 柔和版响应式 ---------- */
 
 @media (min-width: 760px) {
@@ -3916,50 +3859,6 @@ kbd {
 }
 
 @media (max-width: 860px) {
-  .chat-sidebar {
-    position: fixed;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 50;
-    width: min(300px, 84vw);
-    border-right: 0;
-    background: rgba(255, 255, 255, 0.97);
-    box-shadow: 18px 0 48px rgba(32, 30, 70, 0.16);
-    transform: translateX(-102%);
-    transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
-  }
-
-  .chat-sidebar.is-open {
-    transform: translateX(0);
-  }
-
-  .chat-sidebar-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 45;
-    display: block;
-    background: rgba(30, 24, 52, 0.28);
-    backdrop-filter: blur(3px);
-  }
-
-  .chat-sidebar-toggle {
-    position: absolute;
-    top: 10px;
-    left: 12px;
-    z-index: 5;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 40px;
-    height: 40px;
-    border: 0;
-    border-radius: 50%;
-    background: var(--surface);
-    color: var(--ink);
-    box-shadow: var(--shadow-pill);
-  }
-
   .chat-titlebar {
     padding: 16px 16px 6px;
   }
@@ -5649,10 +5548,6 @@ kbd {
   box-shadow: var(--shadow-panel);
 }
 
-.chat-sidebar-toggle {
-  display: none;
-}
-
 /* ---------- 菜单 / 对话框 / 通知 ---------- */
 
 .menu {
@@ -6534,52 +6429,6 @@ kbd {
     padding: 10px;
   }
 
-  .chat-sidebar {
-    position: fixed;
-    top: 10px;
-    bottom: 10px;
-    left: 10px;
-    z-index: 50;
-    width: min(300px, 84vw);
-    border-right: 0;
-    border-radius: 0;
-    background: var(--surface);
-    box-shadow: 0 20px 50px rgba(20, 22, 26, 0.24);
-    transform: translateX(calc(-100% - 20px));
-    transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
-  }
-
-  .chat-sidebar.is-open {
-    transform: translateX(0);
-    box-shadow: 0 20px 50px rgba(20, 22, 26, 0.24);
-  }
-
-  .chat-sidebar-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 45;
-    display: block;
-    background: rgba(20, 22, 26, 0.3);
-    backdrop-filter: blur(3px);
-  }
-
-  .chat-sidebar-toggle {
-    position: absolute;
-    top: 10px;
-    left: 10px;
-    z-index: 5;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 40px;
-    height: 40px;
-    border: 0;
-    border-radius: 0;
-    background: var(--surface);
-    color: var(--ink);
-    box-shadow: var(--shadow-ctl);
-  }
-
   .chat-agent-panel-anchor {
     top: 10px;
     right: 10px;
@@ -7368,4 +7217,88 @@ kbd {
 
 .agents-content {
   min-width: 0;
+}
+
+/* ---------- 移动端全屏列表与内容页 ---------- */
+
+.mobile-back-button {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .mobile-back-button {
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    z-index: 25;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 0;
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: var(--shadow-ctl);
+    text-decoration: none;
+  }
+
+  .mobile-back-button:hover {
+    background: #fff;
+  }
+
+  .mobile-back-button:focus-visible {
+    outline: 2px solid rgba(24, 28, 24, 0.35);
+    outline-offset: 2px;
+  }
+
+  .session-home .chat-sidebar {
+    width: 100%;
+    height: 100%;
+    box-shadow: var(--shadow-panel);
+  }
+
+  .session-home .chat-main {
+    display: none;
+  }
+
+  .chat-session-page .chat-sidebar {
+    display: none;
+  }
+
+  .chat-session-page .chat-main {
+    height: 100%;
+  }
+
+  .agents-page {
+    display: block;
+    padding: 10px;
+  }
+
+  .agents-page.is-list-page .agents-main {
+    display: none;
+  }
+
+  .agents-page.is-list-page .agents-sidebar {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    box-shadow: var(--shadow-panel);
+  }
+
+  .agents-page.is-content-page .agents-sidebar {
+    display: none;
+  }
+
+  .agents-page.is-content-page .agents-main {
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    overflow-y: auto;
+  }
+
+  .agents-page.is-content-page .detail-container {
+    padding: 60px 14px 100px;
+  }
 }

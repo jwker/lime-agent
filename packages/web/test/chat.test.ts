@@ -308,9 +308,12 @@ describe("会话页骨架与会话侧栏", () => {
     expect(wrapper.find(".chat-composer").exists()).toBe(true);
     expect(wrapper.find(".chat-statusbar").exists()).toBe(false);
     expect(wrapper.find(".chat-message-region").exists()).toBe(true);
-    expect(
-      wrapper.find(".chat-message-region > [data-open-sidebar]").exists(),
-    ).toBe(true);
+    expect(wrapper.find("[data-open-sidebar]").exists()).toBe(false);
+    expect(wrapper.find("[data-sidebar-backdrop]").exists()).toBe(false);
+    const back = wrapper.find("[data-mobile-back]");
+    expect(back.exists()).toBe(true);
+    expect(back.attributes("href")).toBe("/");
+    expect(back.attributes("aria-label")).toBe("返回会话列表");
     expect(
       wrapper.find(".chat-session-item.is-active .chat-session-name").text(),
     ).toBe("第一个会话");
@@ -765,29 +768,25 @@ describe("会话页骨架与会话侧栏", () => {
     }
   });
 
-  it("窄屏抽屉由左上角按钮打开，遮罩或 Escape 关闭且主区域仍可用", async () => {
+  it("会话页不再渲染抽屉、遮罩或汉堡按钮，左上角返回按钮回到会话首页且 Agent 面板保留", async () => {
     mockFetch(standardHandlers());
-    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+    const { wrapper, router } = await mountChat("/agents/demo/chat/s1");
 
-    const sidebar = wrapper.find(".chat-sidebar");
-    expect(sidebar.classes()).not.toContain("is-open");
+    expect(wrapper.find("[data-open-sidebar]").exists()).toBe(false);
     expect(wrapper.find("[data-sidebar-backdrop]").exists()).toBe(false);
-
-    await wrapper.find("[data-open-sidebar]").trigger("click");
-    expect(sidebar.classes()).toContain("is-open");
-    expect(wrapper.find("[data-sidebar-backdrop]").exists()).toBe(true);
+    expect(wrapper.find(".chat-sidebar").classes()).not.toContain("is-open");
+    expect(wrapper.find(".chat-session-page").exists()).toBe(true);
+    expect(wrapper.find("[data-agent-panel-toggle]").exists()).toBe(true);
     expect(wrapper.find(".chat-composer textarea").exists()).toBe(true);
-    expect(wrapper.find(".chat-statusbar").exists()).toBe(false);
 
-    await wrapper.find("[data-sidebar-backdrop]").trigger("click");
-    expect(sidebar.classes()).not.toContain("is-open");
-    expect(wrapper.find("[data-sidebar-backdrop]").exists()).toBe(false);
+    const back = wrapper.find("[data-mobile-back]");
+    expect(back.exists()).toBe(true);
+    expect(back.attributes("href")).toBe("/");
+    expect(back.attributes("aria-label")).toBe("返回会话列表");
 
-    await wrapper.find("[data-open-sidebar]").trigger("click");
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
-    await nextTick();
-    expect(sidebar.classes()).not.toContain("is-open");
-    expect(wrapper.find("[data-sidebar-backdrop]").exists()).toBe(false);
+    await back.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/");
   });
 
   it("输入区只有纯文本多行输入，空消息不可发送", async () => {

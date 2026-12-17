@@ -223,6 +223,74 @@ describe("Agent 管理页壳", () => {
     expect(menu.text()).not.toContain("新建 Agent");
   });
 
+  it("列表页无返回按钮，详情页返回 Agent 列表且布局模式随路由切换", async () => {
+    mockFetch((url, method) => {
+      if (url === "/api/agents" && method === "GET") {
+        return jsonResponse({ agents: summaries });
+      }
+      if (url === "/api/agents/writer" && method === "GET") {
+        return jsonResponse({ agent: agentDetail() });
+      }
+      return undefined;
+    });
+
+    const list = await mountApp("/agents");
+    expect(list.wrapper.find("[data-agent-shell]").attributes("data-agents-layout")).toBe(
+      "list",
+    );
+    expect(list.wrapper.find("[data-mobile-back]").exists()).toBe(false);
+
+    const detail = await mountApp("/agents/writer");
+    expect(
+      detail.wrapper.find("[data-agent-shell]").attributes("data-agents-layout"),
+    ).toBe("content");
+    const back = detail.wrapper.find("[data-mobile-back]");
+    expect(back.exists()).toBe(true);
+    expect(back.attributes("href")).toBe("/agents");
+    expect(back.attributes("aria-label")).toBe("返回 Agent 列表");
+
+    await back.trigger("click");
+    await flushPromises();
+    expect(detail.router.currentRoute.value.path).toBe("/agents");
+  });
+
+  it("新建与编辑页以内容页模式全屏展示并返回对应上一级页面", async () => {
+    mockFetch((url, method) => {
+      if (url === "/api/agents" && method === "GET") {
+        return jsonResponse({ agents: summaries });
+      }
+      if (url === "/api/meta" && method === "GET") {
+        return jsonResponse(meta);
+      }
+      if (url === "/api/agents/writer" && method === "GET") {
+        return jsonResponse({ agent: agentDetail() });
+      }
+      return undefined;
+    });
+
+    const create = await mountApp("/agents/new");
+    expect(
+      create.wrapper.find("[data-agent-shell]").attributes("data-agents-layout"),
+    ).toBe("content");
+    const createBack = create.wrapper.find("[data-mobile-back]");
+    expect(createBack.exists()).toBe(true);
+    expect(createBack.attributes("href")).toBe("/agents");
+    expect(createBack.attributes("aria-label")).toBe("返回 Agent 列表");
+
+    const edit = await mountApp("/agents/writer/edit");
+    expect(
+      edit.wrapper.find("[data-agent-shell]").attributes("data-agents-layout"),
+    ).toBe("content");
+    const editBack = edit.wrapper.find("[data-mobile-back]");
+    expect(editBack.exists()).toBe(true);
+    expect(editBack.attributes("href")).toBe("/agents/writer");
+    expect(editBack.attributes("aria-label")).toBe("返回 Agent 详情");
+
+    await editBack.trigger("click");
+    await flushPromises();
+    expect(edit.router.currentRoute.value.path).toBe("/agents/writer");
+  });
+
   it("更多菜单的会话与 Agent 管理入口可在一级页面间跳转", async () => {
     mockFetch((url, method) => {
       if (url === "/api/agents" && method === "GET") {

@@ -10,6 +10,7 @@ import AgentAvatar from "../components/AgentAvatar.vue";
 import ChatComposer from "../components/ChatComposer.vue";
 import ChatMessageList from "../components/ChatMessageList.vue";
 import ChatSessionSidebar from "../components/ChatSessionSidebar.vue";
+import MobileBackLink from "../components/MobileBackLink.vue";
 import NoticeWarn from "../components/NoticeWarn.vue";
 import { useChat } from "../composables/useChat.js";
 
@@ -19,7 +20,6 @@ const router = useRouter();
 const agent = ref<AgentConfig | null>(null);
 const agentStatus = ref<"loading" | "ready" | "error">("loading");
 const agentError = ref<ErrorDescription | null>(null);
-const sidebarOpen = ref(false);
 const agentPanelOpen = ref(false);
 const agentPanelRoot = ref<HTMLElement | null>(null);
 let agentSeq = 0;
@@ -85,7 +85,6 @@ async function loadAgent(id: string): Promise<void> {
 }
 
 async function openSession(session: ChatSessionSummary): Promise<void> {
-  sidebarOpen.value = false;
   if (agentId.value === session.agent.id && sessionId.value === session.id) {
     return;
   }
@@ -95,7 +94,6 @@ async function openSession(session: ChatSessionSummary): Promise<void> {
 }
 
 async function startNewSession(): Promise<void> {
-  sidebarOpen.value = false;
   if (isNewSession.value) {
     void loadSessions();
     return;
@@ -175,7 +173,6 @@ function onDocumentPointerDown(event: Event): void {
 function onWindowKeydown(event: KeyboardEvent): void {
   if (event.key !== "Escape") return;
   closeAgentPanel();
-  sidebarOpen.value = false;
 }
 
 watch(
@@ -187,7 +184,6 @@ watch(
       pendingStreamSessionId = null;
       void loadAgent(id);
     }
-    sidebarOpen.value = false;
     closeAgentPanel();
     void loadSessions();
     if (sid === null) {
@@ -216,21 +212,12 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="chat-page" :data-chat-running="running ? 'true' : 'false'">
+  <div
+    class="chat-page chat-session-page"
+    :data-chat-running="running ? 'true' : 'false'"
+  >
     <div class="chat-body">
-      <div
-        v-if="sidebarOpen"
-        class="chat-sidebar-backdrop"
-        data-sidebar-backdrop
-        @click="sidebarOpen = false"
-      ></div>
-
-      <aside
-        class="chat-sidebar"
-        :class="{ 'is-open': sidebarOpen }"
-        data-chat-sidebar
-        aria-label="会话列表"
-      >
+      <aside class="chat-sidebar" data-chat-sidebar aria-label="会话列表">
         <ChatSessionSidebar
           :current-agent-id="agentId"
           :current-session-id="sessionId"
@@ -244,6 +231,7 @@ onUnmounted(() => {
       </aside>
 
       <section class="chat-main">
+        <MobileBackLink to="/" label="返回会话列表" />
         <div v-if="agentStatus === 'error'" class="chat-agent-error">
           <NoticeWarn :message="agentError?.message ?? '无法加载 Agent 详情。'" />
           <p v-if="agentError?.hint" class="page-hint">{{ agentError.hint }}</p>
@@ -262,27 +250,6 @@ onUnmounted(() => {
 
         <template v-else>
           <div class="chat-message-region">
-            <button
-              class="chat-sidebar-toggle"
-              type="button"
-              aria-label="打开会话列表"
-              data-open-sidebar
-              @click="sidebarOpen = true"
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M4 7h16M4 12h16M4 17h16" />
-              </svg>
-            </button>
             <ChatMessageList
               :items="historyItems"
               :status="historyStatus"

@@ -12,6 +12,7 @@ import type {
   UpdateAgentInput,
 } from "../api/types.js";
 import AgentForm from "../components/AgentForm.vue";
+import MobileBackLink from "../components/MobileBackLink.vue";
 import NoticeWarn from "../components/NoticeWarn.vue";
 import { useAgentShell } from "../composables/useAgentShell.js";
 
@@ -152,6 +153,10 @@ onUnmounted(() => {
 
 <template>
   <div class="agents-content edit-page">
+    <MobileBackLink
+      :to="`/agents/${encodeURIComponent(agentId)}`"
+      label="返回 Agent 详情"
+    />
     <main class="detail-container">
       <div
         v-if="status === 'loading'"

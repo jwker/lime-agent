@@ -7,6 +7,7 @@ import type { AgentDetail, AgentDetailResponse } from "../api/types.js";
 import AgentAvatar from "../components/AgentAvatar.vue";
 import ArchiveAgentDialog from "../components/ArchiveAgentDialog.vue";
 import CopyAgentDialog from "../components/CopyAgentDialog.vue";
+import MobileBackLink from "../components/MobileBackLink.vue";
 import NoticeWarn from "../components/NoticeWarn.vue";
 import { useAgentShell } from "../composables/useAgentShell.js";
 import { useCopyArchiveActions } from "../composables/useCopyArchiveActions.js";
@@ -131,6 +132,7 @@ onUnmounted(() => {
 
 <template>
   <div class="agents-content">
+    <MobileBackLink to="/agents" label="返回 Agent 列表" />
     <main class="detail-container">
       <div v-if="status === 'loading'" class="detail-card detail-state" role="status">
         正在加载 Agent 详情…
