@@ -7,14 +7,20 @@ import type { ErrorDescription } from "../api/errors.js";
 import AgentAvatar from "./AgentAvatar.vue";
 import AppMoreMenu from "./AppMoreMenu.vue";
 
-const props = defineProps<{
-  agent: AgentConfig | null;
-  currentAgentId: string | null;
-  currentSessionId: string | null;
-  sessions: ChatSessionSummary[];
-  status: ChatLoadStatus;
-  error: ErrorDescription | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    agent: AgentConfig | null;
+    currentAgentId: string | null;
+    currentSessionId: string | null;
+    sessions: ChatSessionSummary[];
+    status: ChatLoadStatus;
+    error: ErrorDescription | null;
+    pickingAgent?: boolean;
+  }>(),
+  {
+    pickingAgent: false,
+  },
+);
 
 defineEmits<{
   "new-session": [];
@@ -70,58 +76,61 @@ const filesHref = computed(() =>
     </div>
 
     <div class="chat-session-list">
-      <div
-        v-if="status === 'loading'"
-        class="chat-sidebar-state"
-        role="status"
-      >
-        正在加载会话…
-      </div>
+      <slot v-if="pickingAgent" name="agent-picker" />
+      <template v-else>
+        <div
+          v-if="status === 'loading'"
+          class="chat-sidebar-state"
+          role="status"
+        >
+          正在加载会话…
+        </div>
 
-      <div v-else-if="status === 'error'" class="chat-sidebar-state is-error">
-        <p class="chat-sidebar-error">{{ error?.message ?? "无法加载会话列表。" }}</p>
-        <p v-if="error?.hint" class="chat-sidebar-hint">{{ error.hint }}</p>
-        <button class="btn btn-sm" type="button" data-retry-sessions @click="$emit('retry')">
-          重试
-        </button>
-      </div>
-
-      <div v-else-if="sessions.length === 0" class="chat-sidebar-state">
-        还没有会话
-      </div>
-
-      <ul v-else class="chat-session-items">
-        <li v-for="session in sessions" :key="`${session.agent.id}:${session.id}`">
-          <button
-            class="chat-session-item"
-            :class="{
-              'is-active':
-                session.agent.id === currentAgentId &&
-                session.id === currentSessionId,
-            }"
-            type="button"
-            :data-session-id="session.id"
-            :data-session-agent-id="session.agent.id"
-            @click="$emit('select', session)"
-          >
-            <span class="chat-session-name">{{ session.name }}</span>
-            <span class="chat-session-meta">
-              <span class="chat-session-agent">{{ session.agent.name }}</span>
-              <span
-                v-if="session.running"
-                class="chat-session-running"
-                data-session-running
-              >
-                <span
-                  class="chat-session-running-dot"
-                  aria-hidden="true"
-                ></span>
-                运行中
-              </span>
-            </span>
+        <div v-else-if="status === 'error'" class="chat-sidebar-state is-error">
+          <p class="chat-sidebar-error">{{ error?.message ?? "无法加载会话列表。" }}</p>
+          <p v-if="error?.hint" class="chat-sidebar-hint">{{ error.hint }}</p>
+          <button class="btn btn-sm" type="button" data-retry-sessions @click="$emit('retry')">
+            重试
           </button>
-        </li>
-      </ul>
+        </div>
+
+        <div v-else-if="sessions.length === 0" class="chat-sidebar-state">
+          还没有会话
+        </div>
+
+        <ul v-else class="chat-session-items">
+          <li v-for="session in sessions" :key="`${session.agent.id}:${session.id}`">
+            <button
+              class="chat-session-item"
+              :class="{
+                'is-active':
+                  session.agent.id === currentAgentId &&
+                  session.id === currentSessionId,
+              }"
+              type="button"
+              :data-session-id="session.id"
+              :data-session-agent-id="session.agent.id"
+              @click="$emit('select', session)"
+            >
+              <span class="chat-session-name">{{ session.name }}</span>
+              <span class="chat-session-meta">
+                <span class="chat-session-agent">{{ session.agent.name }}</span>
+                <span
+                  v-if="session.running"
+                  class="chat-session-running"
+                  data-session-running
+                >
+                  <span
+                    class="chat-session-running-dot"
+                    aria-hidden="true"
+                  ></span>
+                  运行中
+                </span>
+              </span>
+            </button>
+          </li>
+        </ul>
+      </template>
     </div>
 
     <div v-if="agent" class="chat-sidebar-foot">

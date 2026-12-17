@@ -1,4 +1,5 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { nextTick } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import type { AgentConfig } from "../src/api/types.js";
@@ -55,6 +56,21 @@ const sessions = [
   },
 ];
 
+const agentSummaries = [
+  {
+    id: "writer",
+    name: "写作助手",
+    description: "写作助手描述",
+    model: "anthropic/claude-sonnet-5",
+  },
+  {
+    id: "coder",
+    name: "代码评审",
+    description: "代码评审描述",
+    model: "openai/gpt-5.1",
+  },
+];
+
 type Handler = (
   url: string,
   method: string,
@@ -81,6 +97,38 @@ function mockFetch(handlers: Record<string, Handler>): ReturnType<typeof vi.fn> 
   );
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
+}
+
+const encoder = new TextEncoder();
+
+function streamEvent(event: Record<string, unknown>): string {
+  return `event: ${String(event.type)}\ndata: ${JSON.stringify(event)}\n\n`;
+}
+
+function sseResponse() {
+  let controller!: ReadableStreamDefaultController<Uint8Array>;
+  const stream = new ReadableStream<Uint8Array>({
+    start(next) {
+      controller = next;
+    },
+  });
+  const response = new Response(stream, {
+    status: 200,
+    headers: { "Content-Type": "text/event-stream; charset=utf-8" },
+  });
+  return {
+    response,
+    enqueue(event: Record<string, unknown>) {
+      controller.enqueue(encoder.encode(streamEvent(event)));
+    },
+    close() {
+      try {
+        controller.close();
+      } catch {
+        // 客户端在 turn_end 后已取消读取。
+      }
+    },
+  };
 }
 
 const wrappers: VueWrapper[] = [];
@@ -206,6 +254,207 @@ describe("会话首页", () => {
 
     expect(window.localStorage.getItem("lime.token")).toBeNull();
     expect(router.currentRoute.value.path).toBe("/login");
+  });
+
+  it("点击新建会话原地切换侧栏列表为 Agent 选择区，取消或再次点击恢复会话列表", async () => {
+    const fetchMock = mockFetch({
+      "GET /api/chat/sessions": () => jsonResponse({ sessions }),
+      "GET /api/agents": () => jsonResponse({ agents: agentSummaries }),
+    });
+
+    const { wrapper, router } = await mountApp("/");
+    expect(wrapper.findAll(".chat-session-item")).toHaveLength(2);
+
+    await wrapper.find("[data-new-session]").trigger("click");
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe("/");
+    const actions = wrapper.find(".chat-sidebar-actions");
+    expect(actions.find("[data-new-session]").exists()).toBe(true);
+    expect(actions.find("[data-files-link]").exists()).toBe(true);
+    expect(actions.find("[data-agent-menu]").exists()).toBe(true);
+
+    const picker = wrapper.find("[data-agent-picker]");
+    expect(picker.exists()).toBe(true);
+    expect(picker.find(".new-session-picker-title").text()).toBe("选择 Agent");
+    expect(picker.find("[data-cancel-agent-picker]").text()).toBe("取消");
+    expect(wrapper.findAll(".chat-session-item")).toHaveLength(0);
+    expect(wrapper.find("input[type='search']").exists()).toBe(false);
+    expect(wrapper.find("[data-home-empty]").exists()).toBe(true);
+
+    const agents = picker.findAll(".new-session-picker-item");
+    expect(agents).toHaveLength(2);
+    expect(agents[0]!.find(".avatar").exists()).toBe(true);
+    expect(agents[0]!.find(".new-session-picker-name").text()).toBe("写作助手");
+    expect(agents[1]!.find(".avatar").exists()).toBe(true);
+    expect(agents[1]!.find(".new-session-picker-name").text()).toBe("代码评审");
+
+    const postCalls = () =>
+      fetchMock.mock.calls.filter(
+        ([, init]) => (init as RequestInit | undefined)?.method === "POST",
+      );
+    expect(postCalls()).toHaveLength(0);
+
+    await picker.find("[data-cancel-agent-picker]").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[data-agent-picker]").exists()).toBe(false);
+    expect(wrapper.findAll(".chat-session-item")).toHaveLength(2);
+    expect(postCalls()).toHaveLength(0);
+
+    await wrapper.find("[data-new-session]").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-agent-picker]").exists()).toBe(true);
+
+    await wrapper.find("[data-new-session]").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-agent-picker]").exists()).toBe(false);
+    expect(wrapper.findAll(".chat-session-item")).toHaveLength(2);
+    expect(postCalls()).toHaveLength(0);
+  });
+
+  it("点击选择区 Agent 进入该 Agent 的新建会话空状态并恢复全量会话列表", async () => {
+    const fetchMock = mockFetch({
+      "GET /api/chat/sessions": () => jsonResponse({ sessions }),
+      "GET /api/agents": () => jsonResponse({ agents: agentSummaries }),
+      "GET /api/agents/writer": () =>
+        jsonResponse(agentDetail("writer", "写作助手")),
+    });
+
+    const { wrapper, router } = await mountApp("/");
+    await wrapper.find("[data-new-session]").trigger("click");
+    await flushPromises();
+    await wrapper.find('[data-pick-agent-id="writer"]').trigger("click");
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe("/agents/writer/chat");
+    expect(router.currentRoute.value.query).toEqual({});
+    expect(wrapper.find("[data-agent-picker]").exists()).toBe(false);
+    expect(wrapper.findAll(".chat-session-item")).toHaveLength(2);
+    expect(wrapper.find("[data-empty-chat]").exists()).toBe(true);
+    expect(wrapper.find(".chat-session-item.is-active").exists()).toBe(false);
+
+    const postCalls = fetchMock.mock.calls.filter(
+      ([, init]) => (init as RequestInit | undefined)?.method === "POST",
+    );
+    expect(postCalls).toHaveLength(0);
+    expect(
+      fetchMock.mock.calls.some(
+        ([input]) => String(input) === "/api/agents/writer/chat/messages",
+      ),
+    ).toBe(false);
+  });
+
+  it("没有 Agent 时选择区显示空提示并提供 Agent 管理页入口", async () => {
+    mockFetch({
+      "GET /api/chat/sessions": () => jsonResponse({ sessions }),
+      "GET /api/agents": () => jsonResponse({ agents: [] }),
+    });
+
+    const { wrapper } = await mountApp("/");
+    await wrapper.find("[data-new-session]").trigger("click");
+    await flushPromises();
+
+    const empty = wrapper.find("[data-agent-picker-empty]");
+    expect(empty.exists()).toBe(true);
+    expect(empty.text()).toContain("还没有 Agent");
+    const manage = empty.find("[data-manage-agents]");
+    expect(manage.text()).toBe("前往 Agent 管理");
+    expect(manage.attributes("href")).toBe("/agents");
+  });
+
+  it("选择 Agent 后发送第一条消息替换地址并刷新列表展示带所属 Agent 的新会话", async () => {
+    let newSessionCreated = false;
+    let stream: ReturnType<typeof sseResponse> | undefined;
+    const fetchMock = mockFetch({
+      "GET /api/chat/sessions": () =>
+        jsonResponse({
+          sessions: newSessionCreated
+            ? [
+                {
+                  id: "new-session",
+                  name: "新会话",
+                  createdAt: "2026-12-17T10:00:00",
+                  running: false,
+                  agent: { id: "writer", name: "写作助手" },
+                },
+                ...sessions,
+              ]
+            : sessions,
+        }),
+      "GET /api/agents": () => jsonResponse({ agents: agentSummaries }),
+      "GET /api/agents/writer": () =>
+        jsonResponse(agentDetail("writer", "写作助手")),
+      "POST /api/agents/writer/chat/messages": () => {
+        stream = sseResponse();
+        return stream.response;
+      },
+    });
+
+    const { wrapper, router } = await mountApp("/");
+    await wrapper.find("[data-new-session]").trigger("click");
+    await flushPromises();
+    await wrapper.find('[data-pick-agent-id="writer"]').trigger("click");
+    await flushPromises();
+
+    const postUrl = "/api/agents/writer/chat/messages";
+    const postCalls = () =>
+      fetchMock.mock.calls.filter(([input]) => String(input) === postUrl);
+    expect(postCalls()).toHaveLength(0);
+
+    await wrapper.find(".chat-composer textarea").setValue("你好");
+    await wrapper.find("[data-send-message]").trigger("click");
+    await flushPromises();
+
+    expect(postCalls()).toHaveLength(1);
+    expect(
+      JSON.parse(String((postCalls()[0]![1] as RequestInit).body)),
+    ).toEqual({ message: "你好" });
+
+    newSessionCreated = true;
+    stream!.enqueue({
+      type: "turn_start",
+      runId: "r1",
+      sessionId: "new-session",
+      userItem: {
+        type: "user_message",
+        id: "r1:user",
+        text: "你好",
+        createdAt: "2026-12-17T10:00:00",
+      },
+    });
+    await flushPromises();
+    await nextTick();
+
+    expect(router.currentRoute.value.path).toBe(
+      "/agents/writer/chat/new-session",
+    );
+
+    const sessionsCallsBeforeEnd = fetchMock.mock.calls.filter(
+      ([input]) => String(input) === "/api/chat/sessions",
+    ).length;
+    stream!.enqueue({
+      type: "turn_end",
+      runId: "r1",
+      status: "completed",
+    });
+    stream!.close();
+    await flushPromises();
+    await nextTick();
+
+    expect(
+      fetchMock.mock.calls.filter(
+        ([input]) => String(input) === "/api/chat/sessions",
+      ).length,
+    ).toBeGreaterThan(sessionsCallsBeforeEnd);
+
+    const newSession = wrapper.find(
+      '[data-session-agent-id="writer"][data-session-id="new-session"]',
+    );
+    expect(newSession.exists()).toBe(true);
+    expect(newSession.find(".chat-session-name").text()).toBe("新会话");
+    expect(newSession.find(".chat-session-agent").text()).toBe("写作助手");
+    expect(newSession.classes()).toContain("is-active");
   });
 
   it("点击会话进入会话页，加载历史并高亮当前会话", async () => {
