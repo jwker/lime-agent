@@ -8,6 +8,7 @@ import { registerChatRoutes, type ChatRouteOptions } from "./routes/chat.js";
 import { registerMetaRoutes } from "./routes/meta.js";
 import { registerModelRoutes } from "./routes/models.js";
 import { registerWorkspaceRoutes } from "./routes/workspace.js";
+import { isPreviewResourcePath } from "./preview-ticket.js";
 
 export interface ApiAppOptions {
   ctx: CoreContext;
@@ -25,7 +26,9 @@ export function createApiApp(options: ApiAppOptions): Hono {
     await next();
     c.res.headers.set("X-Content-Type-Options", "nosniff");
     c.res.headers.set("Referrer-Policy", "no-referrer");
-    c.res.headers.set("X-Frame-Options", "DENY");
+    if (!isPreviewResourcePath(c.req.path)) {
+      c.res.headers.set("X-Frame-Options", "DENY");
+    }
   });
 
   app.use("*", createStaticMiddleware(options.webDist));
@@ -36,7 +39,7 @@ export function createApiApp(options: ApiAppOptions): Hono {
   registerMetaRoutes(app, options.env);
   registerModelRoutes(app, options.ctx, options.env);
   registerAgentRoutes(app, options.ctx);
-  registerWorkspaceRoutes(app, options.ctx);
+  registerWorkspaceRoutes(app, options.ctx, options.token);
   registerChatRoutes(app, options.ctx, {
     ...(options.chatDriver === undefined ? {} : { driver: options.chatDriver }),
     ...(options.chatService === undefined

@@ -397,3 +397,173 @@ describe("WorkspaceFilesView 目录树", () => {
     expect(wrapper.find('a[href="/"]').exists()).toBe(true);
   });
 });
+
+describe("WorkspaceFilesView 预览", () => {
+  const previewEntries = [
+    {
+      name: "logo.png",
+      path: "logo.png",
+      type: "file",
+      size: 123,
+      previewType: "image",
+    },
+    {
+      name: "icon.svg",
+      path: "icon.svg",
+      type: "file",
+      size: 50,
+      previewType: "image",
+    },
+    {
+      name: "archive.zip",
+      path: "archive.zip",
+      type: "file",
+      size: 2048,
+      previewType: "unsupported",
+    },
+    {
+      name: "big.md",
+      path: "big.md",
+      type: "file",
+      size: 3 * 1024 * 1024,
+      previewType: "markdown",
+    },
+  ];
+
+  it("选择图片后先签发预览票据，再以受限地址渲染图片", async () => {
+    const fetchMock = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": jsonResponse({
+        path: "",
+        entries: previewEntries,
+      }),
+      "/api/agents/demo/workspace/file?path=logo.png": jsonResponse({
+        path: "logo.png",
+        name: "logo.png",
+        size: 123,
+        previewType: "image",
+        status: "ready",
+        previewUrl: "/api/agents/demo/workspace/preview/logo.png",
+      }),
+      "/api/agents/demo/workspace/file?path=icon.svg": jsonResponse({
+        path: "icon.svg",
+        name: "icon.svg",
+        size: 50,
+        previewType: "image",
+        status: "ready",
+        previewUrl: "/api/agents/demo/workspace/preview/icon.svg",
+      }),
+      "/api/agents/demo/workspace/preview-ticket": jsonResponse({
+        expiresAt: "2099-01-01T00:00:00.000Z",
+      }),
+    });
+    const { wrapper } = await mountFiles();
+
+    await wrapper.find('[data-tree-file="logo.png"]').trigger("click");
+    await flushPromises();
+
+    const image = wrapper.find("[data-preview-image]");
+    expect(image.exists()).toBe(true);
+    expect(image.attributes("src")).toBe(
+      "/api/agents/demo/workspace/preview/logo.png",
+    );
+    expect(image.attributes("alt")).toBe("logo.png");
+    const ticketCall = fetchMock.mock.calls.find(
+      ([input]) =>
+        String(input) === "/api/agents/demo/workspace/preview-ticket",
+    );
+    expect(ticketCall).toBeDefined();
+    expect(ticketCall?.[1]?.method).toBe("POST");
+    expect(
+      countCalls(
+        fetchMock,
+        "/api/agents/demo/workspace/preview-ticket",
+      ),
+    ).toBe(1);
+
+    await wrapper.find('[data-tree-file="icon.svg"]').trigger("click");
+    await flushPromises();
+
+    const svgImage = wrapper.find("[data-preview-image]");
+    expect(svgImage.exists()).toBe(true);
+    expect(svgImage.attributes("src")).toBe(
+      "/api/agents/demo/workspace/preview/icon.svg",
+    );
+    expect(svgImage.attributes("alt")).toBe("icon.svg");
+    expect(
+      countCalls(
+        fetchMock,
+        "/api/agents/demo/workspace/preview-ticket",
+      ),
+    ).toBe(1);
+  });
+
+  it("不支持的类型展示文件名、大小与暂不支持预览提示，不请求预览票据", async () => {
+    const fetchMock = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": jsonResponse({
+        path: "",
+        entries: previewEntries,
+      }),
+      "/api/agents/demo/workspace/file?path=archive.zip": jsonResponse({
+        path: "archive.zip",
+        name: "archive.zip",
+        size: 2048,
+        previewType: "unsupported",
+        status: "unsupported",
+      }),
+    });
+    const { wrapper } = await mountFiles();
+
+    await wrapper.find('[data-tree-file="archive.zip"]').trigger("click");
+    await flushPromises();
+
+    const unsupported = wrapper.find("[data-preview-unsupported]");
+    expect(unsupported.exists()).toBe(true);
+    expect(unsupported.text()).toContain("archive.zip");
+    expect(unsupported.text()).toContain("2 KB");
+    expect(unsupported.text()).toContain("暂不支持预览");
+    expect(wrapper.find("[data-preview-image]").exists()).toBe(false);
+    expect(
+      countCalls(
+        fetchMock,
+        "/api/agents/demo/workspace/preview-ticket",
+      ),
+    ).toBe(0);
+  });
+
+  it("超过大小上限的文件展示文件名、大小与文件过大提示", async () => {
+    const fetchMock = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": jsonResponse({
+        path: "",
+        entries: previewEntries,
+      }),
+      "/api/agents/demo/workspace/file?path=big.md": jsonResponse({
+        path: "big.md",
+        name: "big.md",
+        size: 3 * 1024 * 1024,
+        previewType: "markdown",
+        status: "too_large",
+        limitBytes: 2 * 1024 * 1024,
+      }),
+    });
+    const { wrapper } = await mountFiles();
+
+    await wrapper.find('[data-tree-file="big.md"]').trigger("click");
+    await flushPromises();
+
+    const tooLarge = wrapper.find("[data-preview-too-large]");
+    expect(tooLarge.exists()).toBe(true);
+    expect(tooLarge.text()).toContain("big.md");
+    expect(tooLarge.text()).toContain("3 MB");
+    expect(tooLarge.text()).toContain("文件过大");
+    expect(wrapper.find("[data-preview-image]").exists()).toBe(false);
+    expect(
+      countCalls(
+        fetchMock,
+        "/api/agents/demo/workspace/preview-ticket",
+      ),
+    ).toBe(0);
+  });
+});

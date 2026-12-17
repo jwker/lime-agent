@@ -30,6 +30,8 @@ const VALIDATION_CODES = new Set([
   "INVALID_HISTORY_CURSOR",
   "EMPTY_CHAT_MESSAGE",
   "WORKSPACE_NOT_DIRECTORY",
+  "WORKSPACE_NOT_FILE",
+  "WORKSPACE_PREVIEW_UNSUPPORTED",
 ]);
 
 const NOT_FOUND_CODES = new Set([
@@ -37,9 +39,13 @@ const NOT_FOUND_CODES = new Set([
   "CONFIG_FILE_NOT_FOUND",
   "CHAT_SESSION_NOT_FOUND",
   "WORKSPACE_DIR_NOT_FOUND",
+  "WORKSPACE_FILE_NOT_FOUND",
 ]);
 
-const FORBIDDEN_CODES = new Set(["WORKSPACE_PATH_FORBIDDEN"]);
+const FORBIDDEN_CODES = new Set([
+  "WORKSPACE_PATH_FORBIDDEN",
+  "PREVIEW_TICKET_FORBIDDEN",
+]);
 
 const CONFLICT_CODES = new Set([
   "AGENT_EXISTS",
@@ -62,11 +68,17 @@ export function apiError(
 }
 
 export function errorStatusForCode(code: string): number {
-  if (code === "UNAUTHORIZED") return 401;
+  if (code === "UNAUTHORIZED" || code === "PREVIEW_TICKET_INVALID") return 401;
   if (FORBIDDEN_CODES.has(code)) return 403;
   if (NOT_FOUND_CODES.has(code)) return 404;
   if (CONFLICT_CODES.has(code)) return 409;
-  if (code === "BODY_TOO_LARGE" || code === "PAYLOAD_TOO_LARGE") return 413;
+  if (
+    code === "BODY_TOO_LARGE" ||
+    code === "PAYLOAD_TOO_LARGE" ||
+    code === "WORKSPACE_FILE_TOO_LARGE"
+  ) {
+    return 413;
+  }
   if (VALIDATION_CODES.has(code)) return 400;
   return 500;
 }

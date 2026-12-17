@@ -1,12 +1,13 @@
 import type { MiddlewareHandler } from "hono";
 import { timingSafeTokenEqual } from "../token.js";
 import { apiError } from "../http/errors.js";
+import { isPreviewResourcePath } from "../preview-ticket.js";
 
 const UNAUTHORIZED_MESSAGE = "访问令牌无效或缺失。";
 
 function isPublicApiRequest(method: string, path: string): boolean {
   if (method !== "GET" && method !== "HEAD") return false;
-  return path === "/api/health";
+  return path === "/api/health" || isPreviewResourcePath(path);
 }
 
 function extractBearerToken(header: string | undefined): string | undefined {

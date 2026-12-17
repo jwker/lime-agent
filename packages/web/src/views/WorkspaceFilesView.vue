@@ -5,7 +5,9 @@ import { apiRequest } from "../api/client.js";
 import { describeError, type ErrorDescription } from "../api/errors.js";
 import type {
   AgentDetailResponse,
+  PreviewTicketResponse,
   WorkspaceEntry,
+  WorkspaceFileMetadataResponse,
   WorkspaceTreeResponse,
 } from "../api/types.js";
 import NoticeWarn from "../components/NoticeWarn.vue";
@@ -44,8 +46,15 @@ const expanded = reactive(new Set<string>());
 const selectedPath = ref<string | null>(null);
 const treeOpen = ref(false);
 
+const fileStatus = ref<"idle" | "loading" | "ready" | "error">("idle");
+const fileMetadata = ref<WorkspaceFileMetadataResponse | null>(null);
+const fileError = ref<ErrorDescription | null>(null);
+const previewImageUrl = ref<string | null>(null);
+
 let loadGeneration = 0;
 let directoryGeneration = 0;
+let fileGeneration = 0;
+let previewTicketExpiresAt = 0;
 
 const rootState = computed(() => directories.get(""));
 const workspaceEmpty = computed(
@@ -61,7 +70,6 @@ const selectedEntry = computed<WorkspaceEntry | null>(() => {
   }
   return null;
 });
-
 const rows = computed<TreeRow[]>(() => {
   const result: TreeRow[] = [];
   const root = directories.get("");
@@ -114,6 +122,28 @@ function collectEntries(): WorkspaceEntry[] {
 function treeUrl(path: string): string {
   const base = `/api/agents/${encodeURIComponent(agentId.value)}/workspace/tree`;
   return path.length === 0 ? base : `${base}?path=${encodeURIComponent(path)}`;
+}
+
+function fileUrl(path: string): string {
+  const base = `/api/agents/${encodeURIComponent(agentId.value)}/workspace/file`;
+  return `${base}?path=${encodeURIComponent(path)}`;
+}
+
+function previewTicketUrl(): string {
+  return `/api/agents/${encodeURIComponent(agentId.value)}/workspace/preview-ticket`;
+}
+
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB"];
+  let value = bytes / 1024;
+  let unitIndex = 0;
+  while (value >= 1024 && unitIndex < units.length - 1) {
+    value /= 1024;
+    unitIndex += 1;
+  }
+  const rounded = value >= 10 ? Math.round(value) : Math.round(value * 10) / 10;
+  return `${rounded} ${units[unitIndex]}`;
 }
 
 async function loadAgent(): Promise<void> {
@@ -175,17 +205,71 @@ function retryDirectory(path: string): void {
   void loadDirectory(path);
 }
 
+async function ensurePreviewTicket(): Promise<void> {
+  if (previewTicketExpiresAt > Date.now()) return;
+  const response = await apiRequest<PreviewTicketResponse>(
+    previewTicketUrl(),
+    { method: "POST" },
+  );
+  const expiresAt = Date.parse(response.expiresAt);
+  previewTicketExpiresAt = Number.isNaN(expiresAt)
+    ? Date.now() + 30 * 60 * 1000
+    : expiresAt;
+}
+
+async function loadFile(path: string): Promise<void> {
+  const seq = ++fileGeneration;
+  fileStatus.value = "loading";
+  fileError.value = null;
+  fileMetadata.value = null;
+  previewImageUrl.value = null;
+  try {
+    const metadata = await apiRequest<WorkspaceFileMetadataResponse>(
+      fileUrl(path),
+    );
+    if (seq !== fileGeneration) return;
+    fileMetadata.value = metadata;
+    if (
+      metadata.status === "ready" &&
+      metadata.previewType === "image" &&
+      metadata.previewUrl !== undefined
+    ) {
+      await ensurePreviewTicket();
+      if (seq !== fileGeneration) return;
+      previewImageUrl.value = metadata.previewUrl;
+    }
+    fileStatus.value = "ready";
+  } catch (caught) {
+    if (seq !== fileGeneration) return;
+    fileMetadata.value = null;
+    fileError.value = describeError(caught, "无法加载文件。");
+    fileStatus.value = "error";
+  }
+}
+
 function selectFile(entry: WorkspaceEntry): void {
   selectedPath.value = entry.path;
   treeOpen.value = false;
+  void loadFile(entry.path);
+}
+
+function retryFile(): void {
+  if (selectedPath.value === null) return;
+  void loadFile(selectedPath.value);
 }
 
 function resetState(): void {
   directoryGeneration += 1;
+  fileGeneration += 1;
   directories.clear();
   expanded.clear();
   selectedPath.value = null;
   treeOpen.value = false;
+  fileStatus.value = "idle";
+  fileMetadata.value = null;
+  fileError.value = null;
+  previewImageUrl.value = null;
+  previewTicketExpiresAt = 0;
 }
 
 function retryAll(): void {
@@ -368,15 +452,84 @@ watch(
         </aside>
 
         <section class="files-preview" data-preview>
-          <div v-if="selectedEntry" class="files-preview-placeholder">
-            <p class="files-preview-name">{{ selectedEntry.name }}</p>
-            <p class="files-preview-path mono">{{ selectedEntry.path }}</p>
-          </div>
-          <div v-else class="files-preview-placeholder">
+          <div
+            v-if="selectedPath === null"
+            class="files-preview-placeholder"
+          >
             <p>从左侧目录树选择文件查看预览。</p>
             <p v-if="workspaceEmpty" class="files-tree-hint">
               workspace 目录为空，让 Agent 在对话中生成文件后再来查看。
             </p>
+          </div>
+          <div
+            v-else-if="fileStatus === 'loading' || fileStatus === 'idle'"
+            class="files-preview-placeholder"
+            role="status"
+          >
+            正在加载文件…
+          </div>
+          <div
+            v-else-if="fileStatus === 'error'"
+            class="files-preview-placeholder"
+            data-preview-error
+          >
+            <p>{{ fileError?.message ?? "无法加载文件。" }}</p>
+            <p v-if="fileError?.hint" class="files-tree-hint">
+              {{ fileError.hint }}
+            </p>
+            <button
+              class="btn btn-sm"
+              type="button"
+              data-retry-file
+              @click="retryFile"
+            >
+              重试
+            </button>
+          </div>
+          <div
+            v-else-if="fileMetadata !== null && fileMetadata.status === 'unsupported'"
+            class="files-preview-placeholder"
+            data-preview-unsupported
+          >
+            <p class="files-preview-name">{{ fileMetadata.name }}</p>
+            <p class="files-preview-size mono" data-file-size>
+              {{ formatFileSize(fileMetadata.size) }}
+            </p>
+            <p>暂不支持预览</p>
+          </div>
+          <div
+            v-else-if="fileMetadata !== null && fileMetadata.status === 'too_large'"
+            class="files-preview-placeholder"
+            data-preview-too-large
+          >
+            <p class="files-preview-name">{{ fileMetadata.name }}</p>
+            <p class="files-preview-size mono" data-file-size>
+              {{ formatFileSize(fileMetadata.size) }}
+            </p>
+            <p>文件过大</p>
+          </div>
+          <div
+            v-else-if="
+              fileMetadata !== null &&
+              fileMetadata.previewType === 'image' &&
+              previewImageUrl !== null
+            "
+            class="files-preview-image-wrap"
+            data-preview-image-wrap
+          >
+            <img
+              class="files-preview-image"
+              :src="previewImageUrl"
+              :alt="fileMetadata.name"
+              data-preview-image
+            />
+          </div>
+          <div
+            v-else-if="fileMetadata !== null"
+            class="files-preview-placeholder"
+          >
+            <p class="files-preview-name">{{ fileMetadata.name }}</p>
+            <p class="files-preview-path mono">{{ fileMetadata.path }}</p>
           </div>
         </section>
       </div>

@@ -143,3 +143,19 @@ export interface WorkspaceTreeResponse {
   path: string;
   entries: WorkspaceEntry[];
 }
+
+export type WorkspaceFileStatus = "ready" | "unsupported" | "too_large";
+
+export interface WorkspaceFileMetadataResponse {
+  path: string;
+  name: string;
+  size: number;
+  previewType: WorkspacePreviewType;
+  status: WorkspaceFileStatus;
+  previewUrl?: string;
+  limitBytes?: number;
+}
+
+export interface PreviewTicketResponse {
+  expiresAt: string;
+}

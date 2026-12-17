@@ -8061,3 +8061,26 @@ kbd {
     padding: 16px;
   }
 }
+
+.files-preview-image-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.files-preview-image {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.files-preview-size {
+  color: var(--ink-3);
+  font-size: 12px;
+}
