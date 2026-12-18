@@ -5,6 +5,7 @@ enum StubOutcome: Sendable {
     case response(status: Int, headers: [String: String], body: Data)
     case failure(URLError)
     case pending
+    case stream(StubStream)
 
     static func json(_ body: String, status: Int = 200) -> StubOutcome {
         .response(
@@ -23,10 +24,116 @@ enum StubOutcome: Sendable {
     }
 }
 
+final class StubStream: @unchecked Sendable {
+    private enum Event {
+        case data(Data)
+        case finish
+        case fail(URLError)
+    }
+
+    private let lock = NSLock()
+    private let deliveryQueue = DispatchQueue(label: "LimeAgentTests.StubStream.delivery")
+    private weak var owner: URLProtocol?
+    private var events: [Event] = []
+    private var isDelivering = false
+    private var closed = false
+
+    func send(_ text: String) {
+        enqueue(.data(Data(text.utf8)))
+    }
+
+    func send(_ data: Data) {
+        enqueue(.data(data))
+    }
+
+    func finish() {
+        enqueue(.finish)
+    }
+
+    func fail(_ error: URLError) {
+        enqueue(.fail(error))
+    }
+
+    func cancel() {
+        lock.lock()
+        closed = true
+        events.removeAll()
+        lock.unlock()
+    }
+
+    fileprivate func attach(_ owner: URLProtocol) {
+        lock.lock()
+        self.owner = owner
+        lock.unlock()
+        scheduleDelivery()
+    }
+
+    private func enqueue(_ event: Event) {
+        lock.lock()
+        guard !closed else {
+            lock.unlock()
+            return
+        }
+        events.append(event)
+        lock.unlock()
+        scheduleDelivery()
+    }
+
+    private func scheduleDelivery() {
+        lock.lock()
+        guard !isDelivering, owner != nil, !events.isEmpty else {
+            lock.unlock()
+            return
+        }
+        isDelivering = true
+        lock.unlock()
+        deliveryQueue.async { [weak self] in
+            self?.deliverLoop()
+        }
+    }
+
+    private func deliverLoop() {
+        while true {
+            let next: (URLProtocol, Event)?
+            lock.lock()
+            if closed {
+                events.removeAll()
+                isDelivering = false
+                lock.unlock()
+                return
+            }
+            guard let owner, !events.isEmpty else {
+                isDelivering = false
+                lock.unlock()
+                return
+            }
+            let event = events.removeFirst()
+            if case .finish = event {
+                closed = true
+            } else if case .fail = event {
+                closed = true
+            }
+            next = (owner, event)
+            lock.unlock()
+
+            guard let (owner, event) = next else { continue }
+            switch event {
+            case .data(let data):
+                owner.client?.urlProtocol(owner, didLoad: data)
+            case .finish:
+                owner.client?.urlProtocolDidFinishLoading(owner)
+            case .fail(let error):
+                owner.client?.urlProtocol(owner, didFailWithError: error)
+            }
+        }
+    }
+}
+
 final class URLProtocolStub: URLProtocol {
     static let serverHeader = "X-Lime-Test-Server"
 
     private static let registry = Registry()
+    private var stream: StubStream?
 
     static func register(id: String, handler: @escaping @Sendable (URLRequest) -> StubOutcome) {
         registry.register(id: id, handler: handler)
@@ -87,11 +194,28 @@ final class URLProtocolStub: URLProtocol {
                 client?.urlProtocol(self, didLoad: body)
             }
             client?.urlProtocolDidFinishLoading(self)
+        case .stream(let stream):
+            guard
+                let url = request.url,
+                let response = HTTPURLResponse(
+                    url: url,
+                    statusCode: 200,
+                    httpVersion: "HTTP/1.1",
+                    headerFields: ["Content-Type": "text/event-stream"]
+                )
+            else {
+                client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+                return
+            }
+            self.stream = stream
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            stream.attach(self)
         }
     }
 
     override func stopLoading() {
         let id = request.value(forHTTPHeaderField: Self.serverHeader) ?? ""
+        stream?.cancel()
         Self.registry.recordCancellation(id: id)
     }
 }
@@ -205,14 +329,12 @@ final class StubServer: @unchecked Sendable {
     let id = UUID().uuidString
     private let lock = NSLock()
     private var outcome: StubOutcome
+    private var responder: (@Sendable (URLRequest) -> StubOutcome)?
 
     init(outcome: StubOutcome) {
         self.outcome = outcome
-        URLProtocolStub.register(id: id) { [weak self] _ in
-            guard let self else { return .failure(URLError(.unknown)) }
-            self.lock.lock()
-            defer { self.lock.unlock() }
-            return self.outcome
+        URLProtocolStub.register(id: id) { [weak self] request in
+            self?.currentOutcome(for: request) ?? .failure(URLError(.unknown))
         }
     }
 
@@ -220,10 +342,33 @@ final class StubServer: @unchecked Sendable {
         self.init(outcome: .json(json, status: status))
     }
 
+    convenience init(responder: @escaping @Sendable (URLRequest) -> StubOutcome) {
+        self.init(outcome: .pending)
+        setResponder(responder)
+    }
+
+    private func currentOutcome(for request: URLRequest) -> StubOutcome {
+        lock.lock()
+        if let responder {
+            lock.unlock()
+            return responder(request)
+        }
+        let current = outcome
+        lock.unlock()
+        return current
+    }
+
     func setOutcome(_ newOutcome: StubOutcome) {
         lock.lock()
         defer { lock.unlock() }
         outcome = newOutcome
+        responder = nil
+    }
+
+    func setResponder(_ newResponder: @escaping @Sendable (URLRequest) -> StubOutcome) {
+        lock.lock()
+        defer { lock.unlock() }
+        responder = newResponder
     }
 
     func makeSession() -> URLSession {

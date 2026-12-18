@@ -67,22 +67,138 @@ struct LimeClient: Sendable {
         }
     }
 
-    private func getData(path: String, queryItems: [URLQueryItem] = []) async throws -> Data {
-        let base = baseURL.appending(path: path)
-        let url: URL
-        if queryItems.isEmpty {
-            url = base
-        } else {
-            var components = URLComponents(url: base, resolvingAgainstBaseURL: false)
-            components?.percentEncodedQuery = queryItems
-                .map(Self.percentEncodedQueryItem)
-                .joined(separator: "&")
-            url = components?.url ?? base
+    func cancelTurn(agentId: String, sessionId: String) async throws -> Bool {
+        let data = try await postData(
+            path: "api/agents/\(agentId)/chat/sessions/\(sessionId)/cancel"
+        )
+        do {
+            return try JSONDecoder().decode(CancelTurnResponse.self, from: data).cancelled
+        } catch {
+            throw LimeError.invalidResponse
         }
-        var request = URLRequest(url: url)
+    }
+
+    func streamChatMessage(
+        agentId: String,
+        sessionId: String?,
+        message: String,
+        onEvent: @escaping @MainActor @Sendable (ChatEvent) -> Bool
+    ) async throws -> Bool {
+        var request = URLRequest(url: makeURL(path: "api/agents/\(agentId)/chat/messages"))
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        do {
+            request.httpBody = try JSONEncoder().encode(
+                SendChatMessageBody(sessionId: sessionId, message: message)
+            )
+        } catch {
+            throw LimeError.invalidResponse
+        }
+
+        let bytes: URLSession.AsyncBytes
+        let response: URLResponse
+        do {
+            (bytes, response) = try await session.bytes(for: request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError {
+            if error.code == .cancelled {
+                throw CancellationError()
+            }
+            throw LimeError.network
+        } catch {
+            throw LimeError.network
+        }
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw LimeError.invalidResponse
+        }
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            var data = Data()
+            do {
+                for try await byte in bytes {
+                    data.append(byte)
+                }
+            } catch {
+                // 错误响应体读取失败时仍按状态码映射。
+            }
+            throw await makeError(for: httpResponse, data: data)
+        }
+
+        var parser = SseParser()
+        var lineBuffer = SseLineBuffer()
+        var sawTurnEnd = false
+
+        func process(_ lines: [String]) async throws -> Bool {
+            for line in lines {
+                for event in try parser.push(line) {
+                    if await onEvent(event) {
+                        return true
+                    }
+                }
+            }
+            return false
+        }
+
+        do {
+            for try await byte in bytes {
+                if try await process(lineBuffer.consume(byte)) {
+                    sawTurnEnd = true
+                    break
+                }
+            }
+            if !sawTurnEnd {
+                if try await process(lineBuffer.finish()) {
+                    sawTurnEnd = true
+                }
+            }
+            if !sawTurnEnd {
+                for event in try parser.finish() {
+                    if await onEvent(event) {
+                        sawTurnEnd = true
+                        break
+                    }
+                }
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch is SseParserError {
+            throw LimeError.invalidResponse
+        } catch let error as URLError {
+            if error.code == .cancelled {
+                throw CancellationError()
+            }
+            throw LimeError.network
+        } catch {
+            throw LimeError.network
+        }
+
+        return sawTurnEnd
+    }
+
+    private func getData(path: String, queryItems: [URLQueryItem] = []) async throws -> Data {
+        var request = URLRequest(url: makeURL(path: path, queryItems: queryItems))
         request.httpMethod = "GET"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         return try await perform(request)
+    }
+
+    private func postData(path: String) async throws -> Data {
+        var request = URLRequest(url: makeURL(path: path))
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        return try await perform(request)
+    }
+
+    private func makeURL(path: String, queryItems: [URLQueryItem] = []) -> URL {
+        let base = baseURL.appending(path: path)
+        guard !queryItems.isEmpty else { return base }
+        var components = URLComponents(url: base, resolvingAgainstBaseURL: false)
+        components?.percentEncodedQuery = queryItems
+            .map(Self.percentEncodedQueryItem)
+            .joined(separator: "&")
+        return components?.url ?? base
     }
 
     private static func percentEncodedQueryItem(_ item: URLQueryItem) -> String {
@@ -114,19 +230,23 @@ struct LimeClient: Sendable {
         }
 
         guard (200..<300).contains(httpResponse.statusCode) else {
-            let envelope = try? JSONDecoder().decode(APIErrorEnvelope.self, from: data)
-            let body = envelope?.error
-            let message = Self.nonEmpty(body?.message) ?? "请求失败（\(httpResponse.statusCode)）。"
-            let hint = Self.nonEmpty(body?.hint)
-            let code = Self.nonEmpty(body?.code)
-            if httpResponse.statusCode == 401 {
-                await onUnauthorized?()
-                throw LimeError.unauthorized(message: message, hint: hint, code: code)
-            }
-            throw LimeError.server(status: httpResponse.statusCode, message: message, hint: hint, code: code)
+            throw await makeError(for: httpResponse, data: data)
         }
 
         return data
+    }
+
+    private func makeError(for httpResponse: HTTPURLResponse, data: Data) async -> LimeError {
+        let envelope = try? JSONDecoder().decode(APIErrorEnvelope.self, from: data)
+        let body = envelope?.error
+        let message = Self.nonEmpty(body?.message) ?? "请求失败（\(httpResponse.statusCode)）。"
+        let hint = Self.nonEmpty(body?.hint)
+        let code = Self.nonEmpty(body?.code)
+        if httpResponse.statusCode == 401 {
+            await onUnauthorized?()
+            return .unauthorized(message: message, hint: hint, code: code)
+        }
+        return .server(status: httpResponse.statusCode, message: message, hint: hint, code: code)
     }
 
     private static func nonEmpty(_ value: String?) -> String? {
@@ -149,4 +269,43 @@ private struct APIErrorEnvelope: Decodable {
     }
 
     let error: Body
+}
+
+private struct CancelTurnResponse: Decodable {
+    let cancelled: Bool
+}
+
+private struct SendChatMessageBody: Encodable {
+    let sessionId: String?
+    let message: String
+}
+
+struct SseLineBuffer {
+    private var buffer: [UInt8] = []
+
+    mutating func consume(_ byte: UInt8) -> [String] {
+        if byte == 0x0A {
+            buffer.append(byte)
+            return drain()
+        }
+        if buffer.last == 0x0D {
+            let lines = drain()
+            buffer.append(byte)
+            return lines
+        }
+        buffer.append(byte)
+        return []
+    }
+
+    mutating func finish() -> [String] {
+        guard !buffer.isEmpty else { return [] }
+        return drain()
+    }
+
+    private mutating func drain() -> [String] {
+        guard !buffer.isEmpty else { return [] }
+        let line = String(decoding: buffer, as: UTF8.self)
+        buffer.removeAll(keepingCapacity: true)
+        return [line]
+    }
 }

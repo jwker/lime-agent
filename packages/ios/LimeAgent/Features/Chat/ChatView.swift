@@ -7,13 +7,15 @@ struct ChatView: View {
 
     @State private var model: ChatModel
     @State private var hasScrolledToBottom = false
+    @State private var isNearBottom = true
     @State private var pendingAnchorId: String?
 
     init(
         agentId: String,
         agentName: String,
         sessionId: String?,
-        connection: ConnectionModel
+        connection: ConnectionModel,
+        sessionList: SessionListModel? = nil
     ) {
         self.agentId = agentId
         self.agentName = agentName
@@ -21,7 +23,8 @@ struct ChatView: View {
         _model = State(initialValue: ChatModel(
             connection: connection,
             agentId: agentId,
-            sessionId: sessionId
+            sessionId: sessionId,
+            sessionList: sessionList
         ))
     }
 
@@ -30,9 +33,13 @@ struct ChatView: View {
             LimeAmbientBackground()
             content
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            ChatComposerView(model: model)
+        }
         .navigationTitle(agentName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .scrollDismissesKeyboard(.interactively)
         .task {
             resetScrollTracking()
             model.load()
@@ -50,6 +57,7 @@ struct ChatView: View {
 
     private func resetScrollTracking() {
         hasScrolledToBottom = false
+        isNearBottom = true
         pendingAnchorId = nil
     }
 
@@ -130,7 +138,13 @@ struct ChatView: View {
                 LazyVStack(alignment: .leading, spacing: 13) {
                     earlierSection
                     ForEach(model.items) { item in
-                        ChatItemRow(item: item)
+                        ChatItemRow(
+                            item: item,
+                            canRetry: !model.isRunning
+                                && model.retryableErrorIds.contains(item.id)
+                        ) {
+                            model.retry(errorId: item.id)
+                        }
                             .id(ScrollTarget.item(item.id))
                     }
                     Color.clear
@@ -141,6 +155,12 @@ struct ChatView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 24)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                let visibleBottom = geometry.contentOffset.y + geometry.containerSize.height
+                return geometry.contentSize.height - visibleBottom <= 100
+            } action: { _, newValue in
+                isNearBottom = newValue
             }
             .onAppear {
                 guard !hasScrolledToBottom, !model.items.isEmpty else { return }
@@ -220,7 +240,7 @@ struct ChatView: View {
             }
             return
         }
-        guard !hasScrolledToBottom, !newItems.isEmpty else { return }
+        guard !hasScrolledToBottom || isNearBottom, !newItems.isEmpty else { return }
         scrollToBottom(proxy)
     }
 }
@@ -232,6 +252,8 @@ private enum ScrollTarget: Hashable {
 
 private struct ChatItemRow: View {
     let item: DisplayItem
+    let canRetry: Bool
+    let onRetry: () -> Void
 
     var body: some View {
         switch item {
@@ -275,7 +297,7 @@ private struct ChatItemRow: View {
                 detail: .tool(toolCall)
             )
         case .error(let errorItem):
-            ChatErrorCard(item: errorItem)
+            ChatErrorCard(item: errorItem, canRetry: canRetry, onRetry: onRetry)
         }
     }
 }
@@ -469,31 +491,49 @@ private struct FailureMessageView: View {
 
 private struct ChatErrorCard: View {
     let item: ChatErrorItem
+    let canRetry: Bool
+    let onRetry: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 14))
-                .foregroundStyle(LimeTheme.danger)
-                .padding(.top, 1)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("本回合运行失败")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(LimeTheme.ink)
-                Text(item.message)
-                    .font(.system(size: 13))
-                    .foregroundStyle(LimeTheme.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let code = item.code, !code.isEmpty {
-                    Text(code)
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(LimeTheme.ink3)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(LimeTheme.danger)
+                    .padding(.top, 1)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("本回合运行失败")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(LimeTheme.ink)
+                    Text(item.message)
+                        .font(.system(size: 13))
+                        .foregroundStyle(LimeTheme.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let code = item.code, !code.isEmpty {
+                        Text(code)
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(LimeTheme.ink3)
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+
+            if canRetry {
+                Button {
+                    onRetry()
+                } label: {
+                    Text("重试")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 34)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(LimeTheme.accent)
+                .accessibilityIdentifier("chat-retry-error-\(item.id)")
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .limeGlassCard(cornerRadius: 18)
-        .accessibilityElement(children: .combine)
     }
 }

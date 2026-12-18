@@ -27,7 +27,8 @@ struct HomeView: View {
                                 agentId: agentId,
                                 agentName: agentName,
                                 sessionId: sessionId,
-                                connection: model.connection
+                                connection: model.connection,
+                                sessionList: model.sessionList
                             )
                         }
                     }
