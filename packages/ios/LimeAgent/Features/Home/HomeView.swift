@@ -28,8 +28,22 @@ struct HomeView: View {
                                 agentName: agentName,
                                 sessionId: sessionId,
                                 connection: model.connection,
-                                sessionList: model.sessionList
+                                sessionList: model.sessionList,
+                                onSelectSession: { targetSessionId in
+                                    model.switchChatSession(to: .chat(
+                                        agentId: agentId,
+                                        agentName: agentName,
+                                        sessionId: targetSessionId
+                                    ))
+                                },
+                                onOpenAgentDetail: {
+                                    model.showAgentDetail(
+                                        agentId: agentId,
+                                        agentName: agentName
+                                    )
+                                }
                             )
+                            .id(route)
                         }
                     }
                 }

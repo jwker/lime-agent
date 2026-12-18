@@ -27,6 +27,8 @@ final class ChatStub: @unchecked Sendable {
     private let historyResponse: LockedBox<String>
     private let historyResponses: LockedBox<[StubOutcome]>
     private let sessionsResponse: LockedBox<String>
+    private let agentSessionsResponse: LockedBox<String>
+    private let agentSessionsOutcomes: LockedBox<[StubOutcome]>
 
     init() {
         let replies = LockedBox<[MessageReply]>([])
@@ -34,6 +36,8 @@ final class ChatStub: @unchecked Sendable {
         let historyResponse = LockedBox<String>(#"{"items":[],"running":false}"#)
         let historyResponses = LockedBox<[StubOutcome]>([])
         let sessionsResponse = LockedBox<String>(#"{"sessions":[]}"#)
+        let agentSessionsResponse = LockedBox<String>(#"{"sessions":[]}"#)
+        let agentSessionsOutcomes = LockedBox<[StubOutcome]>([])
 
         let server = StubServer(responder: { request in
             let method = request.httpMethod ?? "GET"
@@ -58,6 +62,17 @@ final class ChatStub: @unchecked Sendable {
                 let body = sessionsResponse.withLock { $0 }
                 return .json(body)
             }
+            if method == "GET", path == "/api/agents/coder/chat/sessions" {
+                let queued = agentSessionsOutcomes.withLock { queue -> StubOutcome? in
+                    guard !queue.isEmpty else { return nil }
+                    return queue.removeFirst()
+                }
+                if let queued {
+                    return queued
+                }
+                let body = agentSessionsResponse.withLock { $0 }
+                return .json(body)
+            }
             if method == "GET", path.hasSuffix("/messages") {
                 let queued = historyResponses.withLock { queue -> StubOutcome? in
                     guard !queue.isEmpty else { return nil }
@@ -78,6 +93,8 @@ final class ChatStub: @unchecked Sendable {
         self.historyResponse = historyResponse
         self.historyResponses = historyResponses
         self.sessionsResponse = sessionsResponse
+        self.agentSessionsResponse = agentSessionsResponse
+        self.agentSessionsOutcomes = agentSessionsOutcomes
     }
 
     func enqueueStream() -> StubStream {
@@ -106,6 +123,14 @@ final class ChatStub: @unchecked Sendable {
         enqueueHistory(.json(body))
     }
 
+    func setAgentSessionsResponse(_ body: String) {
+        agentSessionsResponse.withLock { $0 = body }
+    }
+
+    func enqueueAgentSessions(_ outcome: StubOutcome) {
+        agentSessionsOutcomes.withLock { $0.append(outcome) }
+    }
+
     var messageRequests: [URLRequest] {
         server.requests.filter {
             $0.httpMethod == "POST" && $0.url?.path == "/api/agents/coder/chat/messages"
@@ -121,6 +146,12 @@ final class ChatStub: @unchecked Sendable {
     var sessionRequests: [URLRequest] {
         server.requests.filter {
             $0.httpMethod == "GET" && $0.url?.path == "/api/chat/sessions"
+        }
+    }
+
+    var agentSessionRequests: [URLRequest] {
+        server.requests.filter {
+            $0.httpMethod == "GET" && $0.url?.path == "/api/agents/coder/chat/sessions"
         }
     }
 

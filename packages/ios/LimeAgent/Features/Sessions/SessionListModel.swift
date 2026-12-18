@@ -34,10 +34,12 @@ final class SessionListModel {
     private(set) var state: SessionListState = .loading
 
     private let connection: ConnectionModel
+    private let agentId: String?
     private var didAutoLoad = false
 
-    init(connection: ConnectionModel) {
+    init(connection: ConnectionModel, agentId: String? = nil) {
         self.connection = connection
+        self.agentId = agentId
     }
 
     var groups: [SessionGroup] {
@@ -82,7 +84,12 @@ final class SessionListModel {
                 state = .failed(LoadFailure(.network))
                 return
             }
-            let sessions = try await client.fetchChatSessions()
+            let sessions: [ChatSessionSummary]
+            if let agentId {
+                sessions = try await client.fetchChatSessions(agentId: agentId)
+            } else {
+                sessions = try await client.fetchChatSessions()
+            }
             guard !Task.isCancelled else { return }
             state = .loaded(sessions)
         } catch is CancellationError {

@@ -4,8 +4,12 @@ struct ChatView: View {
     let agentId: String
     let agentName: String
     let sessionId: String?
+    let onSelectSession: (String?) -> Void
+    let onOpenAgentDetail: () -> Void
 
     @State private var model: ChatModel
+    @State private var sessionsModel: SessionListModel
+    @State private var isSessionSidebarPresented = false
     @State private var hasScrolledToBottom = false
     @State private var isNearBottom = true
     @State private var pendingAnchorId: String?
@@ -15,16 +19,24 @@ struct ChatView: View {
         agentName: String,
         sessionId: String?,
         connection: ConnectionModel,
-        sessionList: SessionListModel? = nil
+        sessionList: SessionListModel? = nil,
+        onSelectSession: @escaping (String?) -> Void,
+        onOpenAgentDetail: @escaping () -> Void
     ) {
         self.agentId = agentId
         self.agentName = agentName
         self.sessionId = sessionId
+        self.onSelectSession = onSelectSession
+        self.onOpenAgentDetail = onOpenAgentDetail
         _model = State(initialValue: ChatModel(
             connection: connection,
             agentId: agentId,
             sessionId: sessionId,
             sessionList: sessionList
+        ))
+        _sessionsModel = State(initialValue: SessionListModel(
+            connection: connection,
+            agentId: agentId
         ))
     }
 
@@ -39,6 +51,36 @@ struct ChatView: View {
         .navigationTitle(agentName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    isSessionSidebarPresented = true
+                } label: {
+                    Image(systemName: "list.bullet")
+                }
+                .accessibilityLabel("会话列表")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button {
+                        onOpenAgentDetail()
+                    } label: {
+                        Label("Agent 详情", systemImage: "info.circle")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .accessibilityLabel("更多")
+            }
+        }
+        .sheet(isPresented: $isSessionSidebarPresented) {
+            ChatSessionSidebarView(
+                model: sessionsModel,
+                currentSessionId: model.sessionId,
+                onNewSession: { selectSession(nil) },
+                onSelectSession: { selectSession($0) }
+            )
+        }
         .scrollDismissesKeyboard(.interactively)
         .task {
             resetScrollTracking()
@@ -53,6 +95,17 @@ struct ChatView: View {
             }
         }
         .onDisappear { model.cancel() }
+    }
+
+    private func selectSession(_ targetSessionId: String?) {
+        isSessionSidebarPresented = false
+        guard targetSessionId != model.sessionId else { return }
+        if targetSessionId == sessionId {
+            model.switchSession(to: targetSessionId)
+        } else {
+            model.cancel()
+            onSelectSession(targetSessionId)
+        }
     }
 
     private func resetScrollTracking() {

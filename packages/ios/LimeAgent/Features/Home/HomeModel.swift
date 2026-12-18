@@ -89,6 +89,19 @@ final class HomeModel {
         agentsPath.append(.detail(agentId: agent.id, agentName: agent.name))
     }
 
+    func showAgentDetail(agentId: String, agentName: String) {
+        selectedTab = .agents
+        agentsPath = [.detail(agentId: agentId, agentName: agentName)]
+    }
+
+    func switchChatSession(to route: SessionsRoute) {
+        if let lastIndex = sessionsPath.indices.last {
+            sessionsPath[lastIndex] = route
+        } else {
+            sessionsPath = [route]
+        }
+    }
+
     func startSession(agentId: String, agentName: String) {
         selectedTab = .sessions
         sessionsPath = [.chat(agentId: agentId, agentName: agentName, sessionId: nil)]

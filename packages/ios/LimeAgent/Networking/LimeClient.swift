@@ -30,6 +30,15 @@ struct LimeClient: Sendable {
 
     func fetchChatSessions() async throws -> [ChatSessionSummary] {
         let data = try await getData(path: "api/chat/sessions")
+        return try Self.decodeChatSessions(from: data)
+    }
+
+    func fetchChatSessions(agentId: String) async throws -> [ChatSessionSummary] {
+        let data = try await getData(path: "api/agents/\(agentId)/chat/sessions")
+        return try Self.decodeChatSessions(from: data)
+    }
+
+    private static func decodeChatSessions(from data: Data) throws -> [ChatSessionSummary] {
         do {
             return try JSONDecoder().decode(ChatSessionsResponse.self, from: data).sessions
         } catch {
