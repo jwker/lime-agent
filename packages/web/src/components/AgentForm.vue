@@ -13,7 +13,14 @@ import type {
   ThinkingLevel,
   UpdateAgentInput,
 } from "../api/types.js";
+import AgentAvatar from "./AgentAvatar.vue";
 import NoticeWarn from "./NoticeWarn.vue";
+import { fallbackIconFor } from "../lib/avatar.js";
+import {
+  AGENT_ICON_PRESET_GROUPS,
+  DEFAULT_AGENT_ICON,
+  validateAgentIconInput,
+} from "../lib/agent-icon.js";
 
 const props = defineProps<{
   meta: AgentMeta;
@@ -43,6 +50,16 @@ function defaultOption<T extends string>(
 const id = ref(initial?.id ?? "");
 const name = ref(initial?.name ?? "");
 const description = ref(initial?.description ?? "");
+const savedIcon = initial?.icon?.trim();
+const icon = ref(
+  savedIcon !== undefined && savedIcon.length > 0
+    ? savedIcon
+    : initial !== undefined
+      ? fallbackIconFor(initial.id)
+      : DEFAULT_AGENT_ICON,
+);
+const customIconInput = ref("");
+const customIconTouched = ref(false);
 const model = ref(initial?.model ?? props.meta.defaultModel ?? "");
 const thinking = ref<ThinkingLevel>(
   initial?.thinking ?? defaultOption(props.meta.thinkingLevels, "medium"),
@@ -77,6 +94,10 @@ const outputSchemaText = ref(
 );
 
 const idError = ref("");
+const iconError = ref("");
+const previewAgentId = computed(() =>
+  isEdit.value ? (initial?.id ?? "") : id.value.trim() || "new-agent",
+);
 const modelError = ref("");
 const promptError = ref("");
 const inputSchemaError = ref("");
@@ -85,6 +106,44 @@ const outputSchemaError = ref("");
 const modelListLoading = ref(false);
 const modelListOutput = ref("");
 const modelListError = ref<ErrorDescription | null>(null);
+
+function selectIconPreset(emoji: string): void {
+  icon.value = emoji;
+  customIconInput.value = "";
+  customIconTouched.value = false;
+  iconError.value = "";
+}
+
+function handlePresetKeydown(event: KeyboardEvent, emoji: string): void {
+  if (event.key === "Enter" || event.key === " " || event.key === "Space") {
+    event.preventDefault();
+    selectIconPreset(emoji);
+  }
+}
+
+function onCustomIconInput(event: Event): void {
+  const value = (event.target as HTMLInputElement).value;
+  customIconInput.value = value;
+  customIconTouched.value = true;
+  const result = validateAgentIconInput(value);
+  if (result.ok) {
+    icon.value = result.icon;
+    iconError.value = "";
+  } else {
+    iconError.value = result.message;
+  }
+}
+
+function commitCustomIcon(): void {
+  if (!customIconTouched.value) return;
+  const result = validateAgentIconInput(customIconInput.value);
+  if (result.ok) {
+    icon.value = result.icon;
+    iconError.value = "";
+  } else {
+    iconError.value = result.message;
+  }
+}
 
 async function loadModels(): Promise<void> {
   if (modelListLoading.value) return;
@@ -187,6 +246,23 @@ function handleSubmit(): void {
   modelError.value = trimmedModel.length === 0 ? "模型不能为空。" : "";
   promptError.value = trimmedPrompt.length === 0 ? "提示词不能为空。" : "";
 
+  let iconInvalid = false;
+  if (customIconTouched.value) {
+    const customResult = validateAgentIconInput(customIconInput.value);
+    if (!customResult.ok) {
+      iconError.value = customResult.message;
+      iconInvalid = true;
+    } else {
+      icon.value = customResult.icon;
+      iconError.value = "";
+    }
+  }
+  const selectedResult = validateAgentIconInput(icon.value);
+  if (!selectedResult.ok) {
+    iconError.value = selectedResult.message;
+    iconInvalid = true;
+  }
+
   const inputParsed = parseSchema(inputSchemaText.value);
   const outputParsed = parseSchema(outputSchemaText.value);
   inputSchemaError.value = inputParsed.ok ? "" : inputParsed.message;
@@ -194,6 +270,7 @@ function handleSubmit(): void {
 
   if (
     idError.value.length > 0 ||
+    iconInvalid ||
     modelError.value.length > 0 ||
     promptError.value.length > 0 ||
     inputSchemaError.value.length > 0 ||
@@ -208,6 +285,7 @@ function handleSubmit(): void {
     const payload: UpdateAgentInput = {
       name: nameValue,
       description: description.value.trim(),
+      icon: icon.value,
       model: trimmedModel,
       thinking: thinking.value,
       tools: [...selectedTools.value],
@@ -238,6 +316,7 @@ function handleSubmit(): void {
     id: trimmedId,
     name: nameValue,
     description: description.value.trim(),
+    icon: icon.value,
     model: trimmedModel,
     thinking: thinking.value,
     tools: [...selectedTools.value],
@@ -301,6 +380,98 @@ function handleSubmit(): void {
             class="input"
             type="text"
           />
+        </div>
+      </div>
+      <div class="field" data-icon-field>
+        <label id="icon-field-label" for="icon-custom-input">图标</label>
+        <div class="agent-icon-picker">
+          <div class="agent-icon-picker-top">
+            <div class="agent-icon-preview" data-icon-preview>
+              <AgentAvatar
+                :id="previewAgentId"
+                :icon="icon"
+                :size="52"
+              />
+            </div>
+            <div class="agent-icon-current-wrap">
+              <span
+                class="agent-icon-current"
+                data-current-icon
+                role="status"
+                aria-live="polite"
+              >
+                当前图标：{{ icon }}
+              </span>
+              <span class="hint agent-icon-tip">
+                点击预设或输入单个 Emoji 作为 Agent 图标。
+              </span>
+            </div>
+          </div>
+          <div
+            class="agent-icon-presets"
+            role="group"
+            aria-labelledby="icon-field-label"
+          >
+            <div
+              v-for="group in AGENT_ICON_PRESET_GROUPS"
+              :key="group.label"
+              class="agent-icon-group"
+              role="group"
+              :aria-label="`${group.label}预设图标`"
+              data-icon-group
+            >
+              <span class="agent-icon-group-label" aria-hidden="true">
+                {{ group.label }}
+              </span>
+              <div class="agent-icon-grid">
+                <button
+                  v-for="emoji in group.icons"
+                  :key="emoji"
+                  class="agent-icon-option"
+                  :class="{ 'is-selected': icon === emoji }"
+                  type="button"
+                  :aria-label="`${group.label}：${emoji}`"
+                  :aria-pressed="icon === emoji ? 'true' : 'false'"
+                  :data-icon-option="emoji"
+                  @click="selectIconPreset(emoji)"
+                  @keydown="handlePresetKeydown($event, emoji)"
+                >
+                  {{ emoji }}
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="agent-icon-custom">
+            <span class="agent-icon-custom-label" aria-hidden="true">
+              自定义 Emoji
+            </span>
+            <input
+              id="icon-custom-input"
+              name="icon"
+              class="input agent-icon-input"
+              type="text"
+              autocomplete="off"
+              autocapitalize="off"
+              placeholder="输入或粘贴单个 Emoji"
+              aria-label="自定义图标（单个 Emoji）"
+              :aria-invalid="iconError.length > 0 ? 'true' : undefined"
+              aria-describedby="icon-error-hint"
+              :value="customIconInput"
+              @input="onCustomIconInput"
+              @keydown.enter.prevent="commitCustomIcon"
+            />
+          </div>
+          <div
+            id="icon-error-hint"
+            class="hint icon-error-hint"
+            :class="{ 'is-error': iconError.length > 0 }"
+            :role="iconError.length > 0 ? 'alert' : undefined"
+            aria-live="polite"
+          >
+            {{
+              iconError || "支持组合 Emoji、国旗和肤色修饰，只能输入一个 Emoji。"
+            }}
+          </div>
         </div>
       </div>
       <div class="field">

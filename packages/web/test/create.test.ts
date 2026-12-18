@@ -249,6 +249,7 @@ describe("AgentCreateView", () => {
       id: "created",
       name: "新 Agent",
       description: "描述",
+      icon: "🤖",
       model: "anthropic/claude-sonnet-5",
       thinking: "high",
       tools: ["read", "edit", "write", "grep", "find", "ls", "custom_tool"],
