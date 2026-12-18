@@ -16,12 +16,15 @@ final class HomeModel {
     }
 
     var selectedTab: Tab = .sessions
-    var sessionsPath = NavigationPath()
+    var sessionsPath: [SessionsRoute] = []
     var agentsPath = NavigationPath()
     var isSettingsPresented = false
+    var isAgentPickerPresented = false
 
     let connection: ConnectionModel
     let settings: SettingsModel
+    let sessionList: SessionListModel
+    let agentPicker: AgentPickerModel
 
     var onLogout: ((LogoutReason) -> Void)?
 
@@ -42,6 +45,8 @@ final class HomeModel {
         )
         self.connection = connection
         self.settings = SettingsModel(connection: connection, version: version)
+        self.sessionList = SessionListModel(connection: connection)
+        self.agentPicker = AgentPickerModel(connection: connection)
         connection.onUnauthorized = { [weak self] in
             self?.onLogout?(.sessionExpired)
         }
@@ -53,6 +58,29 @@ final class HomeModel {
 
     func openSettings() {
         isSettingsPresented = true
+    }
+
+    func openAgentPicker() {
+        agentPicker.reset()
+        isAgentPickerPresented = true
+    }
+
+    func selectAgent(_ agent: AgentSummary) {
+        isAgentPickerPresented = false
+        sessionsPath.append(.chat(agentId: agent.id, agentName: agent.name, sessionId: nil))
+    }
+
+    func openSession(_ session: ChatSessionSummary) {
+        sessionsPath.append(.chat(
+            agentId: session.agent.id,
+            agentName: session.agent.name,
+            sessionId: session.id
+        ))
+    }
+
+    func goToAgents() {
+        isAgentPickerPresented = false
+        selectedTab = .agents
     }
 
     func retryConnection() async {

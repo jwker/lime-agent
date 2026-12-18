@@ -19,11 +19,42 @@ struct LimeClient: Sendable {
     }
 
     func verify() async throws {
-        let url = baseURL.appending(path: "api/auth/verify")
+        let data = try await getData(path: "api/auth/verify")
+        guard
+            let decoded = try? JSONDecoder().decode(VerifyResponse.self, from: data),
+            decoded.ok
+        else {
+            throw LimeError.invalidResponse
+        }
+    }
+
+    func fetchChatSessions() async throws -> [ChatSessionSummary] {
+        let data = try await getData(path: "api/chat/sessions")
+        do {
+            return try JSONDecoder().decode(ChatSessionsResponse.self, from: data).sessions
+        } catch {
+            throw LimeError.invalidResponse
+        }
+    }
+
+    func fetchAgents() async throws -> [AgentSummary] {
+        let data = try await getData(path: "api/agents")
+        do {
+            return try JSONDecoder().decode(AgentListResponse.self, from: data).agents
+        } catch {
+            throw LimeError.invalidResponse
+        }
+    }
+
+    private func getData(path: String) async throws -> Data {
+        let url = baseURL.appending(path: path)
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        return try await perform(request)
+    }
 
+    private func perform(_ request: URLRequest) async throws -> Data {
         let data: Data
         let response: URLResponse
         do {
@@ -56,12 +87,7 @@ struct LimeClient: Sendable {
             throw LimeError.server(status: httpResponse.statusCode, message: message, hint: hint, code: code)
         }
 
-        guard
-            let decoded = try? JSONDecoder().decode(VerifyResponse.self, from: data),
-            decoded.ok
-        else {
-            throw LimeError.invalidResponse
-        }
+        return data
     }
 
     private static func nonEmpty(_ value: String?) -> String? {

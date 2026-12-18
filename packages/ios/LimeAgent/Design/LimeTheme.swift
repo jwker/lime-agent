@@ -24,6 +24,18 @@ enum LimeTheme {
     static let accentForeground = dynamic(light: 0xFBFBFA, dark: 0x111110)
     static let danger = dynamic(light: 0xC23B34, dark: 0xFF6B60)
     static let ok = dynamic(light: 0x2F7D4F, dark: 0x63C98A)
+    static let okBackground = dynamic(
+        light: 0x2F7D4F, lightAlpha: 0.12,
+        dark: 0x63C98A, darkAlpha: 0.14
+    )
+    static let line = dynamic(
+        light: 0x1D1D1B, lightAlpha: 0.08,
+        dark: 0xFFFFFF, darkAlpha: 0.09
+    )
+    static let chipBackground = dynamic(
+        light: 0x1D1D1B, lightAlpha: 0.06,
+        dark: 0xFFFFFF, darkAlpha: 0.10
+    )
     static let noticeBackground = dynamic(
         light: 0xFBF3DB, lightAlpha: 0.78,
         dark: 0x7A5200, darkAlpha: 0.28

@@ -8,11 +8,23 @@ struct HomeView: View {
             Tab("会话", systemImage: "bubble.left.and.bubble.right", value: HomeModel.Tab.sessions) {
                 NavigationStack(path: $model.sessionsPath) {
                     tabContent {
-                        PlaceholderTabContent(
-                            icon: "bubble.left.and.bubble.right",
-                            title: "会话列表",
-                            subtitle: "所有 Agent 的会话将在这里显示。"
-                        )
+                        SessionListView(model: model.sessionList, home: model)
+                    }
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button {
+                                model.openAgentPicker()
+                            } label: {
+                                Image(systemName: "plus")
+                            }
+                            .accessibilityLabel("新建会话")
+                        }
+                    }
+                    .navigationDestination(for: SessionsRoute.self) { route in
+                        switch route {
+                        case .chat(let agentId, let agentName, let sessionId):
+                            ChatView(agentId: agentId, agentName: agentName, sessionId: sessionId)
+                        }
                     }
                 }
             }
@@ -41,6 +53,9 @@ struct HomeView: View {
         .tint(LimeTheme.ink)
         .sheet(isPresented: $model.isSettingsPresented) {
             SettingsView(model: model.settings, home: model)
+        }
+        .sheet(isPresented: $model.isAgentPickerPresented) {
+            AgentPickerView(model: model.agentPicker, home: model)
         }
     }
 
