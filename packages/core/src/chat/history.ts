@@ -24,6 +24,7 @@ export interface CrossAgentChatSessionSummary extends ChatSessionSummary {
   agent: {
     id: string;
     name: string;
+    icon?: string;
   };
 }
 
@@ -71,7 +72,11 @@ export async function listAllChatSessions(
     for (const session of agentSessions) {
       sessions.push({
         ...session,
-        agent: { id: agent.id, name: agent.name },
+        agent: {
+          id: agent.id,
+          name: agent.name,
+          ...(agent.icon === undefined ? {} : { icon: agent.icon }),
+        },
       });
     }
   }

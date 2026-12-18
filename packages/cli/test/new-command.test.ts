@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { newCommand } from "../src/cli/commands/new.js";
@@ -44,6 +44,36 @@ describe("newCommand", () => {
     expect(loaded.config.name).toBe("Demo");
     expect(loaded.config.model).toBe("anthropic/claude-sonnet-5");
     expect(loaded.unknownFields).toEqual({ custom: "kept" });
+  });
+
+  it("--config 提供的 icon 被校验并保存，不产生未知字段警告", async () => {
+    const temp = await createTempRoot();
+    const configPath = await writeConfig(temp.root, { icon: " 🦊 " });
+
+    await newCommand(
+      temp.ctx,
+      "demo",
+      { config: configPath },
+      { isTTY: false },
+    );
+
+    const loaded = await loadAgent(temp.ctx, "demo");
+    expect(loaded.config.icon).toBe("🦊");
+    expect(loaded.unknownFields).toEqual({});
+    expect(loaded.warnings).toEqual([]);
+    const saved = JSON.parse(
+      await readFile(join(temp.ctx.root, "agents", "demo", "agent.json"), "utf8"),
+    ) as Record<string, unknown>;
+    expect(saved.icon).toBe("🦊");
+  });
+
+  it("--config 提供的 icon 非法时报错并指向 icon", async () => {
+    const temp = await createTempRoot();
+    const configPath = await writeConfig(temp.root, { icon: "🦊🦊" });
+
+    await expect(
+      newCommand(temp.ctx, "demo", { config: configPath }, { isTTY: false }),
+    ).rejects.toThrow(/icon/);
   });
 
   it("CLI 参数覆盖配置里的同名值", async () => {

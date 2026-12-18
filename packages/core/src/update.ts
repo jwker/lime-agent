@@ -19,6 +19,7 @@ export interface UpdateAgentInput {
   id?: string;
   name?: string;
   description?: string;
+  icon?: string;
   model?: string;
   thinking?: ThinkingLevel;
   tools?: string[];
@@ -51,6 +52,7 @@ function mergeConfig(
 
   if (input.name !== undefined) draft.name = input.name;
   if (input.description !== undefined) draft.description = input.description;
+  if (input.icon !== undefined) draft.icon = input.icon;
   if (input.model !== undefined) draft.model = input.model;
   if (input.thinking !== undefined) draft.thinking = input.thinking;
   if (input.tools !== undefined) draft.tools = [...input.tools];

@@ -40,6 +40,7 @@ export interface CreateAgentInput {
   id: string;
   name?: string;
   description?: string;
+  icon?: string;
   model: string;
   thinking?: ThinkingLevel;
   tools?: string[];
@@ -95,6 +96,7 @@ export async function copyAgent(
     id: targetId,
     name: targetName,
     description: source.config.description,
+    ...(source.config.icon === undefined ? {} : { icon: source.config.icon }),
     model: source.config.model,
     thinking: source.config.thinking,
     tools: [...source.config.tools],
@@ -401,6 +403,9 @@ export async function listAgents(ctx: CoreContext): Promise<AgentSummary[]> {
         name: loaded.config.name,
         description: loaded.config.description,
         model: loaded.config.model,
+        ...(loaded.config.icon === undefined
+          ? {}
+          : { icon: loaded.config.icon }),
       });
     } catch {
       // 配置缺失或非法时跳过，不阻止列出其他 Agent。

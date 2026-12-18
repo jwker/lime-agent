@@ -21,6 +21,7 @@ export interface AgentConfig {
   id: string;
   name: string;
   description: string;
+  icon?: string;
   model: string;
   thinking: ThinkingLevel;
   tools: string[];
@@ -38,6 +39,7 @@ export interface AgentConfigDraft {
   id?: string;
   name?: string;
   description?: string;
+  icon?: string;
   model?: string;
   thinking?: ThinkingLevel;
   tools?: string[];
@@ -63,6 +65,7 @@ export interface AgentSummary {
   name: string;
   description: string;
   model: string;
+  icon?: string;
 }
 
 export const AGENT_ID_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
@@ -128,6 +131,7 @@ const KNOWN_FIELDS = new Set<string>([
   "id",
   "name",
   "description",
+  "icon",
   "model",
   "thinking",
   "tools",
@@ -173,6 +177,35 @@ export function validateAgentId(id: unknown): void {
       hint: `不能使用以下保留字：${RESERVED_SUBCOMMANDS.join("、")}。`,
     });
   }
+}
+
+const graphemeSegmenter = new Intl.Segmenter(undefined, {
+  granularity: "grapheme",
+});
+
+export function validateAgentIcon(value: unknown): string {
+  if (typeof value !== "string") {
+    throw new LimeError('字段 "icon" 必须是字符串。', {
+      code: "INVALID_AGENT_CONFIG",
+      hint: "Agent 图标必须是单个 Emoji，例如 🤖。",
+    });
+  }
+
+  const trimmed = value.trim();
+  const segments = Array.from(graphemeSegmenter.segment(trimmed));
+  if (trimmed.length === 0 || segments.length !== 1) {
+    throw new LimeError(
+      trimmed.length === 0
+        ? '字段 "icon" 不能为空，必须是恰好 1 个 Emoji。'
+        : '字段 "icon" 必须是恰好 1 个 Emoji，不能包含多个字形簇。',
+      {
+        code: "INVALID_AGENT_CONFIG",
+        hint: "去掉首尾空白后只能包含一个 Unicode 字形簇，例如 🤖。",
+      },
+    );
+  }
+
+  return trimmed;
 }
 
 export interface SplitModelResult {
@@ -231,6 +264,7 @@ export function normalizeAgentConfig(
   setIfDefined(draft, "id", id);
   setIfDefined(draft, "name", withDefault(readOwn(raw, "name"), id));
   setIfDefined(draft, "description", withDefault(readOwn(raw, "description"), ""));
+  setIfDefined(draft, "icon", readOwn(raw, "icon"));
   setIfDefined(draft, "model", readOwn(raw, "model"));
   setIfDefined(
     draft,
@@ -309,6 +343,8 @@ export function validateAgentConfig(
 
   const name = requireString(draft.name, "name");
   const description = requireString(draft.description, "description");
+  const icon =
+    draft.icon === undefined ? undefined : validateAgentIcon(draft.icon);
 
   if (draft.model === undefined) {
     throw new LimeError('agent.json 缺少必填字段 "model"。', {
@@ -371,6 +407,7 @@ export function validateAgentConfig(
     id,
     name,
     description,
+    ...(icon === undefined ? {} : { icon }),
     model,
     thinking,
     tools,
@@ -595,6 +632,7 @@ export async function writeAgentConfig(
     id: config.id,
     name: config.name,
     description: config.description,
+    ...(config.icon === undefined ? {} : { icon: config.icon }),
     model: config.model,
     thinking: config.thinking,
     tools: config.tools,

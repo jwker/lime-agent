@@ -149,7 +149,11 @@ onUnmounted(() => {
 
       <article v-else-if="agent" class="detail-card">
         <header class="detail-head">
-          <AgentAvatar :id="agent.config.id" :size="64" />
+          <AgentAvatar
+            :id="agent.config.id"
+            :icon="agent.config.icon"
+            :size="64"
+          />
           <div class="detail-heading">
             <h1 class="serif">{{ agent.config.name }}</h1>
             <div class="detail-meta">

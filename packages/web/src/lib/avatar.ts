@@ -9,16 +9,27 @@ const HUES = [
   ["#f0eee9", "#5c5648"],
 ] as const;
 
+// 池的顺序与 32 位 FNV-1a 取模算法必须与 iOS 端保持一致。
+export const FALLBACK_AGENT_ICONS = [
+  "✨",
+  "🧭",
+  "🔍",
+  "🧪",
+  "🎯",
+  "🌱",
+  "⚡",
+  "🧩",
+] as const;
+
 export interface AgentAvatarMark {
   background: string;
   foreground: string;
-  variant: number;
 }
 
 function hashId(id: string): number {
   let hash = 2166136261;
-  for (let index = 0; index < id.length; index += 1) {
-    hash ^= id.charCodeAt(index);
+  for (const byte of new TextEncoder().encode(id)) {
+    hash ^= byte;
     hash = Math.imul(hash, 16777619);
   }
   return hash >>> 0;
@@ -30,6 +41,9 @@ export function avatarFor(id: string): AgentAvatarMark {
   return {
     background: hue[0],
     foreground: hue[1],
-    variant: Math.floor(hash / HUES.length) % 8,
   };
+}
+
+export function fallbackIconFor(id: string): string {
+  return FALLBACK_AGENT_ICONS[hashId(id) % FALLBACK_AGENT_ICONS.length]!;
 }

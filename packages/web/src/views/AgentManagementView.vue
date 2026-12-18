@@ -60,16 +60,17 @@ function removeAgent(id: string): void {
 }
 
 function updateAgentSummary(config: AgentConfig): void {
-  agents.value = agents.value.map((agent) =>
-    agent.id === config.id
-      ? {
-          ...agent,
-          name: config.name,
-          description: config.description,
-          model: config.model,
-        }
-      : agent,
-  );
+  agents.value = agents.value.map((agent) => {
+    if (agent.id !== config.id) return agent;
+    const { icon: _previousIcon, ...rest } = agent;
+    return {
+      ...rest,
+      name: config.name,
+      description: config.description,
+      model: config.model,
+      ...(config.icon === undefined ? {} : { icon: config.icon }),
+    };
+  });
 }
 
 provide(agentShellKey, {
@@ -176,7 +177,7 @@ onUnmounted(() => {
               :aria-current="agent.id === currentAgentId ? 'page' : undefined"
               :data-agent-nav-id="agent.id"
             >
-              <AgentAvatar :id="agent.id" :size="30" />
+              <AgentAvatar :id="agent.id" :icon="agent.icon" :size="30" />
               <span class="agents-nav-text">
                 <span class="agents-nav-name">{{ agent.name }}</span>
                 <span class="agents-nav-id mono">{{ agent.id }}</span>

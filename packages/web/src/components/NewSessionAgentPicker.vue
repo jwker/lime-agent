@@ -77,7 +77,7 @@ defineEmits<{
           :data-pick-agent-id="agent.id"
           @click="$emit('select', agent)"
         >
-          <AgentAvatar :id="agent.id" :size="30" />
+          <AgentAvatar :id="agent.id" :icon="agent.icon" :size="30" />
           <span class="new-session-picker-name">{{ agent.name }}</span>
         </button>
       </li>

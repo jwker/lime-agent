@@ -290,6 +290,7 @@ onUnmounted(() => {
                 <div class="chat-agent-panel-head">
                   <AgentAvatar
                     :id="agent.id"
+                    :icon="agent.icon"
                     :size="36"
                     data-agent-panel-avatar
                   />

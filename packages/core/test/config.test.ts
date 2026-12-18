@@ -135,6 +135,23 @@ describe("normalizeAgentConfig", () => {
     expect(config.runtime).toBe("command");
   });
 
+  it("识别 icon 为已知字段，不把它当作未知字段", () => {
+    const { config, unknownFields } = normalizeAgentConfig({
+      id: "demo",
+      icon: "🦊",
+      futureField: true,
+    });
+
+    expect(config.icon).toBe("🦊");
+    expect(unknownFields).toEqual({ futureField: true });
+  });
+
+  it("没有 icon 时不补默认值", () => {
+    const { config } = normalizeAgentConfig({ id: "demo" });
+
+    expect(config).not.toHaveProperty("icon");
+  });
+
   it("收集未知字段并跳过危险键", () => {
     const raw = JSON.parse(
       '{"id":"demo","futureField":1,"nested":{"a":1},"__proto__":{"polluted":true},"constructor":"x","prototype":"y"}',
@@ -323,6 +340,45 @@ describe("validateAgentConfig", () => {
     expect(config.outputSchema).toEqual({});
   });
 
+  it("接受并规范化单个 Emoji 字形簇作为 icon", () => {
+    const cases: Array<[string, string]> = [
+      ["🦊", "🦊"],
+      ["  🤖  ", "🤖"],
+      ["👨‍👩‍👧‍👦", "👨‍👩‍👧‍👦"],
+      ["👍🏽", "👍🏽"],
+      ["🇨🇳", "🇨🇳"],
+    ];
+    for (const [input, expected] of cases) {
+      const { config } = validateAgentConfig(makeDraft({ icon: input }));
+      expect(config.icon).toBe(expected);
+    }
+  });
+
+  it("省略 icon 时成品中不包含该字段", () => {
+    const { config } = validateAgentConfig(makeDraft());
+    expect(config).not.toHaveProperty("icon");
+  });
+
+  it.each(["", "   ", "🤖🤖", "a b", 1, null, [], {}])(
+    "拒绝非法 icon %j 并指向 icon 字段",
+    (icon) => {
+      let error: unknown;
+      try {
+        validateAgentConfig(makeDraft({ icon }));
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(LimeError);
+      expect((error as LimeError).message).toContain("icon");
+      expect((error as LimeError).code).toBe("INVALID_AGENT_CONFIG");
+    },
+  );
+
+  it("icon 不产生未知字段警告", () => {
+    const { warnings } = validateAgentConfig(makeDraft({ icon: "🦊" }), {}, {});
+    expect(warnings).toEqual([]);
+  });
+
   it("为未知字段生成警告", () => {
     const { warnings } = validateAgentConfig(makeDraft(), {}, {
       futureField: 1,
@@ -395,6 +451,49 @@ describe("loadAgent", () => {
       loaded.warnings.some((warning) => warning.includes("futureField")),
     ).toBe(true);
     expect(loaded.agentPath).toBe(dir);
+  });
+
+  it("读取 agent.json 中的 icon，且不把 icon 视为未知字段", async () => {
+    const temp = await createTempRoot();
+    const dir = agentDir(temp.ctx, "demo");
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, "agent.json"),
+      JSON.stringify({
+        id: "demo",
+        model: "anthropic/claude-sonnet-5",
+        prompt: "Hi",
+        icon: "🦊",
+        futureField: true,
+      }),
+    );
+
+    const loaded = await loadAgent(temp.ctx, "demo");
+
+    expect(loaded.config.icon).toBe("🦊");
+    expect(loaded.unknownFields).toEqual({ futureField: true });
+    expect(loaded.warnings).toEqual([
+      'agent.json 含未知字段 "futureField"，已原样保留。',
+    ]);
+  });
+
+  it("agent.json 中的 icon 非法时报出指向 icon 的中文错误", async () => {
+    const temp = await createTempRoot();
+    const dir = agentDir(temp.ctx, "demo");
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, "agent.json"),
+      JSON.stringify({
+        id: "demo",
+        model: "anthropic/claude-sonnet-5",
+        prompt: "Hi",
+        icon: "🤖🤖",
+      }),
+    );
+
+    await expect(loadAgent(temp.ctx, "demo")).rejects.toThrow(
+      /字段 "icon"/,
+    );
   });
 
   it("在读取文件前校验 id", async () => {
@@ -555,6 +654,27 @@ describe("writeAgentConfig", () => {
       name.startsWith(".agent.json.tmp-"),
     );
     expect(leftovers).toEqual([]);
+  });
+
+  it("写入 icon，未设置时不写入该字段", async () => {
+    const temp = await createTempRoot();
+    const dir = join(temp.root, "demo");
+    await mkdir(dir);
+    await writeAgentConfig(dir, makeConfig({ icon: "🦊" }));
+    const parsed = JSON.parse(
+      await readFile(join(dir, "agent.json"), "utf8"),
+    ) as Record<string, unknown>;
+    expect(parsed.icon).toBe("🦊");
+
+    const noIconDir = join(temp.root, "no-icon");
+    await mkdir(noIconDir);
+    await writeAgentConfig(noIconDir, makeConfig());
+    const noIconParsed = JSON.parse(
+      await readFile(join(noIconDir, "agent.json"), "utf8"),
+    ) as Record<string, unknown>;
+    expect(Object.prototype.hasOwnProperty.call(noIconParsed, "icon")).toBe(
+      false,
+    );
   });
 
   it("未知字段不能覆盖已知字段", async () => {

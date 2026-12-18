@@ -12,6 +12,7 @@ const CREATE_FIELDS = new Set([
   "id",
   "name",
   "description",
+  "icon",
   "model",
   "thinking",
   "tools",
@@ -30,6 +31,7 @@ const COPY_FIELDS = new Set(["targetId", "name"]);
 const UPDATE_FIELDS = new Set([
   "name",
   "description",
+  "icon",
   "model",
   "thinking",
   "tools",
@@ -155,6 +157,8 @@ export function parseCreateAgentBody(
   if (name !== undefined) input.name = name;
   const description = optionalString(body, "description");
   if (description !== undefined) input.description = description;
+  const icon = optionalString(body, "icon");
+  if (icon !== undefined) input.icon = icon;
   const thinking = optionalString(body, "thinking");
   if (thinking !== undefined) input.thinking = thinking as ThinkingLevel;
   const tools = optionalStringArray(body, "tools");
@@ -221,6 +225,8 @@ export function parseUpdateAgentBody(
   if (name !== undefined) input.name = name;
   const description = optionalString(body, "description");
   if (description !== undefined) input.description = description;
+  const icon = optionalString(body, "icon");
+  if (icon !== undefined) input.icon = icon;
   const model = optionalString(body, "model");
   if (model !== undefined) input.model = model;
   const thinking = optionalString(body, "thinking");

@@ -17,6 +17,7 @@ export interface AgentConfig {
   id: string;
   name: string;
   description: string;
+  icon?: string;
   model: string;
   thinking: ThinkingLevel;
   tools: string[];
@@ -35,11 +36,13 @@ export interface AgentSummary {
   name: string;
   description: string;
   model: string;
+  icon?: string;
 }
 
 export interface AgentTarget {
   id: string;
   name: string;
+  icon?: string;
 }
 
 export interface AgentDetail {
@@ -81,6 +84,7 @@ export interface CreateAgentInput {
   id: string;
   name?: string;
   description?: string;
+  icon?: string;
   model: string;
   thinking?: ThinkingLevel;
   tools?: string[];
@@ -106,6 +110,7 @@ export interface ArchiveAgentResponse {
 export interface UpdateAgentInput {
   name?: string;
   description?: string;
+  icon?: string;
   model?: string;
   thinking?: ThinkingLevel;
   tools?: string[];
