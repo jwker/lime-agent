@@ -21,19 +21,22 @@ struct ChatSessionSidebarView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("会话")
-                .font(.system(size: 20, weight: .bold))
+                .limeFont(20, weight: .bold)
                 .foregroundStyle(LimeTheme.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Button(action: onNewSession) {
                 HStack(spacing: 7) {
                     Image(systemName: "square.and.pencil")
-                        .font(.system(size: 14, weight: .semibold))
+                        .limeFont(14, weight: .semibold)
                     Text("新建会话")
                 }
-                .font(.system(size: 15, weight: .semibold))
+                .limeFont(15, weight: .semibold)
+                .foregroundStyle(LimeTheme.accentForeground)
+                .multilineTextAlignment(.center)
+                .padding(.vertical, 8)
                 .frame(maxWidth: .infinity)
-                .frame(height: 44)
+                .frame(minHeight: 44)
             }
             .buttonStyle(.glassProminent)
             .tint(LimeTheme.accent)
@@ -64,10 +67,12 @@ struct ChatSessionSidebarView: View {
         VStack(spacing: 10) {
             ProgressView()
             Text("正在加载会话…")
-                .font(.system(size: 13))
+                .limeFont(13)
                 .foregroundStyle(LimeTheme.ink2)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("正在加载会话")
     }
 
     private func failedView(_ failure: LoadFailure) -> some View {
@@ -83,18 +88,19 @@ struct ChatSessionSidebarView: View {
         ScrollView {
             VStack(spacing: 8) {
                 Image(systemName: "bubble.left.and.bubble.right")
-                    .font(.system(size: 27, weight: .medium))
+                    .limeFont(27, weight: .medium)
                     .foregroundStyle(LimeTheme.ink2)
                     .frame(width: 62, height: 62)
                     .limeGlassCard(cornerRadius: 20)
                     .padding(.bottom, 6)
+                    .accessibilityHidden(true)
 
                 Text("还没有会话")
-                    .font(.system(size: 17, weight: .bold))
+                    .limeFont(17, weight: .bold)
                     .foregroundStyle(LimeTheme.ink)
 
                 Text("点上方“新建会话”，开始新的会话。")
-                    .font(.system(size: 13))
+                    .limeFont(13)
                     .foregroundStyle(LimeTheme.ink2)
                     .multilineTextAlignment(.center)
             }
@@ -119,9 +125,13 @@ struct ChatSessionSidebarView: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("\(session.name)，\(RelativeTime.format(session.createdAt))")
+                    .accessibilityValue(session.running ? "运行中" : (session.id == currentSessionId ? "当前会话" : ""))
+                    .accessibilityHint("切换到该会话")
                     .accessibilityAddTraits(session.id == currentSessionId ? .isSelected : [])
                 }
             }
+            .limeReadableWidth(LimeLayout.contentMaxWidth)
             .padding(.horizontal, 16)
             .padding(.top, 4)
             .padding(.bottom, 24)
@@ -138,21 +148,21 @@ private struct ChatSessionSidebarRow: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(session.name)
-                    .font(.system(size: 15, weight: .semibold))
+                    .limeFont(15, weight: .semibold)
                     .foregroundStyle(LimeTheme.ink)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
 
                 HStack(spacing: 7) {
                     Text(RelativeTime.format(session.createdAt))
-                        .font(.system(size: 12.5))
+                        .limeFont(12.5)
                         .foregroundStyle(LimeTheme.ink2)
 
                     if session.running {
                         HStack(spacing: 5) {
                             PulsingDot()
                             Text("运行中")
-                                .font(.system(size: 11.5, weight: .semibold))
+                                .limeFont(11.5, weight: .semibold)
                                 .foregroundStyle(LimeTheme.ok)
                         }
                     }
@@ -163,8 +173,9 @@ private struct ChatSessionSidebarRow: View {
 
             if isCurrent {
                 Image(systemName: "checkmark")
-                    .font(.system(size: 13, weight: .semibold))
+                    .limeFont(13, weight: .semibold)
                     .foregroundStyle(LimeTheme.accent)
+                    .accessibilityHidden(true)
             }
         }
         .padding(.horizontal, 14)
@@ -172,6 +183,8 @@ private struct ChatSessionSidebarRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .limeGlassCard(cornerRadius: 18)
         .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(session.name)，\(RelativeTime.format(session.createdAt))")
+        .accessibilityValue(session.running ? "运行中" : (isCurrent ? "当前会话" : ""))
     }
 }

@@ -3,6 +3,7 @@ import SwiftUI
 struct ConnectionErrorView: View {
     let model: HomeModel
     let message: String
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         ScrollView {
@@ -10,44 +11,35 @@ struct ConnectionErrorView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 15))
+                            .limeFont(15)
                             .foregroundStyle(LimeTheme.danger)
                             .padding(.top, 1)
+                            .accessibilityHidden(true)
                         Text(message)
-                            .font(.system(size: 14))
+                            .limeFont(14)
                             .foregroundStyle(LimeTheme.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("连接异常：\(message)")
 
-                    HStack(spacing: 10) {
-                        Button {
-                            model.launch { await model.retryConnection() }
-                        } label: {
-                            Text("重试")
-                                .font(.system(size: 14, weight: .semibold))
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 38)
+                    if dynamicTypeSize.isAccessibilitySize {
+                        VStack(spacing: 10) {
+                            retryButton
+                            settingsButton
                         }
-                        .buttonStyle(.glassProminent)
-                        .tint(LimeTheme.accent)
-
-                        Button {
-                            model.openSettings()
-                        } label: {
-                            Text("前往设置")
-                                .font(.system(size: 14, weight: .semibold))
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 38)
+                    } else {
+                        HStack(spacing: 10) {
+                            retryButton
+                            settingsButton
                         }
-                        .buttonStyle(.glass)
-                        .tint(LimeTheme.ink)
                     }
                 }
                 .padding(16)
                 .limeGlassCard(cornerRadius: 22)
 
                 Text("连接信息")
-                    .font(.system(size: 12, weight: .semibold))
+                    .limeFont(12, weight: .semibold)
                     .foregroundStyle(LimeTheme.ink2)
                     .padding(.horizontal, 4)
 
@@ -61,29 +53,86 @@ struct ConnectionErrorView: View {
                 .padding(.vertical, 4)
                 .limeGlassCard(cornerRadius: 18)
             }
+            .limeReadableWidth(LimeLayout.formMaxWidth)
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 24)
         }
+        .onAppear {
+            LimeAccessibility.announce("连接异常：\(message)")
+        }
     }
 
+    private var retryButton: some View {
+        Button {
+            model.launch { await model.retryConnection() }
+        } label: {
+            Text("重试")
+                .limeFont(14, weight: .semibold)
+                .foregroundStyle(LimeTheme.accentForeground)
+                .multilineTextAlignment(.center)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 38)
+        }
+        .buttonStyle(.glassProminent)
+        .tint(LimeTheme.accent)
+        .accessibilityLabel("重试连接")
+    }
+
+    private var settingsButton: some View {
+        Button {
+            model.openSettings()
+        } label: {
+            Text("前往设置")
+                .limeFont(14, weight: .semibold)
+                .multilineTextAlignment(.center)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 38)
+        }
+        .buttonStyle(.glass)
+        .tint(LimeTheme.ink)
+        .accessibilityLabel("前往设置")
+        .accessibilityHint("检查服务器地址和访问令牌")
+    }
+
+    @ViewBuilder
     private func infoRow(
         label: String,
         value: String,
         monospaced: Bool,
         valueColor: Color
     ) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(label)
-                .font(.system(size: 13))
-                .foregroundStyle(LimeTheme.ink2)
-            Spacer(minLength: 8)
-            Text(value)
-                .font(.system(size: monospaced ? 12.5 : 13, design: monospaced ? .monospaced : .default))
-                .foregroundStyle(valueColor)
-                .multilineTextAlignment(.trailing)
-                .lineLimit(2)
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) {
+                    labelText(label)
+                    valueText(value, monospaced: monospaced, color: valueColor)
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    labelText(label)
+                    Spacer(minLength: 8)
+                    valueText(value, monospaced: monospaced, color: valueColor)
+                        .multilineTextAlignment(.trailing)
+                }
+            }
         }
         .padding(.vertical, 11)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func labelText(_ label: String) -> some View {
+        Text(label)
+            .limeFont(13)
+            .foregroundStyle(LimeTheme.ink2)
+    }
+
+    private func valueText(_ value: String, monospaced: Bool, color: Color) -> some View {
+        Text(value)
+            .limeFont(monospaced ? 12.5 : 13, design: monospaced ? .monospaced : .default)
+            .foregroundStyle(color)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

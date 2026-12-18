@@ -421,7 +421,7 @@ private struct MarkdownCodeBlockView: View {
     private func copy() {
         UIPasteboard.general.string = block.code
         isCopied = true
-        UIAccessibility.post(notification: .announcement, argument: "已复制")
+        LimeAccessibility.announce("已复制")
     }
 }
 

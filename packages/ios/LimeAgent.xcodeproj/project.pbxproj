@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		013B90D59CE8603F8793F61E /* WorkspaceFilesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77420DF3AB697FF6E40D279D /* WorkspaceFilesTests.swift */; };
 		01F69A1654783A82ADFA016F /* AppModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2522710AAA64DACEA6ADAE4F /* AppModelTests.swift */; };
+		0F0D5365431E217BFFFCA943 /* LimeAdaptation.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DE41536AD47540666486C3 /* LimeAdaptation.swift */; };
 		0F5F7546EBF5F155730BD317 /* WorkspaceHTMLPreviewSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9360758D7B19B6952AE75C6 /* WorkspaceHTMLPreviewSupport.swift */; };
 		1446A25A1BCF056AF1D27674 /* SessionsRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76F5E1BF1C99A0CAD78735B5 /* SessionsRoute.swift */; };
 		189B8C46BA7FE04A9BBFBECD /* AgentListDetailTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB49E6ED7263A3705B2864EA /* AgentListDetailTests.swift */; };
@@ -93,6 +94,7 @@
 		D75E1912101D14BA16CAC04F /* ServerAddressTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B12546DC358FBF12388E833B /* ServerAddressTests.swift */; };
 		DA06473E4021EFB4B170EBCF /* LimeComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7B20E909F60921CE5CA0F06 /* LimeComponents.swift */; };
 		DC5EC9F0535DBE9D8D667B9B /* WorkspaceMarkdownPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = C70E6B69B1086A0313FC8276 /* WorkspaceMarkdownPreview.swift */; };
+		E473399317C69ABBD68843F1 /* DesignAdaptationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDE1D9E809EB9E16464D564A /* DesignAdaptationTests.swift */; };
 		E8EFA807E514D69CBDFC560D /* URLProtocolStub.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6459BAC4EE21DAD71B90DB49 /* URLProtocolStub.swift */; };
 		EBD4B5925C7C48DF793BF906 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 742313C4BDDF4A1D76CBEB21 /* HomeView.swift */; };
 		EC83F6DECC1EC75AA53421B3 /* TokenStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AADA5CD396C57B991A1FC68 /* TokenStore.swift */; };
@@ -179,6 +181,7 @@
 		A881D2D54A2D1BAA23977EF0 /* SseParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SseParserTests.swift; sourceTree = "<group>"; };
 		A9F5741605E63B7F7959AB74 /* AgentsRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentsRoute.swift; sourceTree = "<group>"; };
 		B12546DC358FBF12388E833B /* ServerAddressTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerAddressTests.swift; sourceTree = "<group>"; };
+		B1DE41536AD47540666486C3 /* LimeAdaptation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LimeAdaptation.swift; sourceTree = "<group>"; };
 		B5F9715B59E48DF116D452D1 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		BA56231C91453E61BF8A4A78 /* LoadFailureCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadFailureCard.swift; sourceTree = "<group>"; };
 		BB49E6ED7263A3705B2864EA /* AgentListDetailTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentListDetailTests.swift; sourceTree = "<group>"; };
@@ -196,6 +199,7 @@
 		D5FDC4B9353F78995F31C49D /* ServerAddressStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerAddressStore.swift; sourceTree = "<group>"; };
 		D70C5674C8B4C80609FA63A7 /* SessionShellTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionShellTests.swift; sourceTree = "<group>"; };
 		DA4B0D2A8A50EEB253E40318 /* MarkdownModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownModels.swift; sourceTree = "<group>"; };
+		DDE1D9E809EB9E16464D564A /* DesignAdaptationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignAdaptationTests.swift; sourceTree = "<group>"; };
 		DEA0DF304D42825C942A957D /* WorkspaceFileModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceFileModel.swift; sourceTree = "<group>"; };
 		DF8563767D696A9B44A7AD1A /* LimeAgentTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = LimeAgentTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		E5E97D97A33965F1C2CA3411 /* ChatComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatComposerView.swift; sourceTree = "<group>"; };
@@ -232,6 +236,7 @@
 			isa = PBXGroup;
 			children = (
 				41B8D6AE654D3720E561D2E2 /* AgentAvatarView.swift */,
+				B1DE41536AD47540666486C3 /* LimeAdaptation.swift */,
 				F7B20E909F60921CE5CA0F06 /* LimeComponents.swift */,
 				FAFD2D16FBAC9B6554DA2B12 /* LimeTheme.swift */,
 			);
@@ -342,6 +347,7 @@
 				D5D16E5818ED4B1A28794DA6 /* ChatStreamingTests.swift */,
 				33834E30E22CD5DDE5BC597B /* ChatStub.swift */,
 				7CA40E373BD548BC83EADE85 /* CredentialStoreTests.swift */,
+				DDE1D9E809EB9E16464D564A /* DesignAdaptationTests.swift */,
 				A00AB8666B8179F917C310C9 /* LimeClientTests.swift */,
 				EE2644F35260471BED378AA2 /* LoginModelTests.swift */,
 				CA9F15DA3F130BD0D2D96003 /* MarkdownParserTests.swift */,
@@ -535,6 +541,7 @@
 				34EB7E88A17F8993356B1781 /* ChatStreamingTests.swift in Sources */,
 				38AD4EF6E80A4327FB5D0AEE /* ChatStub.swift in Sources */,
 				5AEC5675431EC55D3FEBADFE /* CredentialStoreTests.swift in Sources */,
+				E473399317C69ABBD68843F1 /* DesignAdaptationTests.swift in Sources */,
 				34510054F1B2B5CA4D5FAF8B /* LimeClientTests.swift in Sources */,
 				77ADEFBE9AD4367238FA66F0 /* LoginModelTests.swift in Sources */,
 				FEDF5B555C7BF7C490601727 /* MarkdownParserTests.swift in Sources */,
@@ -583,6 +590,7 @@
 				B457F781A29EB4788613E435 /* HomeModel.swift in Sources */,
 				EBD4B5925C7C48DF793BF906 /* HomeView.swift in Sources */,
 				B55D8F5204E8C513C5DE5841 /* KeychainTokenStore.swift in Sources */,
+				0F0D5365431E217BFFFCA943 /* LimeAdaptation.swift in Sources */,
 				1A7DC6B331DF3C50DA8480FC /* LimeAgentApp.swift in Sources */,
 				6BE87A583BB76775BA4C74BC /* LimeClient.swift in Sources */,
 				DA06473E4021EFB4B170EBCF /* LimeComponents.swift in Sources */,

@@ -3,6 +3,7 @@ import SwiftUI
 struct AgentFormView: View {
     let home: HomeModel
     @State private var form: AgentFormModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(mode: AgentFormMode, home: HomeModel) {
         self.home = home
@@ -24,9 +25,50 @@ struct AgentFormView: View {
                     home.cancelAgentForm()
                 }
                 .disabled(form.submitting)
+                .accessibilityLabel("取消")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                if form.loadState == .ready {
+                    Button {
+                        home.launch { await form.submit() }
+                    } label: {
+                        HStack(spacing: 5) {
+                            if form.submitting {
+                                ProgressView()
+                                    .controlSize(.mini)
+                                    .accessibilityHidden(true)
+                            }
+                            Text(submitTitle)
+                        }
+                        .limeFont(14, weight: .semibold)
+                        .foregroundStyle(LimeTheme.accentForeground)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .frame(minHeight: 32)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(LimeTheme.accent)
+                    .disabled(form.submitting)
+                    .accessibilityLabel(submitAccessibilityLabel)
+                }
             }
         }
+        .background(InteractivePopGestureEnabler(isEnabled: !form.submitting))
         .task { await form.load() }
+    }
+
+    private var submitTitle: String {
+        if form.submitting {
+            return form.isEditing ? "正在保存…" : "正在创建…"
+        }
+        return "保存"
+    }
+
+    private var submitAccessibilityLabel: String {
+        if form.submitting {
+            return form.isEditing ? "正在保存 Agent" : "正在创建 Agent"
+        }
+        return "保存"
     }
 
     @ViewBuilder
@@ -45,10 +87,12 @@ struct AgentFormView: View {
         VStack(spacing: 10) {
             ProgressView()
             Text("正在加载表单配置…")
-                .font(.system(size: 13))
+                .limeFont(13)
                 .foregroundStyle(LimeTheme.ink2)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("正在加载表单配置")
     }
 
     private func failedView(_ failure: LoadFailure) -> some View {
@@ -64,7 +108,7 @@ struct AgentFormView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text(introText)
-                    .font(.system(size: 13))
+                    .limeFont(13)
                     .foregroundStyle(LimeTheme.ink2)
                     .lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
@@ -77,15 +121,34 @@ struct AgentFormView: View {
                 }
                 advancedSection
             }
+            .limeReadableWidth(LimeLayout.formMaxWidth)
             .padding(.horizontal, 16)
             .padding(.top, 8)
-            .padding(.bottom, 24)
+            .padding(.bottom, 32)
             .disabled(form.submitting)
         }
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            actionBar
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if form.submitError != nil || form.syncWarning != nil {
+                noticeBar
+            }
         }
+    }
+
+    private var noticeBar: some View {
+        VStack(spacing: 8) {
+            if let failure = form.submitError {
+                AgentActionErrorView(failure: failure)
+            }
+            if let warning = form.syncWarning {
+                syncWarningView(warning)
+            }
+        }
+        .limeReadableWidth(LimeLayout.formMaxWidth)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
+        .background(LimeTheme.background.opacity(0.94))
     }
 
     private var introText: String {
@@ -109,26 +172,17 @@ struct AgentFormView: View {
                 }
                 labeledField("模型") {
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 10) {
-                            formTextField(
-                                "provider/modelId",
-                                text: modelBinding,
-                                isError: form.modelError != nil,
-                                codeStyle: true,
-                                accessibilityLabel: "模型"
-                            )
-                            Button {
-                                home.launch { await form.loadModels() }
-                            } label: {
-                                Text(form.modelListLoading ? "正在加载…" : "列出模型")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .padding(.horizontal, 12)
-                                    .frame(height: 44)
+                        if stacksFormControls {
+                            VStack(alignment: .leading, spacing: 8) {
+                                modelTextField
+                                listModelsButton
                             }
-                            .buttonStyle(.glass)
-                            .tint(LimeTheme.ink)
-                            .disabled(form.modelListLoading)
-                            .fixedSize(horizontal: true, vertical: false)
+                        } else {
+                            HStack(spacing: 10) {
+                                modelTextField
+                                listModelsButton
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
                         }
 
                         if let error = form.modelError {
@@ -152,10 +206,11 @@ struct AgentFormView: View {
             fieldLabel("Agent ID")
             if form.isEditing {
                 Text(form.agentId)
-                    .font(.system(size: 14, design: .monospaced))
+                    .limeFont(14, design: .monospaced)
                     .foregroundStyle(LimeTheme.ink2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
                     .frame(minHeight: 44)
                     .background(inputBackground())
                     .overlay(inputBorder(isError: false))
@@ -186,7 +241,7 @@ struct AgentFormView: View {
                 ProgressView()
                     .controlSize(.small)
                 Text("正在加载模型列表…")
-                    .font(.system(size: 12))
+                    .limeFont(12)
                     .foregroundStyle(LimeTheme.ink2)
             }
         } else if let failure = form.modelListError {
@@ -195,10 +250,10 @@ struct AgentFormView: View {
         if let output = form.modelListOutput, !output.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Text("模型列表")
-                    .font(.system(size: 12, weight: .semibold))
+                    .limeFont(12, weight: .semibold)
                     .foregroundStyle(LimeTheme.ink2)
                 Text(output)
-                    .font(.system(size: 12, design: .monospaced))
+                    .limeFont(12, design: .monospaced)
                     .foregroundStyle(LimeTheme.codeForeground)
                     .lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
@@ -211,6 +266,37 @@ struct AgentFormView: View {
                     )
             }
         }
+    }
+
+    private var stacksFormControls: Bool {
+        dynamicTypeSize.isAccessibilitySize || dynamicTypeSize == .xxxLarge
+    }
+
+    private var modelTextField: some View {
+        formTextField(
+            "provider/modelId",
+            text: modelBinding,
+            isError: form.modelError != nil,
+            codeStyle: true,
+            accessibilityLabel: "模型"
+        )
+    }
+
+    private var listModelsButton: some View {
+        Button {
+            home.launch { await form.loadModels() }
+        } label: {
+            Text(form.modelListLoading ? "正在加载…" : "列出模型")
+                .limeFont(13, weight: .semibold)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.glass)
+        .tint(LimeTheme.ink)
+        .disabled(form.modelListLoading)
+        .accessibilityLabel(form.modelListLoading ? "正在加载模型列表" : "列出模型")
     }
 
     // MARK: - Prompt
@@ -272,29 +358,47 @@ struct AgentFormView: View {
                             }
                         }
                     }
-                    HStack(spacing: 10) {
-                        formTextField(
-                            "工具名称",
-                            text: customToolInputBinding,
-                            codeStyle: true,
-                            accessibilityLabel: "自定义工具"
-                        )
-                        Button {
-                            form.addCustomTool()
-                        } label: {
-                            Text("添加")
-                                .font(.system(size: 13, weight: .semibold))
-                                .padding(.horizontal, 14)
-                                .frame(height: 44)
+                    if stacksFormControls {
+                        VStack(alignment: .leading, spacing: 8) {
+                            customToolField
+                            addCustomToolButton
                         }
-                        .buttonStyle(.glass)
-                        .tint(LimeTheme.ink)
-                        .fixedSize(horizontal: true, vertical: false)
+                    } else {
+                        HStack(spacing: 10) {
+                            customToolField
+                            addCustomToolButton
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
                     }
                     hintText("内置工具可多选；其他名称作为自定义工具添加。")
                 }
             }
         }
+    }
+
+    private var customToolField: some View {
+        formTextField(
+            "工具名称",
+            text: customToolInputBinding,
+            codeStyle: true,
+            accessibilityLabel: "自定义工具"
+        )
+    }
+
+    private var addCustomToolButton: some View {
+        Button {
+            form.addCustomTool()
+        } label: {
+            Text("添加")
+                .limeFont(13, weight: .semibold)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.glass)
+        .tint(LimeTheme.ink)
+        .accessibilityLabel("添加自定义工具")
     }
 
     private func builtinToolRow(_ tool: String) -> some View {
@@ -304,10 +408,10 @@ struct AgentFormView: View {
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: selected ? "checkmark.square.fill" : "square")
-                    .font(.system(size: 16))
+                    .limeFont(16)
                     .foregroundStyle(selected ? LimeTheme.accent : LimeTheme.ink3)
                 Text(tool)
-                    .font(.system(size: 13, design: .monospaced))
+                    .limeFont(13, design: .monospaced)
                     .foregroundStyle(LimeTheme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -328,10 +432,10 @@ struct AgentFormView: View {
     private func customToolRow(_ tool: String) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "wrench.and.screwdriver")
-                .font(.system(size: 13))
+                .limeFont(13)
                 .foregroundStyle(LimeTheme.ink3)
             Text(tool)
-                .font(.system(size: 13, design: .monospaced))
+                .limeFont(13, design: .monospaced)
                 .foregroundStyle(LimeTheme.ink)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
@@ -339,7 +443,7 @@ struct AgentFormView: View {
                 form.removeCustomTool(tool)
             } label: {
                 Text("移除")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .limeFont(12.5, weight: .semibold)
                     .foregroundStyle(LimeTheme.danger)
             }
             .buttonStyle(.plain)
@@ -406,7 +510,7 @@ struct AgentFormView: View {
             fieldLabel(title)
             if values.isEmpty {
                 Text(emptyText)
-                    .font(.system(size: 12.5))
+                    .limeFont(12.5)
                     .foregroundStyle(LimeTheme.ink2)
             } else {
                 VStack(spacing: 6) {
@@ -425,10 +529,11 @@ struct AgentFormView: View {
                                 onRemove(index)
                             } label: {
                                 Text("移除")
-                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .limeFont(12.5, weight: .semibold)
                                     .foregroundStyle(LimeTheme.danger)
                                     .padding(.horizontal, 4)
-                                    .frame(height: 44)
+                                    .padding(.vertical, 8)
+                                    .frame(minHeight: 44)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("移除\(title)")
@@ -440,9 +545,11 @@ struct AgentFormView: View {
                 onAdd()
             } label: {
                 Label(addTitle, systemImage: "plus")
-                    .font(.system(size: 13, weight: .semibold))
+                    .limeFont(13, weight: .semibold)
+                    .multilineTextAlignment(.center)
+                    .padding(.vertical, 8)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 40)
+                    .frame(minHeight: 40)
             }
             .buttonStyle(.glass)
             .tint(LimeTheme.ink)
@@ -511,72 +618,25 @@ struct AgentFormView: View {
 
     // MARK: - Action bar
 
-    private var actionBar: some View {
-        VStack(spacing: 10) {
-            if let failure = form.submitError {
-                AgentActionErrorView(failure: failure)
-            }
-            if let warning = form.syncWarning {
-                syncWarningView(warning)
-            }
-            HStack(spacing: 12) {
-                Button {
-                    home.cancelAgentForm()
-                } label: {
-                    Text("取消")
-                        .font(.system(size: 15, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                }
-                .buttonStyle(.glass)
-                .tint(LimeTheme.ink)
-                .disabled(form.submitting)
-
-                Button {
-                    home.launch { await form.submit() }
-                } label: {
-                    Text(submitButtonTitle)
-                        .font(.system(size: 15, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                }
-                .buttonStyle(.glassProminent)
-                .tint(LimeTheme.accent)
-                .disabled(form.submitting)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 12)
-        .background(LimeTheme.background.opacity(0.92))
-    }
-
-    private var submitButtonTitle: String {
-        if form.submitting {
-            return form.isEditing ? "正在保存…" : "正在创建…"
-        }
-        return form.isEditing ? "保存 Agent" : "创建 Agent"
-    }
-
     private func syncWarningView(_ failure: LoadFailure) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 13))
+                    .limeFont(13)
                     .foregroundStyle(LimeTheme.noticeForeground)
                     .padding(.top, 1)
                 Text("配置已保存，但同步失败")
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .limeFont(13.5, weight: .semibold)
                     .foregroundStyle(LimeTheme.noticeForeground)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(failure.message)
-                .font(.system(size: 12.5))
+                .limeFont(12.5)
                 .foregroundStyle(LimeTheme.noticeForeground)
                 .fixedSize(horizontal: false, vertical: true)
             if let hint = failure.hint, !hint.isEmpty {
                 Text(hint)
-                    .font(.system(size: 12))
+                    .limeFont(12)
                     .foregroundStyle(LimeTheme.noticeForeground)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -604,20 +664,20 @@ struct AgentFormView: View {
 
     private func fieldLabel(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 12, weight: .semibold))
+            .limeFont(12, weight: .semibold)
             .foregroundStyle(LimeTheme.ink2)
     }
 
     private func hintText(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 12))
+            .limeFont(12)
             .foregroundStyle(LimeTheme.ink2)
             .fixedSize(horizontal: false, vertical: true)
     }
 
     private func fieldErrorText(_ message: String) -> some View {
         Text(message)
-            .font(.system(size: 12))
+            .limeFont(12)
             .foregroundStyle(LimeTheme.danger)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -640,12 +700,13 @@ struct AgentFormView: View {
         accessibilityLabel: String? = nil
     ) -> some View {
         let field = TextField(placeholder, text: text)
-            .font(codeStyle ? .system(size: 14, design: .monospaced) : .system(size: 14))
+            .limeFont(14, design: codeStyle ? .monospaced : .default)
             .foregroundStyle(LimeTheme.ink)
             .textInputAutocapitalization(codeStyle ? .never : .sentences)
             .autocorrectionDisabled(codeStyle)
             .padding(.horizontal, 12)
-            .frame(height: 44)
+            .padding(.vertical, 8)
+            .frame(minHeight: 44)
             .background(inputBackground())
             .overlay(inputBorder(isError: isError))
         return Group {
@@ -667,14 +728,14 @@ struct AgentFormView: View {
         ZStack(alignment: .topLeading) {
             if text.wrappedValue.isEmpty {
                 Text(placeholder)
-                    .font(.system(size: 13, design: .monospaced))
+                    .limeFont(13, design: .monospaced)
                     .foregroundStyle(LimeTheme.ink3)
                     .padding(.top, 10)
                     .padding(.leading, 10)
                     .allowsHitTesting(false)
             }
             TextEditor(text: text)
-                .font(.system(size: 13.5, design: .monospaced))
+                .limeFont(13.5, design: .monospaced)
                 .foregroundStyle(LimeTheme.ink)
                 .scrollContentBackground(.hidden)
                 .padding(.horizontal, 4)
@@ -691,23 +752,48 @@ struct AgentFormView: View {
         options: [String],
         selection: Binding<String>
     ) -> some View {
-        HStack(spacing: 12) {
-            Text(label)
-                .font(.system(size: 13))
-                .foregroundStyle(LimeTheme.ink)
-            Spacer(minLength: 8)
-            Picker(label, selection: selection) {
-                ForEach(options, id: \.self) { option in
-                    Text(option).tag(option)
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 6) {
+                    labelText(label)
+                    picker(label, options: options, selection: selection)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                HStack(spacing: 12) {
+                    labelText(label)
+                    Spacer(minLength: 8)
+                    picker(label, options: options, selection: selection)
                 }
             }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .tint(LimeTheme.ink)
         }
         .padding(.horizontal, 12)
+        .padding(.vertical, 8)
         .frame(minHeight: 44)
         .background(inputBackground())
+    }
+
+    private func labelText(_ label: String) -> some View {
+        Text(label)
+            .limeFont(13)
+            .foregroundStyle(LimeTheme.ink)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func picker(
+        _ label: String,
+        options: [String],
+        selection: Binding<String>
+    ) -> some View {
+        Picker(label, selection: selection) {
+            ForEach(options, id: \.self) { option in
+                Text(option).tag(option)
+            }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .tint(LimeTheme.ink)
+        .accessibilityLabel(label)
     }
 
     private func pickerOptions(_ options: [String], including value: String) -> [String] {

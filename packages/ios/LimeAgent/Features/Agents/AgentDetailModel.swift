@@ -85,20 +85,24 @@ final class AgentDetailModel {
         do {
             guard let client = connection.makeClient() else {
                 syncError = LoadFailure(.network)
+                announceFailure("同步失败", error: syncError)
                 return
             }
             let detail = try await client.syncAgent(id: agentId)
             guard !Task.isCancelled else { return }
             state = .loaded(detail)
             syncSuccessMessage = "同步成功。"
+            LimeAccessibility.announce("同步成功")
         } catch is CancellationError {
             return
         } catch let error as LimeError {
             if error.isUnauthorized || Task.isCancelled { return }
             syncError = LoadFailure(error)
+            announceFailure("同步失败", error: syncError)
         } catch {
             guard !Task.isCancelled else { return }
             syncError = LoadFailure(.network)
+            announceFailure("同步失败", error: syncError)
         }
     }
 
@@ -133,6 +137,7 @@ final class AgentDetailModel {
         let targetId = copyTargetId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !targetId.isEmpty else {
             copyFieldError = "请输入目标 id。"
+            LimeAccessibility.announce("无法复制：请输入目标 id")
             return
         }
         let name = copyName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -144,6 +149,7 @@ final class AgentDetailModel {
         do {
             guard let client = connection.makeClient() else {
                 copyError = LoadFailure(.network)
+                announceFailure("复制失败", error: copyError)
                 return
             }
             let detail = try await client.copyAgent(
@@ -159,9 +165,11 @@ final class AgentDetailModel {
         } catch let error as LimeError {
             if error.isUnauthorized || Task.isCancelled { return }
             copyError = LoadFailure(error)
+            announceFailure("复制失败", error: copyError)
         } catch {
             guard !Task.isCancelled else { return }
             copyError = LoadFailure(.network)
+            announceFailure("复制失败", error: copyError)
         }
     }
 
@@ -188,21 +196,31 @@ final class AgentDetailModel {
         do {
             guard let client = connection.makeClient() else {
                 archiveError = LoadFailure(.network)
+                announceFailure("归档失败", error: archiveError)
                 return
             }
             try await client.archiveAgent(id: agentId)
             guard !Task.isCancelled else { return }
             isArchiveDialogPresented = false
+            LimeAccessibility.announce("已归档 \(agentId)")
             onArchiveSuccess?()
         } catch is CancellationError {
             return
         } catch let error as LimeError {
             if error.isUnauthorized || Task.isCancelled { return }
             archiveError = LoadFailure(error)
+            announceFailure("归档失败", error: archiveError)
         } catch {
             guard !Task.isCancelled else { return }
             archiveError = LoadFailure(.network)
+            announceFailure("归档失败", error: archiveError)
         }
+    }
+
+    private func announceFailure(_ prefix: String, error: LoadFailure?) {
+        guard let error else { return }
+        let hint = error.hint ?? ""
+        LimeAccessibility.announce(hint.isEmpty ? "\(prefix)：\(error.message)" : "\(prefix)：\(error.message)，\(hint)")
     }
 }
 
@@ -210,7 +228,7 @@ extension AgentConfig {
     var kindLabel: String {
         switch kind {
         case "conversational":
-            return "对话型"
+            return "会话型"
         case "tool":
             return "工具型"
         case "program":

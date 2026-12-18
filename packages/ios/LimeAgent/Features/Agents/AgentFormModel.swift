@@ -354,13 +354,15 @@ final class AgentFormModel {
         submitError = nil
         syncWarning = nil
 
-        guard
-            idError == nil,
-            modelError == nil,
-            promptError == nil,
-            inputSchemaError == nil,
-            outputSchemaError == nil
-        else {
+        let validationErrors = [
+            idError,
+            modelError,
+            promptError,
+            inputSchemaError,
+            outputSchemaError,
+        ].compactMap { $0 }
+        guard validationErrors.isEmpty else {
+            LimeAccessibility.announce("无法\(isEditing ? "保存" : "创建")：\(validationErrors[0])")
             return
         }
 
@@ -375,11 +377,13 @@ final class AgentFormModel {
         }()
 
         submitting = true
+        LimeAccessibility.announce(isEditing ? "正在保存" : "正在创建")
         defer { submitting = false }
 
         do {
             guard let client = connection.makeClient() else {
                 submitError = LoadFailure(.network)
+                announceSubmitFailure(submitError)
                 return
             }
             switch mode {
@@ -401,6 +405,7 @@ final class AgentFormModel {
                 _ = try await client.createAgent(input)
                 guard !Task.isCancelled else { return }
                 submitError = nil
+                LimeAccessibility.announce("已创建 Agent")
                 onSave?(.created)
             case .edit(let id):
                 let input = AgentUpdateInput(
@@ -430,9 +435,12 @@ final class AgentFormModel {
                         message: syncError.message,
                         hint: syncError.hint
                     )
+                    let hint = syncError.hint ?? ""
+                    LimeAccessibility.announce(hint.isEmpty ? "配置已保存，但同步失败：\(syncError.message)" : "配置已保存，但同步失败：\(syncError.message)，\(hint)")
                     onSave?(.updatedWithSyncError)
                 } else {
                     syncWarning = nil
+                    LimeAccessibility.announce("已保存")
                     onSave?(.updated(response.agent))
                 }
             }
@@ -441,9 +449,18 @@ final class AgentFormModel {
         } catch let error as LimeError {
             if error.isUnauthorized || Task.isCancelled { return }
             submitError = LoadFailure(error)
+            announceSubmitFailure(submitError)
         } catch {
             guard !Task.isCancelled else { return }
             submitError = LoadFailure(.network)
+            announceSubmitFailure(submitError)
         }
+    }
+
+    private func announceSubmitFailure(_ failure: LoadFailure?) {
+        guard let failure else { return }
+        let hint = failure.hint ?? ""
+        let prefix = isEditing ? "保存失败" : "创建失败"
+        LimeAccessibility.announce(hint.isEmpty ? "\(prefix)：\(failure.message)" : "\(prefix)：\(failure.message)，\(hint)")
     }
 }

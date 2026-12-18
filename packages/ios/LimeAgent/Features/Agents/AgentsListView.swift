@@ -29,10 +29,12 @@ struct AgentsListView: View {
         VStack(spacing: 10) {
             ProgressView()
             Text("正在加载 Agent…")
-                .font(.system(size: 13))
+                .limeFont(13)
                 .foregroundStyle(LimeTheme.ink2)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("正在加载 Agent")
     }
 
     private func failedView(_ failure: LoadFailure) -> some View {
@@ -47,23 +49,39 @@ struct AgentsListView: View {
         ScrollView {
             VStack(spacing: 8) {
                 Image(systemName: "square.grid.2x2")
-                    .font(.system(size: 27, weight: .medium))
+                    .limeFont(27, weight: .medium)
                     .foregroundStyle(LimeTheme.ink2)
                     .frame(width: 62, height: 62)
                     .limeGlassCard(cornerRadius: 20)
                     .padding(.bottom, 6)
+                    .accessibilityHidden(true)
 
                 Text("还没有 Agent")
-                    .font(.system(size: 17, weight: .bold))
+                    .limeFont(17, weight: .bold)
                     .foregroundStyle(LimeTheme.ink)
 
-                Text("请先在 Web 端创建 Agent，设置模型、提示词与可用工具。")
-                    .font(.system(size: 13))
+                Text("创建一个 Agent，设置模型、提示词与可用工具。")
+                    .limeFont(13)
                     .foregroundStyle(LimeTheme.ink2)
                     .multilineTextAlignment(.center)
                     .lineSpacing(3)
+
+                Button {
+                    home.openAgentCreate()
+                } label: {
+                    Text("创建 Agent")
+                        .limeFont(15, weight: .semibold)
+                        .foregroundStyle(LimeTheme.accentForeground)
+                        .padding(.vertical, 8)
+                        .frame(minHeight: 46)
+                        .padding(.horizontal, 18)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(LimeTheme.accent)
+                .padding(.top, 10)
+                .accessibilityLabel("创建 Agent")
             }
-            .frame(maxWidth: .infinity)
+            .limeReadableWidth(560)
             .padding(.horizontal, 34)
             .padding(.top, 96)
             .padding(.bottom, 120)
@@ -85,6 +103,7 @@ struct AgentsListView: View {
                 }
             }
             .limeGlassCard(cornerRadius: 22)
+            .limeReadableWidth(840)
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 24)

@@ -20,64 +20,72 @@ struct CopyAgentDialogView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                LimeAmbientBackground()
-                VStack(spacing: 0) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-                            Text("把 \(config.name)（\(config.id)）的配置和扩展、技能资源复制为新的 Agent，不复制会话、日志和运行产物。")
-                                .font(.system(size: 13.5))
-                                .foregroundStyle(LimeTheme.ink2)
-                                .lineSpacing(3)
-                                .fixedSize(horizontal: false, vertical: true)
+        DialogScaffold(
+            isBusy: model.isCopying,
+            onDismiss: model.closeCopy
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("复制 Agent")
+                    .limeFont(17, weight: .bold)
+                    .foregroundStyle(LimeTheme.ink)
+                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.center)
 
-                            targetIdField
-                            copyNameField
+                Text("把 \(config.name)（\(config.id)）的配置和扩展、技能资源复制为新的 Agent，不复制会话、日志和运行产物。")
+                    .limeFont(12.5)
+                    .foregroundStyle(LimeTheme.ink2)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                            if let failure = model.copyError {
-                                AgentActionErrorView(failure: failure)
-                            }
-                        }
-                        .padding(16)
-                    }
+                targetIdField
+                copyNameField
 
-                    actionBar
+                if let failure = model.copyError {
+                    AgentActionErrorView(failure: failure)
                 }
             }
-            .navigationTitle("复制 Agent")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.hidden, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        model.closeCopy()
-                    } label: {
-                        Image(systemName: "xmark")
-                    }
-                    .accessibilityLabel("关闭")
-                    .disabled(model.isCopying)
+            .padding(.horizontal, 18)
+            .padding(.top, 20)
+            .padding(.bottom, 6)
+
+            DialogActions {
+                DialogActionButton(
+                    title: "取消",
+                    label: "取消复制",
+                    height: 48
+                ) {
+                    model.closeCopy()
                 }
+                .disabled(model.isCopying)
+
+                DialogActionButton(
+                    title: model.isCopying ? "正在复制…" : "复制",
+                    label: model.isCopying ? "正在复制 Agent" : "确认复制",
+                    isEmphasized: true,
+                    height: 48
+                ) {
+                    onSubmit()
+                }
+                .disabled(model.isCopying)
             }
         }
-        .interactiveDismissDisabled(model.isCopying)
-        .presentationDragIndicator(.visible)
     }
 
     private var targetIdField: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Text("目标 id")
-                .font(.system(size: 12, weight: .semibold))
+                .limeFont(12, weight: .semibold)
                 .foregroundStyle(LimeTheme.ink2)
 
             TextField("例如 writer-copy", text: targetIdBinding)
-                .font(.system(size: 14, design: .monospaced))
+                .limeFont(14, design: .monospaced)
                 .foregroundStyle(LimeTheme.ink)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .disabled(model.isCopying)
                 .padding(.horizontal, 12)
-                .frame(height: 44)
+                .padding(.vertical, 8)
+                .frame(minHeight: 44)
                 .background(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .fill(LimeTheme.fieldBackground)
@@ -93,33 +101,31 @@ struct CopyAgentDialogView: View {
 
             if let error = model.copyFieldError {
                 Text(error)
-                    .font(.system(size: 12))
+                    .limeFont(12)
                     .foregroundStyle(LimeTheme.danger)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text("小写字母、数字和连字符，不能与现有 Agent 重复。")
-                    .font(.system(size: 12))
+                    .limeFont(12)
                     .foregroundStyle(LimeTheme.ink2)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .limeGlassCard(cornerRadius: 20)
     }
 
     private var copyNameField: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Text("副本名称")
-                .font(.system(size: 12, weight: .semibold))
+                .limeFont(12, weight: .semibold)
                 .foregroundStyle(LimeTheme.ink2)
 
             TextField("\(config.name) 副本", text: nameBinding)
-                .font(.system(size: 14))
+                .limeFont(14)
                 .foregroundStyle(LimeTheme.ink)
                 .disabled(model.isCopying)
                 .padding(.horizontal, 12)
-                .frame(height: 44)
+                .padding(.vertical, 8)
+                .frame(minHeight: 44)
                 .background(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .fill(LimeTheme.fieldBackground)
@@ -131,44 +137,10 @@ struct CopyAgentDialogView: View {
                 .accessibilityLabel("副本名称")
 
             Text("可选，留空使用“\(config.name) 副本”。")
-                .font(.system(size: 12))
+                .limeFont(12)
                 .foregroundStyle(LimeTheme.ink2)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .limeGlassCard(cornerRadius: 20)
-    }
-
-    private var actionBar: some View {
-        HStack(spacing: 12) {
-            Button {
-                model.closeCopy()
-            } label: {
-                Text("取消")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-            }
-            .buttonStyle(.glass)
-            .tint(LimeTheme.ink)
-            .disabled(model.isCopying)
-
-            Button {
-                onSubmit()
-            } label: {
-                Text(model.isCopying ? "正在复制…" : "复制")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-            }
-            .buttonStyle(.glassProminent)
-            .tint(LimeTheme.accent)
-            .disabled(model.isCopying)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 12)
     }
 }
 
@@ -178,94 +150,157 @@ struct ArchiveAgentDialogView: View {
     let onConfirm: () -> Void
 
     var body: some View {
-        NavigationStack {
+        DialogScaffold(
+            isBusy: model.isArchiving,
+            onDismiss: model.closeArchive
+        ) {
+            VStack(spacing: 8) {
+                Text("归档 Agent？")
+                    .limeFont(17, weight: .bold)
+                    .foregroundStyle(LimeTheme.ink)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text("“\(config.name)”将被移出 Agents 列表（Agent 目录会移入数据根目录的 .trash/），它的会话与 workspace 文件会保留，之后可从数据目录恢复。")
+                    .limeFont(13)
+                    .foregroundStyle(LimeTheme.ink2)
+                    .lineSpacing(3)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if let failure = model.archiveError {
+                    VStack(spacing: 2) {
+                        Text(failure.message)
+                            .limeFont(12)
+                            .foregroundStyle(LimeTheme.danger)
+                        if let hint = failure.hint, !hint.isEmpty {
+                            Text(hint)
+                                .limeFont(11.5)
+                                .foregroundStyle(LimeTheme.ink2)
+                        }
+                    }
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 2)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 22)
+            .padding(.bottom, 18)
+
+            DialogActions {
+                DialogActionButton(
+                    title: "取消",
+                    label: "取消归档",
+                    height: 48
+                ) {
+                    model.closeArchive()
+                }
+                .disabled(model.isArchiving)
+
+                DialogActionButton(
+                    title: model.isArchiving ? "正在归档…" : "归档",
+                    label: model.isArchiving ? "正在归档 Agent" : "确认归档",
+                    tint: LimeTheme.danger,
+                    height: 48
+                ) {
+                    onConfirm()
+                }
+                .disabled(model.isArchiving)
+            }
+        }
+    }
+}
+
+private struct DialogScaffold<Content: View>: View {
+    let isBusy: Bool
+    let onDismiss: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        GeometryReader { proxy in
             ZStack {
-                LimeAmbientBackground()
-                VStack(spacing: 0) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-                            Text("确定要归档 \(config.name)（\(config.id)）吗？")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(LimeTheme.ink)
-                                .fixedSize(horizontal: false, vertical: true)
+                Color.black.opacity(0.32)
+                    .ignoresSafeArea()
+                    .onTapGesture {
+                        guard !isBusy else { return }
+                        onDismiss()
+                    }
+                    .accessibilityHidden(true)
 
-                            HStack(alignment: .top, spacing: 10) {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(LimeTheme.noticeForeground)
-                                    .padding(.top, 1)
-                                Text("归档后，Agent 目录会移入数据根目录的 .trash/，当前无恢复入口。工作产物与会话会保留，可从数据目录恢复。")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(LimeTheme.noticeForeground)
-                                    .lineSpacing(3)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            .padding(14)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                    .fill(LimeTheme.noticeBackground)
-                            )
-                            .accessibilityElement(children: .combine)
-
-                            if let failure = model.archiveError {
-                                AgentActionErrorView(failure: failure)
+                ScrollView {
+                    VStack(spacing: 0) {
+                        content()
+                    }
+                    .frame(maxWidth: 320)
+                        .background {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                                    .fill(.ultraThinMaterial)
+                                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                                    .fill(LimeTheme.glassStrong)
                             }
                         }
-                        .padding(16)
-                    }
-
-                    actionBar
+                        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 30, style: .continuous)
+                                .stroke(LimeTheme.glassEdge, lineWidth: 1)
+                        )
+                        .shadow(color: .black.opacity(0.28), radius: 34, x: 0, y: 24)
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 16)
+                        .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityAddTraits(.isModal)
                 }
-            }
-            .navigationTitle("归档 Agent")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.hidden, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        model.closeArchive()
-                    } label: {
-                        Image(systemName: "xmark")
-                    }
-                    .accessibilityLabel("关闭")
-                    .disabled(model.isArchiving)
-                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollDismissesKeyboard(.interactively)
             }
         }
-        .interactiveDismissDisabled(model.isArchiving)
-        .presentationDragIndicator(.visible)
+        .transition(.opacity)
     }
+}
 
-    private var actionBar: some View {
-        HStack(spacing: 12) {
-            Button {
-                model.closeArchive()
-            } label: {
-                Text("取消")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-            }
-            .buttonStyle(.glass)
-            .tint(LimeTheme.ink)
-            .disabled(model.isArchiving)
+private struct DialogActions<Content: View>: View {
+    @ViewBuilder let content: () -> Content
 
-            Button {
-                onConfirm()
-            } label: {
-                Text(model.isArchiving ? "正在归档…" : "归档")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-            }
-            .buttonStyle(.glassProminent)
-            .tint(LimeTheme.danger)
-            .disabled(model.isArchiving)
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider()
+                .overlay(LimeTheme.line)
+            content()
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 12)
+    }
+}
+
+private struct DialogActionButton: View {
+    let title: String
+    let label: String
+    var tint: Color = LimeTheme.ink
+    var isEmphasized = false
+    let height: CGFloat
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .limeFont(16, weight: isEmphasized ? .bold : .medium)
+                .foregroundStyle(tint)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .overlay(alignment: .top) {
+            Divider()
+                .overlay(LimeTheme.line)
+        }
     }
 }
 
@@ -275,17 +310,18 @@ struct AgentActionErrorView: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 14))
+                .limeFont(14)
                 .foregroundStyle(LimeTheme.danger)
                 .padding(.top, 1)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(failure.message)
-                    .font(.system(size: 13.5))
+                    .limeFont(13.5)
                     .foregroundStyle(LimeTheme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 if let hint = failure.hint, !hint.isEmpty {
                     Text(hint)
-                        .font(.system(size: 12))
+                        .limeFont(12)
                         .foregroundStyle(LimeTheme.ink2)
                         .fixedSize(horizontal: false, vertical: true)
                 }

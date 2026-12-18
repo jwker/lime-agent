@@ -4,6 +4,7 @@ struct SettingsView: View {
     @Bindable var model: SettingsModel
     let home: HomeModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         NavigationStack {
@@ -15,6 +16,7 @@ struct SettingsView: View {
                     logoutButton
                     versionFooter
                 }
+                .limeReadableWidth(LimeLayout.formMaxWidth)
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 24)
@@ -31,19 +33,30 @@ struct SettingsView: View {
             }
         }
         .presentationDragIndicator(.visible)
-        .presentationDetents([.height(560), .large])
+        .presentationDetents([.fraction(0.72), .large])
+        .onChange(of: model.statusMessage) { _, status in
+            if let status, !status.isEmpty {
+                LimeAccessibility.announce(status)
+            }
+        }
+        .onChange(of: model.errorMessage) { _, error in
+            if let error, !error.isEmpty {
+                let hint = model.errorHint ?? ""
+                LimeAccessibility.announce(hint.isEmpty ? error : "\(error)，\(hint)")
+            }
+        }
     }
 
     private var serverAddressSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("服务器地址")
-                .font(.system(size: 12, weight: .semibold))
+                .limeFont(12, weight: .semibold)
                 .foregroundStyle(LimeTheme.ink2)
                 .padding(.horizontal, 4)
 
             HStack(spacing: 10) {
                 Image(systemName: "globe")
-                    .font(.system(size: 15, weight: .medium))
+                    .limeFont(15, weight: .medium)
                     .foregroundStyle(LimeTheme.ink3)
                     .frame(width: 18)
                     .accessibilityHidden(true)
@@ -51,14 +64,14 @@ struct SettingsView: View {
                 ZStack(alignment: .leading) {
                     if model.serverAddressDraft.isEmpty {
                         Text(verbatim: "http://192.168.1.20:8787")
-                            .font(.system(size: 13.5, design: .monospaced))
+                            .limeFont(13.5, design: .monospaced)
                             .foregroundStyle(LimeTheme.ink3)
                             .tint(LimeTheme.ink3)
                             .allowsHitTesting(false)
                     }
                     TextField("", text: $model.serverAddressDraft)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 13.5, design: .monospaced))
+                        .limeFont(13.5, design: .monospaced)
                         .foregroundStyle(LimeTheme.ink)
                         .tint(LimeTheme.ink)
                         .textInputAutocapitalization(.never)
@@ -70,12 +83,13 @@ struct SettingsView: View {
                 }
 
                 Image(systemName: "pencil")
-                    .font(.system(size: 13, weight: .medium))
+                    .limeFont(13, weight: .medium)
                     .foregroundStyle(LimeTheme.ink3)
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, 14)
-            .frame(height: 48)
+            .padding(.vertical, 8)
+            .frame(minHeight: 48)
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(LimeTheme.fieldBackground)
@@ -99,55 +113,36 @@ struct SettingsView: View {
                             Text("保存并重新验证")
                         }
                     }
-                    .font(.system(size: 13, weight: .semibold))
+                    .limeFont(13, weight: .semibold)
+                    .multilineTextAlignment(.center)
+                    .padding(.vertical, 6)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 38)
+                    .frame(minHeight: 38)
                 }
                 .buttonStyle(.glass)
                 .tint(LimeTheme.ink)
                 .disabled(model.isBusy)
                 .padding(.top, 2)
+                .accessibilityLabel(model.isSaving ? "正在保存并验证" : "保存并重新验证")
             }
         }
     }
 
     private var connectionCard: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Circle()
-                    .fill(model.connectionState == .connected ? LimeTheme.ok : LimeTheme.danger)
-                    .frame(width: 8, height: 8)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.connectionTitle)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(LimeTheme.ink)
-                    Text(model.connectionDetail)
-                        .font(.system(size: 12))
-                        .foregroundStyle(LimeTheme.ink2)
-                        .lineLimit(2)
-                }
-
-                Spacer(minLength: 8)
-
-                Button {
-                    home.launch { await model.reverify() }
-                } label: {
-                    HStack(spacing: 5) {
-                        if model.isVerifying {
-                            ProgressView()
-                                .controlSize(.mini)
-                        }
-                        Text(model.isVerifying ? "验证中…" : "重新验证")
-                            .font(.system(size: 12.5, weight: .semibold))
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 10) {
+                        connectionStatus
+                        reverifyButton
                     }
-                    .frame(height: 32)
-                    .padding(.horizontal, 4)
+                } else {
+                    HStack(spacing: 12) {
+                        connectionStatus
+                        Spacer(minLength: 8)
+                        reverifyButton
+                    }
                 }
-                .buttonStyle(.glass)
-                .controlSize(.small)
-                .disabled(model.isBusy)
-                .accessibilityLabel("重新验证")
             }
             .padding(.vertical, 12)
 
@@ -156,7 +151,7 @@ struct SettingsView: View {
 
             HStack(spacing: 12) {
                 Image(systemName: "lock")
-                    .font(.system(size: 14, weight: .medium))
+                    .limeFont(14, weight: .medium)
                     .foregroundStyle(LimeTheme.ink2)
                     .frame(width: 30, height: 30)
                     .background(
@@ -167,10 +162,10 @@ struct SettingsView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("访问令牌")
-                        .font(.system(size: 14, weight: .semibold))
+                        .limeFont(14, weight: .semibold)
                         .foregroundStyle(LimeTheme.ink)
                     Text("已保存在本机钥匙串")
-                        .font(.system(size: 12))
+                        .limeFont(12)
                         .foregroundStyle(LimeTheme.ink2)
                 }
 
@@ -182,15 +177,60 @@ struct SettingsView: View {
         .limeGlassCard(cornerRadius: 20)
     }
 
+    private var connectionStatus: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Circle()
+                .fill(model.connectionState == .connected ? LimeTheme.ok : LimeTheme.danger)
+                .frame(width: 8, height: 8)
+                .padding(.top, 5)
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.connectionTitle)
+                    .limeFont(14, weight: .semibold)
+                    .foregroundStyle(LimeTheme.ink)
+                Text(model.connectionDetail)
+                    .limeFont(12)
+                    .foregroundStyle(LimeTheme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(model.connectionTitle)，\(model.connectionDetail)")
+    }
+
+    private var reverifyButton: some View {
+        Button {
+            home.launch { await model.reverify() }
+        } label: {
+            HStack(spacing: 5) {
+                if model.isVerifying {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .accessibilityHidden(true)
+                }
+                Text(model.isVerifying ? "验证中…" : "重新验证")
+                    .limeFont(12.5, weight: .semibold)
+            }
+            .padding(.vertical, 6)
+            .frame(minHeight: 32)
+            .padding(.horizontal, 4)
+        }
+        .buttonStyle(.glass)
+        .controlSize(.small)
+        .disabled(model.isBusy)
+        .accessibilityLabel(model.isVerifying ? "正在验证连接" : "重新验证连接")
+    }
+
     @ViewBuilder
     private var resultSection: some View {
         if let status = model.statusMessage {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 14))
+                    .limeFont(14)
                     .foregroundStyle(LimeTheme.ok)
                 Text(status)
-                    .font(.system(size: 13, weight: .medium))
+                    .limeFont(13, weight: .medium)
                     .foregroundStyle(LimeTheme.ink)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -206,16 +246,16 @@ struct SettingsView: View {
                 .joined(separator: "，")
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "exclamationmark.circle.fill")
-                    .font(.system(size: 13))
+                    .limeFont(13)
                     .foregroundStyle(LimeTheme.danger)
                     .padding(.top, 1)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(errorMessage)
-                        .font(.system(size: 13, weight: .medium))
+                        .limeFont(13, weight: .medium)
                         .foregroundStyle(LimeTheme.danger)
                     if let hint = model.errorHint, !hint.isEmpty {
                         Text(hint)
-                            .font(.system(size: 12))
+                            .limeFont(12)
                             .foregroundStyle(LimeTheme.ink2)
                     }
                 }
@@ -232,10 +272,12 @@ struct SettingsView: View {
             home.logout()
         } label: {
             Text("退出登录")
-                .font(.system(size: 15, weight: .semibold))
+                .limeFont(15, weight: .semibold)
                 .foregroundStyle(LimeTheme.danger)
+                .multilineTextAlignment(.center)
+                .padding(.vertical, 8)
                 .frame(maxWidth: .infinity)
-                .frame(height: 46)
+                .frame(minHeight: 46)
         }
         .buttonStyle(.glass)
         .tint(LimeTheme.danger)
@@ -244,7 +286,7 @@ struct SettingsView: View {
 
     private var versionFooter: some View {
         Text(model.versionText)
-            .font(.system(size: 11))
+            .limeFont(11)
             .foregroundStyle(LimeTheme.ink2)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)

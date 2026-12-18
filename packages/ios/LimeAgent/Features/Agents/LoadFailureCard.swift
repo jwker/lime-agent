@@ -15,17 +15,17 @@ struct LoadFailureCard: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 15))
+                    .limeFont(15)
                     .foregroundStyle(LimeTheme.danger)
                     .padding(.top, 1)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(failure.message)
-                        .font(.system(size: 14))
+                        .limeFont(14)
                         .foregroundStyle(LimeTheme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                     if let hint = failure.hint, !hint.isEmpty {
                         Text(hint)
-                            .font(.system(size: 12))
+                            .limeFont(12)
                             .foregroundStyle(LimeTheme.ink2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -35,9 +35,12 @@ struct LoadFailureCard: View {
 
             Button(action: onRetry) {
                 Text("重试")
-                    .font(.system(size: 14, weight: .semibold))
+                    .limeFont(14, weight: .semibold)
+                    .foregroundStyle(LimeTheme.accentForeground)
+                    .multilineTextAlignment(.center)
+                    .padding(.vertical, 6)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 38)
+                    .frame(minHeight: 38)
             }
             .buttonStyle(.glassProminent)
             .tint(LimeTheme.accent)
@@ -45,9 +48,11 @@ struct LoadFailureCard: View {
             if let onBack {
                 Button(action: onBack) {
                     Text("返回列表")
-                        .font(.system(size: 14, weight: .semibold))
+                        .limeFont(14, weight: .semibold)
+                        .multilineTextAlignment(.center)
+                        .padding(.vertical, 6)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 38)
+                        .frame(minHeight: 38)
                 }
                 .buttonStyle(.glass)
                 .tint(LimeTheme.ink)
@@ -55,6 +60,7 @@ struct LoadFailureCard: View {
         }
         .padding(16)
         .limeGlassCard(cornerRadius: 22)
+        .limeReadableWidth(LimeLayout.formMaxWidth)
         .padding(.horizontal, 16)
         .padding(.top, 12)
     }

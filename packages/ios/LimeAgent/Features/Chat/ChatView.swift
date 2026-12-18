@@ -142,10 +142,12 @@ struct ChatView: View {
         VStack(spacing: 10) {
             ProgressView()
             Text("正在加载历史…")
-                .font(.system(size: 13))
+                .limeFont(13)
                 .foregroundStyle(LimeTheme.ink2)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("正在加载历史")
     }
 
     private func failedView(_ failure: LoadFailure) -> some View {
@@ -157,15 +159,20 @@ struct ChatView: View {
                     model.load()
                 } label: {
                     Text("重试")
-                        .font(.system(size: 14, weight: .semibold))
+                        .limeFont(14, weight: .semibold)
+                        .foregroundStyle(LimeTheme.accentForeground)
+                        .multilineTextAlignment(.center)
+                        .padding(.vertical, 6)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 38)
+                        .frame(minHeight: 38)
                 }
                 .buttonStyle(.glassProminent)
                 .tint(LimeTheme.accent)
+                .accessibilityLabel("重试加载历史")
             }
             .padding(16)
             .limeGlassCard(cornerRadius: 22)
+            .limeReadableWidth(LimeLayout.formMaxWidth)
             .padding(.horizontal, 16)
             .padding(.top, 12)
         }
@@ -174,18 +181,20 @@ struct ChatView: View {
     private var emptyView: some View {
         VStack(spacing: 12) {
             Image(systemName: "bubble.left.and.bubble.right")
-                .font(.system(size: 24, weight: .medium))
+                .limeFont(24, weight: .medium)
                 .foregroundStyle(LimeTheme.ink2)
                 .frame(width: 54, height: 54)
                 .background(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .fill(LimeTheme.fieldBackground)
                 )
+                .accessibilityHidden(true)
             Text(emptyMessage)
-                .font(.system(size: 14))
+                .limeFont(14)
                 .foregroundStyle(LimeTheme.ink2)
                 .multilineTextAlignment(.center)
         }
+        .limeReadableWidth(480)
         .padding(.horizontal, 32)
     }
 
@@ -211,11 +220,12 @@ struct ChatView: View {
                         .frame(height: 1)
                         .id(ScrollTarget.bottom)
                 }
-                .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 24)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .limeReadableWidth(LimeLayout.chatMaxWidth)
+                .padding(.horizontal, 16)
             }
+            .scrollDismissesKeyboard(.interactively)
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 let visibleBottom = geometry.contentOffset.y + geometry.containerSize.height
                 return geometry.contentSize.height - visibleBottom <= 100
@@ -240,11 +250,13 @@ struct ChatView: View {
                 ProgressView()
                     .controlSize(.small)
                 Text("正在加载更早历史…")
-                    .font(.system(size: 12.5))
+                    .limeFont(12.5)
                     .foregroundStyle(LimeTheme.ink2)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("正在加载更早历史")
         case .failed(let failure):
             VStack(alignment: .leading, spacing: 10) {
                 FailureMessageView(failure: failure, titleSize: 13, hintSize: 11.5)
@@ -253,12 +265,16 @@ struct ChatView: View {
                     loadEarlier()
                 } label: {
                     Text("重试")
-                        .font(.system(size: 13, weight: .semibold))
+                        .limeFont(13, weight: .semibold)
+                        .foregroundStyle(LimeTheme.accentForeground)
+                        .multilineTextAlignment(.center)
+                        .padding(.vertical, 6)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 34)
+                        .frame(minHeight: 34)
                 }
                 .buttonStyle(.glassProminent)
                 .tint(LimeTheme.accent)
+                .accessibilityLabel("重试加载更早历史")
             }
             .padding(12)
             .limeGlassCard(cornerRadius: 18)
@@ -268,12 +284,15 @@ struct ChatView: View {
                     loadEarlier()
                 } label: {
                     Text("加载更早")
-                        .font(.system(size: 13, weight: .semibold))
+                        .limeFont(13, weight: .semibold)
+                        .multilineTextAlignment(.center)
+                        .padding(.vertical, 6)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 36)
+                        .frame(minHeight: 36)
                 }
                 .buttonStyle(.glass)
                 .tint(LimeTheme.ink)
+                .accessibilityLabel("加载更早历史")
             }
         }
     }
@@ -300,8 +319,25 @@ struct ChatView: View {
             }
             return
         }
-        guard !hasScrolledToBottom || isNearBottom, !newItems.isEmpty else { return }
+        guard ChatAutoFollowPolicy.shouldFollow(
+            hasScrolledToBottom: hasScrolledToBottom,
+            isNearBottom: isNearBottom,
+            hasPendingAnchor: pendingAnchorId != nil,
+            hasNewItems: !newItems.isEmpty
+        ) else { return }
         scrollToBottom(proxy)
+    }
+}
+
+enum ChatAutoFollowPolicy {
+    static func shouldFollow(
+        hasScrolledToBottom: Bool,
+        isNearBottom: Bool,
+        hasPendingAnchor: Bool,
+        hasNewItems: Bool
+    ) -> Bool {
+        guard !hasPendingAnchor, hasNewItems else { return false }
+        return !hasScrolledToBottom || isNearBottom
     }
 }
 
@@ -321,7 +357,7 @@ private struct ChatItemRow: View {
             HStack(alignment: .top, spacing: 0) {
                 Spacer(minLength: 44)
                 Text(message.text)
-                    .font(.system(size: 15))
+                    .limeFont(15)
                     .foregroundStyle(LimeTheme.accentForeground)
                     .multilineTextAlignment(.leading)
                     .lineSpacing(3)
@@ -371,6 +407,7 @@ private struct ProcessItemCard: View {
     let presentation: ProcessItemPresentation
     let detail: Detail
     @State private var isExpanded = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -399,38 +436,51 @@ private struct ProcessItemCard: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 9) {
-            Image(systemName: iconName)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(LimeTheme.ink2)
-                .frame(width: 22, height: 22)
-                .background(
-                    Circle()
-                        .fill(LimeTheme.chipBackground)
-                )
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(presentation.title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(LimeTheme.ink)
-                    .lineLimit(1)
-                Text(presentation.summary)
-                    .font(.system(size: 12))
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .top : .center, spacing: 9) {
+                Image(systemName: iconName)
+                    .limeFont(12, weight: .medium)
                     .foregroundStyle(LimeTheme.ink2)
-                    .lineLimit(1)
+                    .frame(width: 22, height: 22)
+                    .background(
+                        Circle()
+                            .fill(LimeTheme.chipBackground)
+                    )
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(presentation.title)
+                        .limeFont(13, weight: .semibold)
+                        .foregroundStyle(LimeTheme.ink)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
+                    Text(presentation.summary)
+                        .limeFont(12)
+                        .foregroundStyle(LimeTheme.ink2)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
+                }
+
+                Spacer(minLength: 6)
+
+                if !dynamicTypeSize.isAccessibilitySize,
+                   let status = presentation.toolStatus,
+                   let statusText = presentation.statusText {
+                    statusView(status, text: statusText)
+                }
+
+                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                    .limeFont(11, weight: .semibold)
+                    .foregroundStyle(LimeTheme.ink3)
+                    .accessibilityHidden(true)
             }
 
-            Spacer(minLength: 6)
-
-            if let status = presentation.toolStatus, let statusText = presentation.statusText {
+            if dynamicTypeSize.isAccessibilitySize,
+               let status = presentation.toolStatus,
+               let statusText = presentation.statusText {
                 statusView(status, text: statusText)
+                    .padding(.leading, 31)
             }
-
-            Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(LimeTheme.ink3)
-                .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -457,19 +507,20 @@ private struct ProcessItemCard: View {
                     .accessibilityHidden(true)
             case .completed:
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 11))
+                    .limeFont(11)
                     .foregroundStyle(LimeTheme.ok)
                     .accessibilityHidden(true)
             case .failed:
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 11))
+                    .limeFont(11)
                     .foregroundStyle(LimeTheme.danger)
                     .accessibilityHidden(true)
             }
             Text(text)
-                .font(.system(size: 11, weight: .semibold))
+                .limeFont(11, weight: .semibold)
                 .foregroundStyle(status == .failed ? LimeTheme.danger : LimeTheme.ink2)
-                .lineLimit(1)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
         }
     }
 
@@ -478,9 +529,10 @@ private struct ProcessItemCard: View {
         switch detail {
         case .thinking(let text):
             Text(text)
-                .font(.system(size: 13))
+                .limeFont(13)
                 .foregroundStyle(LimeTheme.ink2)
                 .lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)
         case .tool(let tool):
@@ -502,10 +554,10 @@ private struct ProcessItemCard: View {
     private func detailBlock(title: String, text: String, isError: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(.system(size: 11, weight: .semibold))
+                .limeFont(11, weight: .semibold)
                 .foregroundStyle(LimeTheme.ink3)
             Text(text)
-                .font(.system(size: 12, design: .monospaced))
+                .limeFont(12, design: .monospaced)
                 .foregroundStyle(isError ? LimeTheme.danger : LimeTheme.ink2)
                 .lineSpacing(3)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -529,17 +581,18 @@ private struct FailureMessageView: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 15))
+                .limeFont(15)
                 .foregroundStyle(LimeTheme.danger)
                 .padding(.top, 1)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(failure.message)
-                    .font(.system(size: titleSize))
+                    .limeFont(titleSize)
                     .foregroundStyle(LimeTheme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 if let hint = failure.hint, !hint.isEmpty {
                     Text(hint)
-                        .font(.system(size: hintSize))
+                        .limeFont(hintSize)
                         .foregroundStyle(LimeTheme.ink2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -558,20 +611,21 @@ private struct ChatErrorCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 14))
+                    .limeFont(14)
                     .foregroundStyle(LimeTheme.danger)
                     .padding(.top, 1)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("本回合运行失败")
-                        .font(.system(size: 13, weight: .semibold))
+                        .limeFont(13, weight: .semibold)
                         .foregroundStyle(LimeTheme.ink)
                     Text(item.message)
-                        .font(.system(size: 13))
+                        .limeFont(13)
                         .foregroundStyle(LimeTheme.ink2)
                         .fixedSize(horizontal: false, vertical: true)
                     if let code = item.code, !code.isEmpty {
                         Text(code)
-                            .font(.system(size: 11.5, design: .monospaced))
+                            .limeFont(11.5, design: .monospaced)
                             .foregroundStyle(LimeTheme.ink3)
                     }
                 }
@@ -584,12 +638,16 @@ private struct ChatErrorCard: View {
                     onRetry()
                 } label: {
                     Text("重试")
-                        .font(.system(size: 13, weight: .semibold))
+                        .limeFont(13, weight: .semibold)
+                        .foregroundStyle(LimeTheme.accentForeground)
+                        .multilineTextAlignment(.center)
+                        .padding(.vertical, 6)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 34)
+                        .frame(minHeight: 34)
                 }
                 .buttonStyle(.glassProminent)
                 .tint(LimeTheme.accent)
+                .accessibilityLabel("重试本回合")
                 .accessibilityIdentifier("chat-retry-error-\(item.id)")
             }
         }

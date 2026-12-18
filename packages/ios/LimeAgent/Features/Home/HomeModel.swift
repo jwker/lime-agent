@@ -117,6 +117,7 @@ final class HomeModel {
             agentsPath[agentsPath.count - 1] = route
         }
         refreshAgentsList()
+        LimeAccessibility.announce("已复制 Agent：\(agentName)")
     }
 
     func returnToAgentsAfterArchive() {

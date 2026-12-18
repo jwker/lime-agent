@@ -84,9 +84,11 @@ struct WorkspaceHTMLPreviewView: View {
             ProgressView()
                 .controlSize(.small)
             Text("正在加载页面…")
-                .font(.system(size: 12.5))
+                .limeFont(12.5)
                 .foregroundStyle(LimeTheme.ink2)
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("正在加载页面")
     }
 
     private func failedView(_ failure: LoadFailure) -> some View {
@@ -96,9 +98,12 @@ struct WorkspaceHTMLPreviewView: View {
                 home.launch { await model.retryHTML() }
             } label: {
                 Text("重试")
-                    .font(.system(size: 14, weight: .semibold))
+                    .limeFont(14, weight: .semibold)
+                    .foregroundStyle(LimeTheme.accentForeground)
+                    .multilineTextAlignment(.center)
+                    .padding(.vertical, 6)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 38)
+                    .frame(minHeight: 38)
             }
             .buttonStyle(.glassProminent)
             .tint(LimeTheme.accent)

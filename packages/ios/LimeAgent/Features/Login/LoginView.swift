@@ -19,6 +19,7 @@ struct LoginView: View {
                         hero
                         formCard
                     }
+                    .limeReadableWidth(460)
                     .padding(.horizontal, 22)
                     .padding(.top, 24)
                     .padding(.bottom, 46)
@@ -28,18 +29,38 @@ struct LoginView: View {
                 .scrollDismissesKeyboard(.interactively)
             }
         }
+        .onAppear {
+            if let notice = model.noticeMessage {
+                LimeAccessibility.announce(notice)
+            }
+        }
+        .onChange(of: model.noticeMessage) { _, notice in
+            if let notice, !notice.isEmpty {
+                LimeAccessibility.announce(notice)
+            }
+        }
+        .onChange(of: model.errorMessage) { _, error in
+            guard let error, !error.isEmpty else { return }
+            let hint = model.errorHint ?? ""
+            LimeAccessibility.announce(hint.isEmpty ? "连接失败：\(error)" : "连接失败：\(error)，\(hint)")
+        }
+        .onChange(of: model.isSubmitting) { _, submitting in
+            if submitting {
+                LimeAccessibility.announce("正在连接服务器")
+            }
+        }
     }
 
     private var hero: some View {
         VStack(spacing: 0) {
             LimeBrandBadge(size: 64)
             Text("Lime Agent")
-                .font(.system(size: 26, weight: .bold))
+                .limeFont(26, weight: .bold)
                 .tracking(-0.78)
                 .foregroundStyle(LimeTheme.ink)
                 .padding(.top, 15)
             Text("连接你的本地 Agent 服务")
-                .font(.system(size: 13))
+                .limeFont(13)
                 .foregroundStyle(LimeTheme.ink2)
                 .padding(.top, 5)
         }
@@ -48,7 +69,7 @@ struct LoginView: View {
     private var formCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("连接服务器")
-                .font(.system(size: 16, weight: .bold))
+                .limeFont(16, weight: .bold)
                 .tracking(-0.24)
                 .foregroundStyle(LimeTheme.ink)
 
@@ -57,14 +78,14 @@ struct LoginView: View {
                     ZStack(alignment: .leading) {
                         if model.serverAddress.isEmpty {
                             Text(verbatim: "http://192.168.1.20:8787")
-                                .font(.system(size: 15))
+                                .limeFont(15)
                                 .foregroundStyle(LimeTheme.ink3)
                                 .tint(LimeTheme.ink3)
                                 .allowsHitTesting(false)
                         }
                         TextField("", text: $model.serverAddress)
                             .textFieldStyle(.plain)
-                            .font(.system(size: 15))
+                            .limeFont(15)
                             .foregroundStyle(LimeTheme.ink)
                             .tint(LimeTheme.ink)
                             .textInputAutocapitalization(.never)
@@ -85,7 +106,7 @@ struct LoginView: View {
                     ZStack(alignment: .leading) {
                         if model.token.isEmpty {
                             Text(verbatim: "访问令牌")
-                                .font(.system(size: 15))
+                                .limeFont(15)
                                 .foregroundStyle(LimeTheme.ink3)
                                 .tint(LimeTheme.ink3)
                                 .allowsHitTesting(false)
@@ -98,7 +119,7 @@ struct LoginView: View {
                             }
                         }
                         .textFieldStyle(.plain)
-                        .font(.system(size: 15))
+                        .limeFont(15)
                         .foregroundStyle(LimeTheme.ink)
                         .tint(LimeTheme.ink)
                         .textInputAutocapitalization(.never)
@@ -114,7 +135,7 @@ struct LoginView: View {
                         revealsToken.toggle()
                     } label: {
                         Image(systemName: revealsToken ? "eye.slash" : "eye")
-                            .font(.system(size: 16, weight: .medium))
+                            .limeFont(16, weight: .medium)
                             .foregroundStyle(LimeTheme.ink3)
                             .frame(width: 30, height: 44)
                             .contentShape(Rectangle())
@@ -163,7 +184,7 @@ struct LoginView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(label)
-                .font(.system(size: 12, weight: .semibold))
+                .limeFont(12, weight: .semibold)
                 .foregroundStyle(LimeTheme.ink2)
                 .padding(.horizontal, 4)
             content()
@@ -176,14 +197,15 @@ struct LoginView: View {
     ) -> some View {
         HStack(spacing: 10) {
             Image(systemName: icon)
-                .font(.system(size: 15, weight: .medium))
+                .limeFont(15, weight: .medium)
                 .foregroundStyle(LimeTheme.ink3)
                 .frame(width: 18)
                 .accessibilityHidden(true)
             content()
         }
         .padding(.horizontal, 14)
-        .frame(height: 50)
+        .padding(.vertical, 8)
+        .frame(minHeight: 50)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(LimeTheme.fieldBackground)
@@ -197,11 +219,12 @@ struct LoginView: View {
     private func noticeView(_ text: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 13))
+                .limeFont(13)
                 .foregroundStyle(LimeTheme.noticeForeground)
                 .padding(.top, 1)
+                .accessibilityHidden(true)
             Text(text)
-                .font(.system(size: 13, weight: .medium))
+                .limeFont(13, weight: .medium)
                 .foregroundStyle(LimeTheme.noticeForeground)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -223,16 +246,17 @@ struct LoginView: View {
             .joined(separator: "，")
         return HStack(alignment: .top, spacing: 7) {
             Image(systemName: "exclamationmark.circle.fill")
-                .font(.system(size: 13))
+                .limeFont(13)
                 .foregroundStyle(LimeTheme.danger)
                 .padding(.top, 1)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(message)
-                    .font(.system(size: 13, weight: .medium))
+                    .limeFont(13, weight: .medium)
                     .foregroundStyle(LimeTheme.danger)
                 if let hint, !hint.isEmpty {
                     Text(hint)
-                        .font(.system(size: 12))
+                        .limeFont(12)
                         .foregroundStyle(LimeTheme.ink2)
                 }
             }
@@ -252,19 +276,24 @@ struct LoginView: View {
                     ProgressView()
                         .controlSize(.small)
                         .tint(LimeTheme.accentForeground)
+                        .accessibilityHidden(true)
                     Text("正在连接…")
                 } else {
                     Text("连接")
                 }
             }
-            .font(.system(size: 15, weight: .semibold))
+            .limeFont(15, weight: .semibold)
             .foregroundStyle(LimeTheme.accentForeground)
+            .multilineTextAlignment(.center)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
-            .frame(height: 46)
+            .frame(minHeight: 46)
         }
         .buttonStyle(.glassProminent)
         .tint(LimeTheme.accent)
         .disabled(model.isSubmitting)
+        .accessibilityLabel(model.isSubmitting ? "正在连接服务器" : "连接")
+        .accessibilityHint("使用输入的服务器地址和访问令牌登录")
     }
 
     private var footnote: some View {
@@ -274,7 +303,7 @@ struct LoginView: View {
         attributed.append(mono)
         attributed.append(AttributedString(" 的终端输出中获取。验证通过后保存在本机钥匙串，不写入普通存储。"))
         return Text(attributed)
-            .font(.system(size: 11))
+            .limeFont(11)
             .foregroundStyle(LimeTheme.ink2)
             .lineSpacing(2)
             .fixedSize(horizontal: false, vertical: true)

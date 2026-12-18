@@ -6,6 +6,7 @@ struct AgentDetailView: View {
 
     @State private var model: AgentDetailModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(agentId: String, agentName: String, home: HomeModel) {
         self.agentName = agentName
@@ -18,67 +19,60 @@ struct AgentDetailView: View {
             LimeAmbientBackground()
             content
         }
-        .navigationTitle(agentName)
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if case .loaded(let detail) = model.state {
-                    Button("编辑") {
-                        home.openAgentEdit(agentId: detail.config.id)
+                    Menu {
+                        Button {
+                            home.openAgentEdit(agentId: detail.config.id)
+                        } label: {
+                            Label("编辑", systemImage: "pencil")
+                        }
+                        Button {
+                            model.openCopy()
+                        } label: {
+                            Label("复制", systemImage: "doc.on.doc")
+                        }
+                        Button {
+                            model.openArchive()
+                        } label: {
+                            Label("归档", systemImage: "archivebox")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
                     }
+                    .accessibilityLabel("更多操作")
                     .disabled(model.isSyncing || model.isCopying || model.isArchiving)
                 }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            startSessionBar
-        }
-        .sheet(isPresented: copySheetBinding) {
+        .overlay {
             if case .loaded(let detail) = model.state {
-                CopyAgentDialogView(
-                    model: model,
-                    config: detail.config,
-                    onSubmit: {
-                        home.launch { await model.submitCopy() }
-                    }
-                )
+                if model.isCopySheetPresented {
+                    CopyAgentDialogView(
+                        model: model,
+                        config: detail.config,
+                        onSubmit: {
+                            home.launch { await model.submitCopy() }
+                        }
+                    )
+                } else if model.isArchiveDialogPresented {
+                    ArchiveAgentDialogView(
+                        model: model,
+                        config: detail.config,
+                        onConfirm: {
+                            home.launch { await model.confirmArchive() }
+                        }
+                    )
+                }
             }
         }
-        .sheet(isPresented: archiveSheetBinding) {
-            if case .loaded(let detail) = model.state {
-                ArchiveAgentDialogView(
-                    model: model,
-                    config: detail.config,
-                    onConfirm: {
-                        home.launch { await model.confirmArchive() }
-                    }
-                )
-            }
-        }
+        .animation(.easeOut(duration: 0.16), value: model.isCopySheetPresented)
+        .animation(.easeOut(duration: 0.16), value: model.isArchiveDialogPresented)
         .task(id: home.agentDetailRefreshToken) { await model.load() }
-    }
-
-    private var copySheetBinding: Binding<Bool> {
-        Binding(
-            get: { model.isCopySheetPresented },
-            set: { isPresented in
-                if !isPresented {
-                    model.closeCopy()
-                }
-            }
-        )
-    }
-
-    private var archiveSheetBinding: Binding<Bool> {
-        Binding(
-            get: { model.isArchiveDialogPresented },
-            set: { isPresented in
-                if !isPresented {
-                    model.closeArchive()
-                }
-            }
-        )
     }
 
     @ViewBuilder
@@ -97,10 +91,12 @@ struct AgentDetailView: View {
         VStack(spacing: 10) {
             ProgressView()
             Text("正在加载 Agent 详情…")
-                .font(.system(size: 13))
+                .limeFont(13)
                 .foregroundStyle(LimeTheme.ink2)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("正在加载 Agent 详情")
     }
 
     private func failedView(_ failure: LoadFailure) -> some View {
@@ -149,11 +145,11 @@ struct AgentDetailView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("系统提示词")
-                                .font(.system(size: 11.5, weight: .semibold))
+                                .limeFont(11.5, weight: .semibold)
                                 .foregroundStyle(LimeTheme.ink3)
                             if config.prompt.isEmpty {
                                 Text("无")
-                                    .font(.system(size: 13.5))
+                                    .limeFont(13.5)
                                     .foregroundStyle(LimeTheme.ink2)
                             } else {
                                 DetailCodeBlock(text: config.prompt)
@@ -166,13 +162,13 @@ struct AgentDetailView: View {
                 AgentSectionCard("工具") {
                     if config.tools.isEmpty {
                         Text("无")
-                            .font(.system(size: 13.5))
+                            .limeFont(13.5)
                             .foregroundStyle(LimeTheme.ink2)
                     } else {
                         VStack(alignment: .leading, spacing: 6) {
                             ForEach(Array(config.tools.enumerated()), id: \.offset) { _, tool in
                                 Text(tool)
-                                    .font(.system(size: 12.5, design: .monospaced))
+                                    .limeFont(12.5, design: .monospaced)
                                     .foregroundStyle(LimeTheme.ink)
                                     .fixedSize(horizontal: false, vertical: true)
                                     .textSelection(.enabled)
@@ -207,13 +203,14 @@ struct AgentDetailView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             DetailCodeBlock(text: detail.unknownFieldsJSON)
                             Text("这些字段页面不认识，保存时会原样保留。")
-                                .font(.system(size: 12))
+                                .limeFont(12)
                                 .foregroundStyle(LimeTheme.ink2)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
             }
+            .limeReadableWidth(LimeLayout.contentMaxWidth)
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 24)
@@ -221,103 +218,186 @@ struct AgentDetailView: View {
     }
 
     private func headerView(_ config: AgentConfig) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 14) {
-                AgentAvatarView(agentId: config.id, size: 64)
+        VStack(spacing: 0) {
+            AgentAvatarView(agentId: config.id, size: 64)
+                .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(config.name)
-                        .font(.system(size: 21, weight: .bold))
-                        .foregroundStyle(LimeTheme.ink)
-                        .fixedSize(horizontal: false, vertical: true)
+            Text(config.name)
+                .limeFont(26, weight: .bold)
+                .foregroundStyle(LimeTheme.ink)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 12)
 
-                    Text(config.id)
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(LimeTheme.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-
-                    Text(config.model)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(LimeTheme.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 9)
-                        .frame(minHeight: 24)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(LimeTheme.chipBackground)
-                        )
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 7) {
+                    metaId(config)
+                    modelChip(config)
                 }
-
-                Spacer(minLength: 0)
+                VStack(spacing: 6) {
+                    metaId(config)
+                    modelChip(config)
+                }
             }
+            .padding(.top, 6)
 
             if !config.description.isEmpty {
                 Text(config.description)
-                    .font(.system(size: 13.5))
+                    .limeFont(13.5)
                     .foregroundStyle(LimeTheme.ink2)
+                    .multilineTextAlignment(.center)
                     .lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
+                    .padding(.top, 8)
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .limeGlassCard(cornerRadius: 24)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 6)
+        .padding(.horizontal, 8)
+        .padding(.bottom, 18)
+    }
+
+    private func metaId(_ config: AgentConfig) -> some View {
+        Text(config.id)
+            .limeFont(12, design: .monospaced)
+            .foregroundStyle(LimeTheme.ink2)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+    }
+
+    private func modelChip(_ config: AgentConfig) -> some View {
+        Text(config.model)
+            .limeFont(11.5, weight: .semibold)
+            .foregroundStyle(LimeTheme.ink2)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .frame(minHeight: 24)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(LimeTheme.chipBackground)
+            )
     }
 
     private func actionsCard(_ config: AgentConfig) -> some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                Button {
-                    home.launch { await model.sync() }
-                } label: {
-                    actionLabel(
-                        model.isSyncing ? "同步中…" : "同步",
-                        systemImage: "arrow.triangle.2.circlepath"
-                    )
-                }
-                .buttonStyle(.glassProminent)
-                .tint(LimeTheme.accent)
-                .disabled(model.isSyncing)
-
-                Button {
-                    home.openAgentFiles(agentId: config.id, agentName: config.name)
-                } label: {
-                    actionLabel("文件", systemImage: "folder")
-                }
-                .buttonStyle(.glass)
-                .tint(LimeTheme.ink)
+        VStack(spacing: 9) {
+            Button {
+                home.startSession(agentId: config.id, agentName: config.name)
+            } label: {
+                actionLabel("开始会话", systemImage: "play.fill", height: 46)
+                    .foregroundStyle(LimeTheme.accentForeground)
             }
+            .buttonStyle(.glassProminent)
+            .tint(LimeTheme.accent)
+            .accessibilityLabel("开始会话")
+            .accessibilityHint("与 \(config.name) 开始新会话")
 
-            HStack(spacing: 10) {
-                Button {
-                    model.openCopy()
-                } label: {
-                    actionLabel("复制", systemImage: "doc.on.doc")
+            if stacksActionsVertically {
+                VStack(spacing: 9) {
+                    filesActionButton(config)
+                    syncActionButton(config)
+                    copyActionButton
+                    editActionButton(config)
+                    archiveActionButton
                 }
-                .buttonStyle(.glass)
-                .tint(LimeTheme.ink)
-                .disabled(model.isCopying || model.isArchiving)
-
-                Button {
-                    model.openArchive()
-                } label: {
-                    actionLabel("归档", systemImage: "archivebox")
+            } else {
+                HStack(spacing: 8) {
+                    filesActionButton(config)
+                    syncActionButton(config)
+                    copyActionButton
                 }
-                .buttonStyle(.glass)
-                .tint(LimeTheme.danger)
-                .disabled(model.isCopying || model.isArchiving)
+                HStack(spacing: 8) {
+                    editActionButton(config)
+                    archiveActionButton
+                }
             }
         }
+        .padding(.horizontal, 2)
         .accessibilityElement(children: .contain)
     }
 
-    private func actionLabel(_ title: String, systemImage: String) -> some View {
-        Label(title, systemImage: systemImage)
-            .font(.system(size: 14, weight: .semibold))
-            .frame(maxWidth: .infinity)
-            .frame(height: 40)
+    private var stacksActionsVertically: Bool {
+        dynamicTypeSize.isAccessibilitySize || dynamicTypeSize == .xxxLarge
+    }
+
+    private func filesActionButton(_ config: AgentConfig) -> some View {
+        Button {
+            home.openAgentFiles(agentId: config.id, agentName: config.name)
+        } label: {
+            actionLabel("文件", systemImage: "folder")
+        }
+        .buttonStyle(.glass)
+        .tint(LimeTheme.ink)
+        .accessibilityLabel("文件")
+        .accessibilityHint("打开 workspace 目录")
+    }
+
+    private func syncActionButton(_ config: AgentConfig) -> some View {
+        Button {
+            home.launch { await model.sync() }
+        } label: {
+            actionLabel(
+                model.isSyncing ? "同步中…" : "同步",
+                systemImage: "arrow.triangle.2.circlepath"
+            )
+        }
+        .buttonStyle(.glass)
+        .tint(LimeTheme.ink)
+        .disabled(model.isSyncing || model.isArchiving || model.isCopying)
+        .accessibilityLabel(model.isSyncing ? "正在同步" : "同步")
+    }
+
+    private var copyActionButton: some View {
+        Button {
+            model.openCopy()
+        } label: {
+            actionLabel("复制", systemImage: "doc.on.doc")
+        }
+        .buttonStyle(.glass)
+        .tint(LimeTheme.ink)
+        .disabled(model.isCopying || model.isArchiving || model.isSyncing)
+        .accessibilityLabel("复制")
+        .accessibilityHint("复制为新的 Agent")
+    }
+
+    private func editActionButton(_ config: AgentConfig) -> some View {
+        Button {
+            home.openAgentEdit(agentId: config.id)
+        } label: {
+            actionLabel("编辑", systemImage: "pencil")
+        }
+        .buttonStyle(.glass)
+        .tint(LimeTheme.ink)
+        .disabled(model.isSyncing || model.isCopying || model.isArchiving)
+        .accessibilityLabel("编辑")
+    }
+
+    private var archiveActionButton: some View {
+        Button {
+            model.openArchive()
+        } label: {
+            actionLabel("归档", systemImage: "archivebox")
+        }
+        .buttonStyle(.glass)
+        .tint(LimeTheme.danger)
+        .disabled(model.isCopying || model.isArchiving || model.isSyncing)
+        .accessibilityLabel("归档")
+        .accessibilityHint("将 Agent 移到回收站")
+    }
+
+    private func actionLabel(_ title: String, systemImage: String, height: CGFloat = 40) -> some View {
+        Label {
+            Text(title)
+                .multilineTextAlignment(.center)
+        } icon: {
+            Image(systemName: systemImage)
+        }
+        .limeFont(14, weight: .semibold)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .frame(minHeight: height)
     }
 
     private func warningsView(_ warnings: [String]) -> some View {
@@ -325,11 +405,11 @@ struct AgentDetailView: View {
             ForEach(Array(warnings.enumerated()), id: \.offset) { _, warning in
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 12))
+                        .limeFont(12)
                         .foregroundStyle(LimeTheme.noticeForeground)
                         .padding(.top, 2)
                     Text(warning)
-                        .font(.system(size: 12.5))
+                        .limeFont(12.5)
                         .foregroundStyle(LimeTheme.noticeForeground)
                         .lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -349,10 +429,10 @@ struct AgentDetailView: View {
     private func syncSuccessView(_ message: String) -> some View {
         HStack(alignment: .center, spacing: 8) {
             Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 14))
+                .limeFont(14)
                 .foregroundStyle(LimeTheme.ok)
             Text(message)
-                .font(.system(size: 13.5, weight: .semibold))
+                .limeFont(13.5, weight: .semibold)
                 .foregroundStyle(LimeTheme.ok)
         }
         .padding(.horizontal, 12)
@@ -369,11 +449,11 @@ struct AgentDetailView: View {
     private func pathField(label: String, paths: [String]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label)
-                .font(.system(size: 11.5, weight: .semibold))
+                .limeFont(11.5, weight: .semibold)
                 .foregroundStyle(LimeTheme.ink3)
             if paths.isEmpty {
                 Text("无")
-                    .font(.system(size: 13.5))
+                    .limeFont(13.5)
                     .foregroundStyle(LimeTheme.ink2)
             } else {
                 DetailCodeBlock(text: paths.joined(separator: "\n"))
@@ -385,13 +465,13 @@ struct AgentDetailView: View {
     private func schemaField(label: String, schema: JSONValue?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label)
-                .font(.system(size: 11.5, weight: .semibold))
+                .limeFont(11.5, weight: .semibold)
                 .foregroundStyle(LimeTheme.ink3)
             if let schema, schema != .null {
                 DetailCodeBlock(text: schema.prettyPrinted)
             } else {
                 Text("未设置")
-                    .font(.system(size: 13.5))
+                    .limeFont(13.5)
                     .foregroundStyle(LimeTheme.ink2)
             }
         }
@@ -402,24 +482,7 @@ struct AgentDetailView: View {
         return label == config.kind ? config.kind : "\(label)（\(config.kind)）"
     }
 
-    @ViewBuilder
-    private var startSessionBar: some View {
-        if case .loaded(let detail) = model.state {
-            Button {
-                home.startSession(agentId: detail.config.id, agentName: detail.config.name)
-            } label: {
-                Text("开始会话")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 46)
-            }
-            .buttonStyle(.glassProminent)
-            .tint(LimeTheme.accent)
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 8)
-        }
-    }
+
 }
 
 private struct DetailField: View {
@@ -430,14 +493,10 @@ private struct DetailField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label)
-                .font(.system(size: 11.5, weight: .semibold))
+                .limeFont(11.5, weight: .semibold)
                 .foregroundStyle(LimeTheme.ink3)
             Text(value.isEmpty ? "无" : value)
-                .font(
-                    monospaced
-                        ? .system(size: 13, design: .monospaced)
-                        : .system(size: 13.5)
-                )
+                .limeFont(monospaced ? 13 : 13.5, design: monospaced ? .monospaced : .default)
                 .foregroundStyle(value.isEmpty ? LimeTheme.ink2 : LimeTheme.ink)
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -452,7 +511,7 @@ private struct DetailCodeBlock: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 12.5, design: .monospaced))
+            .limeFont(12.5, design: .monospaced)
             .foregroundStyle(LimeTheme.codeForeground)
             .lineSpacing(3)
             .fixedSize(horizontal: false, vertical: true)

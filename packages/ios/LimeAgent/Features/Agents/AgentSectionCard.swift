@@ -12,7 +12,7 @@ struct AgentSectionCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .limeFont(13, weight: .semibold)
                 .foregroundStyle(LimeTheme.ink2)
             content
         }

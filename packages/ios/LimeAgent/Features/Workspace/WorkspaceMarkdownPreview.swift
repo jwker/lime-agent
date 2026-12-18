@@ -97,11 +97,13 @@ private struct WorkspaceMarkdownImageView: View {
             ProgressView()
                 .controlSize(.small)
             Text("正在加载图片…")
-                .font(.system(size: 12.5))
+                .limeFont(12.5)
                 .foregroundStyle(LimeTheme.ink2)
         }
         .frame(maxWidth: .infinity, minHeight: 84)
         .background(placeholderBackground)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("正在加载图片")
     }
 
     @ViewBuilder
@@ -154,7 +156,7 @@ private struct WorkspaceMarkdownImageView: View {
             home.launch { await model.retryMarkdownImage(path: target.path) }
         } label: {
             Text("重试")
-                .font(.system(size: 12.5, weight: .semibold))
+                .limeFont(12.5, weight: .semibold)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
         }
@@ -171,13 +173,14 @@ private struct WorkspaceMarkdownImageView: View {
     ) -> some View {
         VStack(spacing: 6) {
             Image(systemName: icon)
-                .font(.system(size: 20, weight: .medium))
+                .limeFont(20, weight: .medium)
                 .foregroundStyle(LimeTheme.ink2)
+                .accessibilityHidden(true)
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .limeFont(13, weight: .semibold)
                 .foregroundStyle(LimeTheme.ink)
             Text(detail)
-                .font(.system(size: 11.5))
+                .limeFont(11.5)
                 .foregroundStyle(LimeTheme.ink2)
                 .multilineTextAlignment(.center)
         }

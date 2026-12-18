@@ -272,7 +272,7 @@ struct AgentListDetailTests {
             unknownFields: [:],
             warnings: []
         )))
-        #expect(expectedConfig.kindLabel == "对话型")
+        #expect(expectedConfig.kindLabel == "会话型")
         #expect(home.agentsList.state == .loading)
 
         let request = try #require(server.requests.first)
@@ -302,7 +302,7 @@ struct AgentListDetailTests {
             )
         }
 
-        #expect(config(kind: "conversational").kindLabel == "对话型")
+        #expect(config(kind: "conversational").kindLabel == "会话型")
         #expect(config(kind: "tool").kindLabel == "工具型")
         #expect(config(kind: "program").kindLabel == "程序型")
         #expect(config(kind: "custom").kindLabel == "custom")

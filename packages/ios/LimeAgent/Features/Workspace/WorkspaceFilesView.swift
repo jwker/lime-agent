@@ -6,6 +6,8 @@ struct WorkspaceFilesView: View {
     let home: HomeModel
 
     @State private var model: WorkspaceTreeModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(agentId: String, agentName: String, home: HomeModel) {
         self.agentId = agentId
@@ -22,10 +24,25 @@ struct WorkspaceFilesView: View {
             LimeAmbientBackground()
             content
         }
-        .navigationTitle(agentName)
+        .navigationTitle("文件")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    dismiss()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                            .limeFont(14, weight: .semibold)
+                        Text(agentName)
+                            .limeFont(14)
+                            .lineLimit(1)
+                    }
+                }
+                .accessibilityLabel("返回 \(agentName)")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     home.launch { await model.refresh() }
@@ -33,14 +50,16 @@ struct WorkspaceFilesView: View {
                     if model.isRefreshing {
                         ProgressView()
                             .controlSize(.small)
+                            .accessibilityHidden(true)
                     } else {
                         Image(systemName: "arrow.clockwise")
                     }
                 }
-                .accessibilityLabel("刷新")
+                .accessibilityLabel(model.isRefreshing ? "正在刷新" : "刷新")
                 .disabled(model.isRefreshing)
             }
         }
+        .background(InteractivePopGestureEnabler())
         .task { await model.loadIfNeeded() }
     }
 
@@ -64,10 +83,12 @@ struct WorkspaceFilesView: View {
         VStack(spacing: 10) {
             ProgressView()
             Text("正在加载目录…")
-                .font(.system(size: 13))
+                .limeFont(13)
                 .foregroundStyle(LimeTheme.ink2)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("正在加载目录")
     }
 
     private func failedView(_ failure: LoadFailure) -> some View {
@@ -82,23 +103,24 @@ struct WorkspaceFilesView: View {
         ScrollView {
             VStack(spacing: 8) {
                 Image(systemName: "folder")
-                    .font(.system(size: 27, weight: .medium))
+                    .limeFont(27, weight: .medium)
                     .foregroundStyle(LimeTheme.ink2)
                     .frame(width: 62, height: 62)
                     .limeGlassCard(cornerRadius: 20)
                     .padding(.bottom, 6)
+                    .accessibilityHidden(true)
 
                 Text("目录为空")
-                    .font(.system(size: 17, weight: .bold))
+                    .limeFont(17, weight: .bold)
                     .foregroundStyle(LimeTheme.ink)
 
-                Text("让 Agent 在对话中生成文件后，这里会显示 workspace 目录的内容。")
-                    .font(.system(size: 13))
+                Text("让 Agent 在会话中生成文件后，这里会显示 workspace 目录的内容。")
+                    .limeFont(13)
                     .foregroundStyle(LimeTheme.ink2)
                     .multilineTextAlignment(.center)
                     .lineSpacing(3)
             }
-            .frame(maxWidth: .infinity)
+            .limeReadableWidth(560)
             .padding(.horizontal, 34)
             .padding(.top, 96)
             .padding(.bottom, 120)
@@ -107,12 +129,29 @@ struct WorkspaceFilesView: View {
 
     private var treeView: some View {
         ScrollView {
-            LazyVStack(spacing: 0) {
-                ForEach(model.rows) { row in
-                    rowView(row)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 5) {
+                    Image(systemName: "folder")
+                        .limeFont(11, weight: .medium)
+                        .foregroundStyle(LimeTheme.ink3)
+                        .accessibilityHidden(true)
+                    Text("workspace")
+                        .limeFont(11.5, design: .monospaced)
+                        .foregroundStyle(LimeTheme.ink2)
                 }
+                .padding(.horizontal, 4)
+                .padding(.bottom, 10)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("workspace 目录")
+
+                LazyVStack(spacing: 0) {
+                    ForEach(model.rows) { row in
+                        rowView(row)
+                    }
+                }
+                .limeGlassCard(cornerRadius: 22)
             }
-            .limeGlassCard(cornerRadius: 22)
+            .limeReadableWidth(LimeLayout.previewMaxWidth)
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 24)
@@ -129,45 +168,56 @@ struct WorkspaceFilesView: View {
                 ProgressView()
                     .controlSize(.small)
                 Text("加载中…")
-                    .font(.system(size: 12.5))
+                    .limeFont(12.5)
                     .foregroundStyle(LimeTheme.ink2)
                 Spacer(minLength: 0)
             }
             .padding(.leading, statusLeadingPadding(for: depth))
             .padding(.trailing, 12)
             .padding(.vertical, 10)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("正在加载目录")
         case .empty(_, let depth):
             HStack(spacing: 8) {
                 Text("空目录")
-                    .font(.system(size: 12.5))
+                    .limeFont(12.5)
                     .foregroundStyle(LimeTheme.ink3)
                 Spacer(minLength: 0)
             }
             .padding(.leading, statusLeadingPadding(for: depth))
             .padding(.trailing, 12)
             .padding(.vertical, 10)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("空目录")
         case .failed(let path, let depth, let failure):
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(failure.message)
-                        .font(.system(size: 12.5))
+                        .limeFont(12.5)
                         .foregroundStyle(LimeTheme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                     if let hint = failure.hint, !hint.isEmpty {
                         Text(hint)
-                            .font(.system(size: 11.5))
+                            .limeFont(11.5)
                             .foregroundStyle(LimeTheme.ink2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 6)
-                Button("重试") {
+                Button {
                     home.launch { await model.retryDirectory(path: path) }
+                } label: {
+                    Text("重试")
+                        .limeFont(12, weight: .semibold)
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, 4)
+                        .frame(minHeight: 32)
                 }
-                .font(.system(size: 12, weight: .semibold))
                 .buttonStyle(.glass)
                 .controlSize(.small)
                 .tint(LimeTheme.ink)
+                .accessibilityLabel("重试加载目录")
+                .accessibilityHint(path)
             }
             .padding(.leading, statusLeadingPadding(for: depth))
             .padding(.trailing, 12)
@@ -187,42 +237,26 @@ struct WorkspaceFilesView: View {
                 )
             }
         } label: {
-            HStack(spacing: 8) {
-                Group {
-                    if entry.isDirectory {
-                        Image(systemName: model.isExpanded(entry.path) ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(LimeTheme.ink3)
-                    } else {
-                        Color.clear
-                    }
-                }
-                .frame(width: 12, height: 16)
-
+            HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .top : .center, spacing: 8) {
                 Image(systemName: WorkspacePresentation.iconName(for: entry))
-                    .font(.system(size: 14))
+                    .limeFont(14)
                     .foregroundStyle(entry.isDirectory ? LimeTheme.ink2 : LimeTheme.ink)
                     .frame(width: 18)
 
-                Text(entry.name)
-                    .font(.system(size: 14))
-                    .foregroundStyle(LimeTheme.ink)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-
-                Spacer(minLength: 6)
+                VStack(alignment: .leading, spacing: 2) {
+                    entryName(entry, expanded: dynamicTypeSize.isAccessibilitySize)
+                    entrySubtitle(entry)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 if !entry.isDirectory {
-                    Text(WorkspacePresentation.formatFileSize(entry.fileSize))
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(LimeTheme.ink3)
-                        .fixedSize()
+                    entryTypeChip(entry)
                 }
 
-                Text(WorkspacePresentation.typeLabel(for: entry))
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(LimeTheme.ink2)
-                    .fixedSize()
+                Image(systemName: disclosureIcon(for: entry))
+                    .limeFont(11, weight: .semibold)
+                    .foregroundStyle(LimeTheme.ink3)
+                    .accessibilityHidden(true)
             }
             .padding(.leading, leadingPadding(for: depth))
             .padding(.trailing, 12)
@@ -230,12 +264,83 @@ struct WorkspaceFilesView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(entryAccessibilityLabel(entry))
+        .accessibilityValue(entryAccessibilityValue(entry))
+        .accessibilityHint(entryAccessibilityHint(entry))
         .overlay(alignment: .bottom) {
             Rectangle()
                 .fill(LimeTheme.line)
                 .frame(height: 0.5)
                 .padding(.leading, leadingPadding(for: depth))
         }
+    }
+
+    private func entryName(_ entry: WorkspaceEntry, expanded: Bool) -> some View {
+        Text(entry.name)
+            .limeFont(14)
+            .foregroundStyle(LimeTheme.ink)
+            .lineLimit(expanded ? nil : 2)
+            .fixedSize(horizontal: false, vertical: expanded)
+            .truncationMode(.middle)
+            .multilineTextAlignment(.leading)
+    }
+
+    private func entrySubtitle(_ entry: WorkspaceEntry) -> some View {
+        Text(
+            entry.isDirectory
+                ? "文件夹"
+                : WorkspacePresentation.formatFileSize(entry.fileSize)
+        )
+        .limeFont(11.5)
+        .foregroundStyle(LimeTheme.ink2)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func entryTypeChip(_ entry: WorkspaceEntry) -> some View {
+        Text(WorkspacePresentation.typeLabel(for: entry))
+            .limeFont(11, weight: .semibold)
+            .foregroundStyle(LimeTheme.ink2)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .frame(minHeight: 24)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(LimeTheme.chipBackground)
+            )
+            .accessibilityHidden(true)
+    }
+
+    private func disclosureIcon(for entry: WorkspaceEntry) -> String {
+        if entry.isDirectory {
+            return model.isExpanded(entry.path) ? "chevron.down" : "chevron.right"
+        }
+        return "chevron.right"
+    }
+
+    private func entryAccessibilityLabel(_ entry: WorkspaceEntry) -> String {
+        var parts = [entry.name]
+        if entry.isDirectory {
+            parts.append("文件夹")
+        } else {
+            parts.append(WorkspacePresentation.typeLabel(for: entry))
+            parts.append(WorkspacePresentation.formatFileSize(entry.fileSize))
+        }
+        return parts.joined(separator: "，")
+    }
+
+    private func entryAccessibilityValue(_ entry: WorkspaceEntry) -> String {
+        guard entry.isDirectory else { return "" }
+        return model.isExpanded(entry.path) ? "已展开" : "已折叠"
+    }
+
+    private func entryAccessibilityHint(_ entry: WorkspaceEntry) -> String {
+        if entry.isDirectory {
+            return model.isExpanded(entry.path) ? "收起目录" : "展开目录"
+        }
+        return "打开文件预览页"
     }
 
     private func leadingPadding(for depth: Int) -> CGFloat {

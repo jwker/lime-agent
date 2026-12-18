@@ -5,6 +5,7 @@ struct ChatComposerView: View {
 
     @State private var draft = ""
     @FocusState private var isFocused: Bool
+    @ScaledMetric(relativeTo: .body) private var actionButtonSize: CGFloat = 38
 
     private var canSend: Bool {
         !model.isRunning
@@ -15,17 +16,19 @@ struct ChatComposerView: View {
         VStack(alignment: .leading, spacing: 8) {
             if model.isRunning {
                 Text(model.isStopping ? "停止中…" : "正在回复，点按方块停止")
-                    .font(.system(size: 12))
+                    .limeFont(12)
                     .foregroundStyle(LimeTheme.ink2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(model.isStopping ? "正在停止回复" : "正在回复，点按停止按钮可停止")
                     .accessibilityIdentifier("chat-running-hint")
             }
 
             HStack(alignment: .bottom, spacing: 10) {
                 TextField("输入消息…", text: $draft, axis: .vertical)
                     .lineLimit(1...5)
-                    .font(.system(size: 15))
+                    .limeFont(15)
                     .foregroundStyle(LimeTheme.ink)
                     .tint(LimeTheme.ink)
                     .focused($isFocused)
@@ -47,9 +50,9 @@ struct ChatComposerView: View {
                     send()
                 } label: {
                     Image(systemName: "arrow.up")
-                        .font(.system(size: 15, weight: .semibold))
+                        .limeFont(15, weight: .semibold)
                         .foregroundStyle(LimeTheme.accentForeground)
-                        .frame(width: 38, height: 38)
+                        .frame(width: actionButtonSize, height: actionButtonSize)
                         .background(
                             RoundedRectangle(cornerRadius: 13, style: .continuous)
                                 .fill(LimeTheme.accent)
@@ -66,9 +69,9 @@ struct ChatComposerView: View {
                         model.stop()
                     } label: {
                         Image(systemName: "stop.fill")
-                            .font(.system(size: 14, weight: .semibold))
+                            .limeFont(14, weight: .semibold)
                             .foregroundStyle(LimeTheme.accentForeground)
-                            .frame(width: 38, height: 38)
+                            .frame(width: actionButtonSize, height: actionButtonSize)
                             .background(
                                 RoundedRectangle(cornerRadius: 13, style: .continuous)
                                     .fill(LimeTheme.accent)
@@ -82,6 +85,7 @@ struct ChatComposerView: View {
                 }
             }
         }
+        .limeReadableWidth(LimeLayout.chatMaxWidth)
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 8)
@@ -95,8 +99,11 @@ struct ChatComposerView: View {
                 }
         )
         .onChange(of: model.isRunning) { _, isRunning in
-            if !isRunning {
+            if isRunning {
+                LimeAccessibility.announce("正在回复")
+            } else {
                 isFocused = true
+                LimeAccessibility.announce("回复已结束")
             }
         }
     }

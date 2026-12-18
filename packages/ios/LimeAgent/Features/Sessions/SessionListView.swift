@@ -29,10 +29,12 @@ struct SessionListView: View {
         VStack(spacing: 10) {
             ProgressView()
             Text("正在加载会话…")
-                .font(.system(size: 13))
+                .limeFont(13)
                 .foregroundStyle(LimeTheme.ink2)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("正在加载会话")
     }
 
     private func failedView(_ failure: LoadFailure) -> some View {
@@ -40,17 +42,17 @@ struct SessionListView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 15))
+                        .limeFont(15)
                         .foregroundStyle(LimeTheme.danger)
                         .padding(.top, 1)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(failure.message)
-                            .font(.system(size: 14))
+                            .limeFont(14)
                             .foregroundStyle(LimeTheme.ink)
                             .fixedSize(horizontal: false, vertical: true)
                         if let hint = failure.hint, !hint.isEmpty {
                             Text(hint)
-                                .font(.system(size: 12))
+                                .limeFont(12)
                                 .foregroundStyle(LimeTheme.ink2)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -62,15 +64,19 @@ struct SessionListView: View {
                     home.launch { await model.load() }
                 } label: {
                     Text("重试")
-                        .font(.system(size: 14, weight: .semibold))
+                        .limeFont(14, weight: .semibold)
+                        .foregroundStyle(LimeTheme.accentForeground)
+                        .multilineTextAlignment(.center)
+                        .padding(.vertical, 6)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 38)
+                        .frame(minHeight: 38)
                 }
                 .buttonStyle(.glassProminent)
                 .tint(LimeTheme.accent)
             }
             .padding(16)
             .limeGlassCard(cornerRadius: 22)
+            .limeReadableWidth(LimeLayout.formMaxWidth)
             .padding(.horizontal, 16)
             .padding(.top, 12)
         }
@@ -80,18 +86,19 @@ struct SessionListView: View {
         ScrollView {
             VStack(spacing: 8) {
                 Image(systemName: "bubble.left.and.bubble.right")
-                    .font(.system(size: 27, weight: .medium))
+                    .limeFont(27, weight: .medium)
                     .foregroundStyle(LimeTheme.ink2)
                     .frame(width: 62, height: 62)
                     .limeGlassCard(cornerRadius: 20)
                     .padding(.bottom, 6)
+                    .accessibilityHidden(true)
 
                 Text("还没有会话")
-                    .font(.system(size: 17, weight: .bold))
+                    .limeFont(17, weight: .bold)
                     .foregroundStyle(LimeTheme.ink)
 
                 Text("选择一个 Agent，开始第一段会话。会话会按时间保存在这里。")
-                    .font(.system(size: 13))
+                    .limeFont(13)
                     .foregroundStyle(LimeTheme.ink2)
                     .multilineTextAlignment(.center)
                     .lineSpacing(3)
@@ -101,11 +108,13 @@ struct SessionListView: View {
                 } label: {
                     HStack(spacing: 7) {
                         Image(systemName: "plus")
-                            .font(.system(size: 14, weight: .semibold))
+                            .limeFont(14, weight: .semibold)
                         Text("新建会话")
                     }
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(height: 46)
+                    .limeFont(15, weight: .semibold)
+                    .foregroundStyle(LimeTheme.accentForeground)
+                    .padding(.vertical, 8)
+                    .frame(minHeight: 46)
                     .padding(.horizontal, 18)
                 }
                 .buttonStyle(.glassProminent)
@@ -113,7 +122,7 @@ struct SessionListView: View {
                 .padding(.top, 10)
                 .accessibilityLabel("新建会话")
             }
-            .frame(maxWidth: .infinity)
+            .limeReadableWidth(560)
             .padding(.horizontal, 34)
             .padding(.top, 96)
             .padding(.bottom, 120)
@@ -126,7 +135,7 @@ struct SessionListView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(groups) { group in
                     Text(group.title)
-                        .font(.system(size: 12, weight: .semibold))
+                        .limeFont(12, weight: .semibold)
                         .foregroundStyle(LimeTheme.ink2)
                         .padding(.horizontal, 6)
                         .padding(.top, 14)
@@ -146,6 +155,7 @@ struct SessionListView: View {
                     .limeGlassCard(cornerRadius: 22)
                 }
             }
+            .limeReadableWidth(840)
             .padding(.horizontal, 16)
             .padding(.top, 4)
             .padding(.bottom, 24)
@@ -157,44 +167,90 @@ struct SessionListView: View {
 private struct SessionRow: View {
     let session: ChatSessionSummary
     let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
-                AgentAvatarView(agentId: session.agent.id)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(session.name)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(LimeTheme.ink)
-                        .lineLimit(1)
-                    Text("\(session.agent.name) · \(RelativeTime.format(session.createdAt))")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(LimeTheme.ink2)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 8)
-
-                if session.running {
-                    HStack(spacing: 5) {
-                        PulsingDot()
-                        Text("运行中")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(LimeTheme.ok)
+            Group {
+                if usesExpandedLayout {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .top, spacing: 12) {
+                            AgentAvatarView(agentId: session.agent.id)
+                            textStack(expanded: true)
+                            Spacer(minLength: 0)
+                            if !session.running {
+                                chevron
+                            }
+                        }
+                        if session.running {
+                            runningBadge
+                        }
                     }
                 } else {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(LimeTheme.ink3)
+                    HStack(spacing: 12) {
+                        AgentAvatarView(agentId: session.agent.id)
+                        textStack(expanded: false)
+                        Spacer(minLength: 8)
+                        if session.running {
+                            runningBadge
+                        } else {
+                            chevron
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .frame(minHeight: 62)
+            .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityValue(session.running ? "运行中" : "")
+        .accessibilityHint("打开会话")
+    }
+
+    private var usesExpandedLayout: Bool {
+        dynamicTypeSize.isAccessibilitySize
+            || dynamicTypeSize == .xLarge
+            || dynamicTypeSize == .xxLarge
+            || dynamicTypeSize == .xxxLarge
+    }
+
+    private func textStack(expanded: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(session.name)
+                .limeFont(15, weight: .semibold)
+                .foregroundStyle(LimeTheme.ink)
+                .lineLimit(expanded ? nil : 1)
+                .fixedSize(horizontal: false, vertical: expanded)
+            Text("\(session.agent.name) · \(RelativeTime.format(session.createdAt))")
+                .limeFont(12.5)
+                .foregroundStyle(LimeTheme.ink2)
+                .lineLimit(expanded ? nil : 1)
+                .fixedSize(horizontal: false, vertical: expanded)
+        }
+    }
+
+    private var runningBadge: some View {
+        HStack(spacing: 5) {
+            PulsingDot()
+            Text("运行中")
+                .limeFont(11.5, weight: .semibold)
+                .foregroundStyle(LimeTheme.ok)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private var chevron: some View {
+        Image(systemName: "chevron.right")
+            .limeFont(13, weight: .medium)
+            .foregroundStyle(LimeTheme.ink3)
+            .accessibilityHidden(true)
+    }
+
+    private var accessibilityLabel: String {
+        "\(session.name)，Agent \(session.agent.name)，\(RelativeTime.format(session.createdAt))"
     }
 }
