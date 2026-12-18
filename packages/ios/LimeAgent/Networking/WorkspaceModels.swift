@@ -59,6 +59,7 @@ struct WorkspaceFileMetadata: Decodable, Equatable, Sendable {
     let status: WorkspaceFileStatus
     let previewUrl: String?
     let limitBytes: Int?
+    let content: String?
 
     var isUnsupported: Bool {
         status == .unsupported || previewType == .unsupported
@@ -70,6 +71,10 @@ struct WorkspaceFileMetadata: Decodable, Equatable, Sendable {
 
     var isReadyImage: Bool {
         status == .ready && previewType == .image
+    }
+
+    var isReadyMarkdown: Bool {
+        status == .ready && previewType == .markdown
     }
 }
 

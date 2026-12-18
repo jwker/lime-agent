@@ -37,6 +37,14 @@ enum WorkspacePresentation {
         }
     }
 
+    static func isSVGPath(_ path: String) -> Bool {
+        let withoutQuery = path
+            .split(separator: "?", maxSplits: 1)
+            .first
+            .map(String.init) ?? path
+        return withoutQuery.lowercased().hasSuffix(".svg")
+    }
+
     static func formatFileSize(_ bytes: Int) -> String {
         guard bytes >= 1024 else {
             return "\(bytes) B"

@@ -19,6 +19,7 @@ enum MarkdownInlineParser {
         case code(String)
         case lineBreak(isHard: Bool)
         case link([MarkdownInline], String)
+        case image([MarkdownInline], String)
         case wrapper(MarkdownInline)
         case delimiter(Delimiter)
     }
@@ -34,13 +35,13 @@ enum MarkdownInlineParser {
         "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
     )
 
-    static func parse(_ text: String, depth: Int) throws -> [MarkdownInline] {
+    static func parse(_ text: String, depth: Int, allowsImages: Bool = false) throws -> [MarkdownInline] {
         guard depth <= MarkdownParserLimits.maxNestingDepth else {
             throw MarkdownParseError.nestingTooDeep
         }
         guard !text.isEmpty else { return [] }
 
-        var builder = InlineBuilder(chars: Array(text), depth: depth)
+        var builder = InlineBuilder(chars: Array(text), depth: depth, allowsImages: allowsImages)
         try builder.tokenize()
         builder.resolveDelimiters()
         return builder.inlines()
@@ -77,6 +78,8 @@ enum MarkdownInlineParser {
             result.append(isHard ? .hardBreak : .softBreak)
         case .link(let text, let destination):
             result.append(.link(text: text, destination: destination))
+        case .image(let alt, let source):
+            result.append(.image(alt: alt, source: source))
         case .wrapper(let inline):
             result.append(inline)
         case .delimiter(let delimiter):
@@ -135,7 +138,8 @@ enum MarkdownInlineParser {
     private static func parseLink(
         _ chars: [Character],
         at start: Int,
-        depth: Int
+        depth: Int,
+        allowsImages: Bool
     ) throws -> ParsedLink? {
         var bracketDepth = 1
         var cursor = start + 1
@@ -295,22 +299,24 @@ enum MarkdownInlineParser {
         let labelSource = String(chars[(start + 1)..<closeBracket])
         let label = labelSource.isEmpty
             ? []
-            : try parse(labelSource, depth: depth + 1)
+            : try parse(labelSource, depth: depth + 1, allowsImages: allowsImages)
         return ParsedLink(text: label, destination: destination, endIndex: cursor)
     }
 
     private struct InlineBuilder {
         let chars: [Character]
         let depth: Int
+        let allowsImages: Bool
 
         private var nodes: [Node] = []
         private var head: Int?
         private var tail: Int?
         private var delimiterIndices: [Int] = []
 
-        init(chars: [Character], depth: Int) {
+        init(chars: [Character], depth: Int, allowsImages: Bool) {
             self.chars = chars
             self.depth = depth
+            self.allowsImages = allowsImages
         }
 
         private mutating func append(_ token: Token) {
@@ -473,11 +479,16 @@ enum MarkdownInlineParser {
                        let link = try MarkdownInlineParser.parseLink(
                         chars,
                         at: cursor + 1,
-                        depth: depth
+                        depth: depth,
+                        allowsImages: allowsImages
                        ) {
-                        // Image syntax is unsupported; keep the source as literal,
-                        // readable text instead of loading remote content.
-                        appendText(String(chars[cursor..<link.endIndex]))
+                        if allowsImages {
+                            append(.image(link.text, link.destination))
+                        } else {
+                            // Image syntax is unsupported in chat; keep the source as literal,
+                            // readable text instead of loading remote content.
+                            appendText(String(chars[cursor..<link.endIndex]))
+                        }
                         cursor = link.endIndex
                     } else {
                         appendText("!")
@@ -487,7 +498,8 @@ enum MarkdownInlineParser {
                     if let link = try MarkdownInlineParser.parseLink(
                         chars,
                         at: cursor,
-                        depth: depth
+                        depth: depth,
+                        allowsImages: allowsImages
                     ) {
                         append(.link(link.text, link.destination))
                         cursor = link.endIndex

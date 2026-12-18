@@ -427,7 +427,8 @@ struct WorkspaceFilesTests {
         previewType: String = "image",
         status: String = "ready",
         previewUrl: String? = nil,
-        limitBytes: Int? = nil
+        limitBytes: Int? = nil,
+        content: String? = nil
     ) -> String {
         var fields = [
             "\"path\":\"\(path)\"",
@@ -441,6 +442,11 @@ struct WorkspaceFilesTests {
         }
         if let limitBytes {
             fields.append("\"limitBytes\":\(limitBytes)")
+        }
+        if let content {
+            let encoded = (try? JSONEncoder().encode(content))
+                .map { String(decoding: $0, as: UTF8.self) } ?? "\"\""
+            fields.append("\"content\":\(encoded)")
         }
         return "{\(fields.joined(separator: ","))}"
     }
@@ -885,6 +891,354 @@ struct WorkspaceFilesTests {
         if emptySVG != nil {
             Issue.record("空 SVG 数据不应解码成功")
         }
+    }
+
+    // MARK: - Markdown file preview
+
+    @Test func markdownFileLoadsContentAndRelativeImagesThroughTicketCookie() async throws {
+        let stub = WorkspaceStub()
+        let session = makeSession(stub)
+        let path = "docs/guide.md"
+        let content = """
+        # 指南
+
+        ![截图](images/图%201.png)
+
+        ![第二张](./images/b.png)
+
+        <script>alert(1)</script>
+
+        [其它文档](../README.md)
+        """
+        stub.setJSON(
+            "GET",
+            "/api/agents/demo/workspace/file?path=docs%2Fguide.md",
+            metadataJSON(
+                path: path,
+                name: "guide.md",
+                size: 1024,
+                previewType: "markdown",
+                status: "ready",
+                content: content
+            )
+        )
+        stub.set(
+            "POST",
+            "/api/agents/demo/workspace/preview-ticket",
+            ticketOutcome(ticket: "markdown-ticket")
+        )
+        let firstImageUrl = "/api/agents/demo/workspace/preview/docs/images/%E5%9B%BE%201.png"
+        let secondImageUrl = "/api/agents/demo/workspace/preview/docs/images/b.png"
+        let firstImage = Data([0x89, 0x50, 0x4E, 0x47])
+        let secondImage = Data([0xFF, 0xD8, 0xFF])
+        stub.set(
+            "GET",
+            firstImageUrl,
+            .response(status: 200, headers: ["Content-Type": "image/png"], body: firstImage)
+        )
+        stub.set(
+            "GET",
+            secondImageUrl,
+            .response(status: 200, headers: ["Content-Type": "image/jpeg"], body: secondImage)
+        )
+        let model = WorkspaceFileModel(
+            connection: makeConnection(stub, session: session),
+            agentId: "demo",
+            path: path
+        )
+
+        await model.load()
+
+        guard case .loaded(let metadata) = model.state else {
+            Issue.record("应加载 Markdown 文件元数据")
+            return
+        }
+        #expect(metadata.isReadyMarkdown)
+        #expect(metadata.content == content)
+        #expect(model.markdownImageStates["docs/images/图 1.png"] == .loaded(firstImage))
+        #expect(model.markdownImageStates["docs/images/b.png"] == .loaded(secondImage))
+        #expect(stub.requests("POST", "/api/agents/demo/workspace/preview-ticket").count == 1)
+
+        let firstRequests = stub.requests("GET", firstImageUrl)
+        let firstRequest = try #require(firstRequests.first)
+        #expect(firstRequests.count == 1)
+        #expect(firstRequest.url?.absoluteString == "\(baseAddress)\(firstImageUrl)")
+        #expect(firstRequest.value(forHTTPHeaderField: "Cookie")?.contains("lime_preview=markdown-ticket") == true)
+        #expect(firstRequest.value(forHTTPHeaderField: "Authorization") == nil)
+
+        let secondRequests = stub.requests("GET", secondImageUrl)
+        let secondRequest = try #require(secondRequests.first)
+        #expect(secondRequests.count == 1)
+        #expect(secondRequest.value(forHTTPHeaderField: "Cookie")?.contains("lime_preview=markdown-ticket") == true)
+    }
+
+    @Test func markdownFileFailureAndMissingContentRetry() async throws {
+        let stub = WorkspaceStub()
+        let path = "docs/guide.md"
+        let encoded = "/api/agents/demo/workspace/file?path=docs%2Fguide.md"
+        stub.setSequence("GET", encoded, [
+            .json(#"{"error":{"code":"INTERNAL","message":"读取文件失败。","hint":"稍后再试。"}}"#, status: 500),
+            .json(metadataJSON(
+                path: path,
+                name: "guide.md",
+                size: 512,
+                previewType: "markdown",
+                status: "ready"
+            )),
+            .json(metadataJSON(
+                path: path,
+                name: "guide.md",
+                size: 512,
+                previewType: "markdown",
+                status: "ready",
+                content: "# 恢复后的内容"
+            )),
+        ])
+        let model = WorkspaceFileModel(connection: makeConnection(stub), agentId: "demo", path: path)
+
+        await model.load()
+        #expect(model.state == .failed(LoadFailure(
+            message: "读取文件失败。",
+            hint: "稍后再试。"
+        )))
+
+        await model.load()
+        #expect(model.state == .failed(LoadFailure(.invalidResponse)))
+
+        await model.load()
+        guard case .loaded(let metadata) = model.state else {
+            Issue.record("重试后应加载 Markdown 内容")
+            return
+        }
+        #expect(metadata.content == "# 恢复后的内容")
+        #expect(stub.requests("GET", encoded).count == 3)
+        #expect(stub.requests("POST", "/api/agents/demo/workspace/preview-ticket").isEmpty)
+    }
+
+    @Test func markdownImageTicketFailureAndRetryReissuesTicket() async throws {
+        let stub = WorkspaceStub()
+        let session = makeSession(stub)
+        let previewUrl = "/api/agents/demo/workspace/preview/docs/images/a.png"
+        stub.setJSON(
+            "GET",
+            "/api/agents/demo/workspace/file?path=docs%2Fguide.md",
+            metadataJSON(
+                path: "docs/guide.md",
+                name: "guide.md",
+                size: 256,
+                previewType: "markdown",
+                status: "ready",
+                content: "![图](images/a.png)"
+            )
+        )
+        stub.setSequence("POST", "/api/agents/demo/workspace/preview-ticket", [
+            .json(#"{"error":{"code":"INTERNAL","message":"票据签发失败。","hint":"稍后重试。"}}"#, status: 500),
+            ticketOutcome(ticket: "fresh-ticket"),
+        ])
+        stub.set(
+            "GET",
+            previewUrl,
+            .response(status: 200, headers: ["Content-Type": "image/png"], body: Data([1, 2, 3]))
+        )
+        let model = WorkspaceFileModel(
+            connection: makeConnection(stub, session: session),
+            agentId: "demo",
+            path: "docs/guide.md"
+        )
+
+        await model.load()
+        guard case .loaded = model.state else {
+            Issue.record("图片票据失败时仍应保留 Markdown 文档")
+            return
+        }
+        #expect(model.markdownImageStates["docs/images/a.png"] == .failed(LoadFailure(
+            message: "票据签发失败。",
+            hint: "稍后重试。"
+        )))
+        #expect(stub.requests("GET", previewUrl).isEmpty)
+
+        await model.retryMarkdownImage(path: "docs/images/a.png")
+        #expect(model.markdownImageStates["docs/images/a.png"] == .loaded(Data([1, 2, 3])))
+        #expect(stub.requests("POST", "/api/agents/demo/workspace/preview-ticket").count == 2)
+        let imageRequests = stub.requests("GET", previewUrl)
+        #expect(imageRequests.count == 1)
+        let request = try #require(imageRequests.first)
+        #expect(request.value(forHTTPHeaderField: "Cookie")?.contains("lime_preview=fresh-ticket") == true)
+    }
+
+    @Test func markdownImageFailureIsolatedAndRetryKeepsCachedTicket() async throws {
+        let stub = WorkspaceStub()
+        let session = makeSession(stub)
+        let goodUrl = "/api/agents/demo/workspace/preview/docs/images/a.png"
+        let failingUrl = "/api/agents/demo/workspace/preview/docs/images/b.png"
+        stub.setJSON(
+            "GET",
+            "/api/agents/demo/workspace/file?path=docs%2Fguide.md",
+            metadataJSON(
+                path: "docs/guide.md",
+                name: "guide.md",
+                size: 256,
+                previewType: "markdown",
+                status: "ready",
+                content: "![a](images/a.png)\n\n![b](images/b.png)"
+            )
+        )
+        stub.set("POST", "/api/agents/demo/workspace/preview-ticket", ticketOutcome(ticket: "cached-ticket"))
+        stub.set(
+            "GET",
+            goodUrl,
+            .response(status: 200, headers: ["Content-Type": "image/png"], body: Data([4, 5]))
+        )
+        stub.setSequence("GET", failingUrl, [
+            .failure(URLError(.cannotConnectToHost)),
+            .response(status: 200, headers: ["Content-Type": "image/png"], body: Data([6, 7])),
+        ])
+        let model = WorkspaceFileModel(
+            connection: makeConnection(stub, session: session),
+            agentId: "demo",
+            path: "docs/guide.md"
+        )
+
+        await model.load()
+        #expect(model.markdownImageStates["docs/images/a.png"] == .loaded(Data([4, 5])))
+        #expect(model.markdownImageStates["docs/images/b.png"] == .failed(LoadFailure(
+            message: "无法连接服务器，请确认 lime serve 正在运行。"
+        )))
+
+        await model.retryMarkdownImage(path: "docs/images/b.png")
+        #expect(model.markdownImageStates["docs/images/a.png"] == .loaded(Data([4, 5])))
+        #expect(model.markdownImageStates["docs/images/b.png"] == .loaded(Data([6, 7])))
+        #expect(stub.requests("POST", "/api/agents/demo/workspace/preview-ticket").count == 1)
+        let requests = stub.requests("GET", failingUrl)
+        #expect(requests.count == 2)
+        #expect(requests.allSatisfy {
+            $0.value(forHTTPHeaderField: "Cookie")?.contains("lime_preview=cached-ticket") == true
+        })
+    }
+
+    @Test func markdownImageExpiredTicketClearsAndRetryReissues() async throws {
+        let stub = WorkspaceStub()
+        let session = makeSession(stub)
+        let previewUrl = "/api/agents/demo/workspace/preview/docs/images/c.png"
+        stub.setJSON(
+            "GET",
+            "/api/agents/demo/workspace/file?path=docs%2Fguide.md",
+            metadataJSON(
+                path: "docs/guide.md",
+                name: "guide.md",
+                size: 256,
+                previewType: "markdown",
+                status: "ready",
+                content: "![c](images/c.png)"
+            )
+        )
+        stub.setSequence("POST", "/api/agents/demo/workspace/preview-ticket", [
+            ticketOutcome(ticket: "stale-ticket"),
+            ticketOutcome(ticket: "fresh-ticket"),
+        ])
+        stub.setSequence("GET", previewUrl, [
+            .json(#"{"error":{"code":"PREVIEW_TICKET_INVALID","message":"预览票据无效或已过期。","hint":"刷新文件预览页后重试。"}}"#, status: 401),
+            .response(status: 200, headers: ["Content-Type": "image/png"], body: Data([8, 9])),
+        ])
+        let model = WorkspaceFileModel(
+            connection: makeConnection(stub, session: session),
+            agentId: "demo",
+            path: "docs/guide.md"
+        )
+
+        await model.load()
+        #expect(model.markdownImageStates["docs/images/c.png"] == .failed(LoadFailure(
+            message: "预览票据无效或已过期。",
+            hint: "刷新文件预览页后重试。"
+        )))
+
+        await model.retryMarkdownImage(path: "docs/images/c.png")
+        #expect(model.markdownImageStates["docs/images/c.png"] == .loaded(Data([8, 9])))
+        #expect(stub.requests("POST", "/api/agents/demo/workspace/preview-ticket").count == 2)
+        let imageRequests = stub.requests("GET", previewUrl)
+        #expect(imageRequests.count == 2)
+        let retried = try #require(imageRequests.last)
+        #expect(retried.value(forHTTPHeaderField: "Cookie")?.contains("lime_preview=fresh-ticket") == true)
+    }
+
+    @Test func relativeMarkdownLinkResolvesToWorkspaceFilePreviewRoute() throws {
+        let url = try #require(WorkspaceMarkdownNavigation.url(
+            baseFilePath: "docs/guide.md",
+            destination: "notes/%E6%8C%87%E5%8D%97.md#part"
+        ))
+        guard case .openFile(let path) = WorkspaceMarkdownNavigation.action(for: url) else {
+            Issue.record("应解析为 workspace 文件链接")
+            return
+        }
+        #expect(path == "docs/notes/指南.md")
+
+        let app = makeApp(WorkspaceStub())
+        let home = try #require(app.home)
+        home.selectedTab = .agents
+        home.agentsPath = [.detail(agentId: "demo", agentName: "演示 Agent")]
+        home.openWorkspaceFile(agentId: "demo", agentName: "演示 Agent", path: path)
+        #expect(home.agentsPath.last == .file(
+            agentId: "demo",
+            agentName: "演示 Agent",
+            path: "docs/notes/指南.md"
+        ))
+    }
+
+    @Test func markdownFileShowsLoadingStateUntilMetadataArrives() async throws {
+        let stub = WorkspaceStub()
+        stub.set("GET", "/api/agents/demo/workspace/file?path=docs%2Fguide.md", .pending)
+        let model = WorkspaceFileModel(
+            connection: makeConnection(stub),
+            agentId: "demo",
+            path: "docs/guide.md"
+        )
+
+        #expect(model.state == .loading)
+        let task = Task { await model.load() }
+        await stub.server.waitForRequestCount(1)
+        #expect(model.state == .loading)
+        task.cancel()
+        await task.value
+    }
+
+    @Test func markdownImageShowsLoadingStateWhileFetching() async throws {
+        let stub = WorkspaceStub()
+        let previewUrl = "/api/agents/demo/workspace/preview/docs/images/a.png"
+        stub.setJSON(
+            "GET",
+            "/api/agents/demo/workspace/file?path=docs%2Fguide.md",
+            metadataJSON(
+                path: "docs/guide.md",
+                name: "guide.md",
+                size: 256,
+                previewType: "markdown",
+                status: "ready",
+                content: "![a](images/a.png)"
+            )
+        )
+        stub.set("POST", "/api/agents/demo/workspace/preview-ticket", ticketOutcome(ticket: "ticket"))
+        stub.set("GET", previewUrl, .pending)
+        let model = WorkspaceFileModel(
+            connection: makeConnection(stub),
+            agentId: "demo",
+            path: "docs/guide.md"
+        )
+
+        let task = Task { await model.load() }
+        await stub.server.waitForRequestCount(3)
+        guard case .loaded = model.state else {
+            Issue.record("图片加载中应已展示 Markdown 文档")
+            task.cancel()
+            await task.value
+            return
+        }
+        #expect(model.markdownImageStates["docs/images/a.png"] == .loading)
+        #expect(model.markdownImageState(for: WorkspaceMarkdownImage(
+            path: "docs/images/a.png",
+            previewUrl: previewUrl
+        )) == .loading)
+        task.cancel()
+        await task.value
     }
 
     @Test func presentationLabelsIconsAndSizes() {

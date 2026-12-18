@@ -26,6 +26,7 @@ enum MarkdownInlineRenderer {
         let isStrikethrough: Bool
         let isCode: Bool
         let linkURL: URL?
+        let resolveLink: (String) -> URL?
         let scale: CGFloat
 
         init(
@@ -36,6 +37,9 @@ enum MarkdownInlineRenderer {
             isStrikethrough: Bool = false,
             isCode: Bool = false,
             linkURL: URL? = nil,
+            resolveLink: @escaping (String) -> URL? = {
+                MarkdownLinkPolicy.externalURL(for: $0)
+            },
             scale: CGFloat = 1
         ) {
             self.fontSize = fontSize
@@ -45,6 +49,7 @@ enum MarkdownInlineRenderer {
             self.isStrikethrough = isStrikethrough
             self.isCode = isCode
             self.linkURL = linkURL
+            self.resolveLink = resolveLink
             self.scale = scale
         }
 
@@ -63,6 +68,7 @@ enum MarkdownInlineRenderer {
                 isStrikethrough: isStrikethrough ?? self.isStrikethrough,
                 isCode: isCode ?? self.isCode,
                 linkURL: linkURL ?? self.linkURL,
+                resolveLink: resolveLink,
                 scale: scale
             )
         }
@@ -97,11 +103,30 @@ enum MarkdownInlineRenderer {
             case .strikethrough(let children):
                 append(children, to: &result, style: style.overriding(isStrikethrough: true))
             case .link(let text, let destination):
-                let linkURL = MarkdownLinkPolicy.externalURL(for: destination)
+                let linkURL = style.resolveLink(destination)
                 let linkStyle = linkURL.map { style.overriding(linkURL: $0) } ?? style
                 append(text, to: &result, style: linkStyle)
+            case .image(let alt, let source):
+                appendText("![\(plainText(for: alt))](\(source))", to: &result, style: style)
             }
         }
+    }
+
+    private static func plainText(for inlines: [MarkdownInline]) -> String {
+        var result = ""
+        for inline in inlines {
+            switch inline {
+            case .text(let text), .code(let text):
+                result.append(text)
+            case .softBreak, .hardBreak:
+                result.append("\n")
+            case .emphasis(let children), .strong(let children), .strikethrough(let children):
+                result.append(plainText(for: children))
+            case .link(let text, _), .image(let text, _):
+                result.append(plainText(for: text))
+            }
+        }
+        return result
     }
 
     private static func appendText(

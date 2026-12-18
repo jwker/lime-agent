@@ -4,6 +4,7 @@ struct MarkdownParserEngine {
     let lines: [String]
     let depth: Int
     let allowBlockquotes: Bool
+    let parseImages: Bool
     var index = 0
 
     mutating func parseDocument() throws -> [MarkdownBlock] {
@@ -47,7 +48,7 @@ struct MarkdownParserEngine {
         index += 1
         let inline = info.content.isEmpty
             ? []
-            : try MarkdownInlineParser.parse(info.content, depth: 0)
+            : try MarkdownInlineParser.parse(info.content, depth: 0, allowsImages: parseImages)
         return .heading(level: info.level, content: inline)
     }
 
@@ -94,7 +95,8 @@ struct MarkdownParserEngine {
         var innerEngine = MarkdownParserEngine(
             lines: quoteLines,
             depth: depth + 1,
-            allowBlockquotes: false
+            allowBlockquotes: false,
+            parseImages: parseImages
         )
         let inner = try innerEngine.parseDocument()
         return .blockquote(inner)
@@ -214,7 +216,7 @@ struct MarkdownParserEngine {
         let contentText = contentSource.joined(separator: "\n")
         let content = contentText.isEmpty
             ? []
-            : try MarkdownInlineParser.parse(contentText, depth: 0)
+            : try MarkdownInlineParser.parse(contentText, depth: 0, allowsImages: parseImages)
 
         var children: [MarkdownBlock] = []
         if !nestedLines.isEmpty {
@@ -226,7 +228,8 @@ struct MarkdownParserEngine {
             var nestedEngine = MarkdownParserEngine(
                 lines: dedented,
                 depth: depth + 1,
-                allowBlockquotes: allowBlockquotes
+                allowBlockquotes: allowBlockquotes,
+                parseImages: parseImages
             )
             children = try nestedEngine.parseDocument()
         }
@@ -245,7 +248,7 @@ struct MarkdownParserEngine {
         let text = collected.joined(separator: "\n")
         let inline = text.isEmpty
             ? []
-            : try MarkdownInlineParser.parse(text, depth: 0)
+            : try MarkdownInlineParser.parse(text, depth: 0, allowsImages: parseImages)
         return .paragraph(inline)
     }
 

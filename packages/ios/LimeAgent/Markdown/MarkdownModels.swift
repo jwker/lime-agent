@@ -17,6 +17,7 @@ indirect enum MarkdownInline: Equatable, Sendable {
     case strong([MarkdownInline])
     case strikethrough([MarkdownInline])
     case link(text: [MarkdownInline], destination: String)
+    case image(alt: [MarkdownInline], source: String)
 }
 
 indirect enum MarkdownBlock: Equatable, Sendable {

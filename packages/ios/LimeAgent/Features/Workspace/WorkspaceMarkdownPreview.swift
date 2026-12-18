@@ -1,0 +1,198 @@
+import SwiftUI
+import UIKit
+
+struct WorkspaceMarkdownPreview: View {
+    let agentId: String
+    let agentName: String
+    let metadata: WorkspaceFileMetadata
+    let content: String
+    let model: WorkspaceFileModel
+    let home: HomeModel
+
+    var body: some View {
+        MarkdownView(
+            text: content,
+            options: MarkdownRenderOptions(
+                parseImages: true,
+                resolveLink: { destination in
+                    WorkspaceMarkdownNavigation.url(
+                        baseFilePath: metadata.path,
+                        destination: destination
+                    )
+                },
+                imageBuilder: { source in
+                    AnyView(WorkspaceMarkdownImageView(
+                        model: model,
+                        baseFilePath: metadata.path,
+                        agentId: agentId,
+                        source: source,
+                        home: home
+                    ))
+                },
+                onOpenURL: { url in
+                    switch WorkspaceMarkdownNavigation.action(for: url) {
+                    case .openFile(let path):
+                        home.openWorkspaceFile(
+                            agentId: agentId,
+                            agentName: agentName,
+                            path: path
+                        )
+                        return true
+                    case .openExternal(let externalURL):
+                        UIApplication.shared.open(
+                            externalURL,
+                            options: [:],
+                            completionHandler: nil
+                        )
+                        return true
+                    case .ignore:
+                        return false
+                    }
+                }
+            )
+        )
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .limeGlassCard(cornerRadius: 22)
+    }
+}
+
+private struct WorkspaceMarkdownImageView: View {
+    let model: WorkspaceFileModel
+    let baseFilePath: String
+    let agentId: String
+    let source: String
+    let home: HomeModel
+
+    var body: some View {
+        if let target = WorkspaceMarkdownResolver.resolveImage(
+            baseFilePath: baseFilePath,
+            source: source,
+            agentId: agentId
+        ) {
+            targetContent(target)
+        } else {
+            placeholder(
+                icon: "photo",
+                title: "无法显示此图片",
+                detail: "仅支持加载 workspace 内的相对图片。"
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func targetContent(_ target: WorkspaceMarkdownImage) -> some View {
+        switch model.markdownImageState(for: target) {
+        case .loading, .idle:
+            loadingPlaceholder
+        case .loaded(let data):
+            loadedImage(target, data: data)
+        case .failed(let failure):
+            failurePlaceholder(target, failure: failure)
+        }
+    }
+
+    private var loadingPlaceholder: some View {
+        HStack(spacing: 8) {
+            ProgressView()
+                .controlSize(.small)
+            Text("正在加载图片…")
+                .font(.system(size: 12.5))
+                .foregroundStyle(LimeTheme.ink2)
+        }
+        .frame(maxWidth: .infinity, minHeight: 84)
+        .background(placeholderBackground)
+    }
+
+    @ViewBuilder
+    private func loadedImage(_ target: WorkspaceMarkdownImage, data: Data) -> some View {
+        switch WorkspaceImagePayload.decode(
+            data: data,
+            isSVG: WorkspacePresentation.isSVGPath(target.path)
+        ) {
+        case .svg(let svgData):
+            SVGPreviewView(data: svgData)
+                .frame(maxWidth: .infinity)
+                .frame(height: 220)
+                .background(placeholderBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        case .raster(let image):
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: .infinity, maxHeight: 320)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        case nil:
+            decodeFailure(target)
+        }
+    }
+
+    private func failurePlaceholder(
+        _ target: WorkspaceMarkdownImage,
+        failure: LoadFailure
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            AgentActionErrorView(failure: failure)
+            retryButton(target)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func decodeFailure(_ target: WorkspaceMarkdownImage) -> some View {
+        VStack(spacing: 8) {
+            placeholder(
+                icon: "photo.badge.exclamationmark",
+                title: "无法显示图片",
+                detail: "图片数据无法解码，请重试。"
+            )
+            retryButton(target)
+        }
+    }
+
+    private func retryButton(_ target: WorkspaceMarkdownImage) -> some View {
+        Button {
+            home.launch { await model.retryMarkdownImage(path: target.path) }
+        } label: {
+            Text("重试")
+                .font(.system(size: 12.5, weight: .semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+        }
+        .buttonStyle(.glass)
+        .controlSize(.small)
+        .tint(LimeTheme.ink)
+        .accessibilityLabel("重试加载图片")
+    }
+
+    private func placeholder(
+        icon: String,
+        title: String,
+        detail: String
+    ) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: icon)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(LimeTheme.ink2)
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(LimeTheme.ink)
+            Text(detail)
+                .font(.system(size: 11.5))
+                .foregroundStyle(LimeTheme.ink2)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity)
+        .background(placeholderBackground)
+    }
+
+    private var placeholderBackground: some View {
+        RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .fill(LimeTheme.fieldBackground)
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(LimeTheme.line, lineWidth: 1)
+            )
+    }
+}

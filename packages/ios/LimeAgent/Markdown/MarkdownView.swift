@@ -1,37 +1,63 @@
 import SwiftUI
 import UIKit
 
+struct MarkdownRenderOptions {
+    var parseImages = false
+    var resolveLink: (String) -> URL? = { MarkdownLinkPolicy.externalURL(for: $0) }
+    var imageBuilder: ((String) -> AnyView)?
+    var onOpenURL: ((URL) -> Bool)?
+}
+
 struct MarkdownView: View {
     let text: String
+    let options: MarkdownRenderOptions
 
     @State private var cache = MarkdownParseCache()
     @ScaledMetric(relativeTo: .body) private var bodyFontSize: CGFloat = 15
 
+    init(text: String) {
+        self.text = text
+        self.options = MarkdownRenderOptions()
+    }
+
+    init(text: String, options: MarkdownRenderOptions) {
+        self.text = text
+        self.options = options
+    }
+
     var body: some View {
-        MarkdownBlocksView(blocks: cache.blocks(for: text))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .textSelection(.enabled)
-            .environment(\.markdownScale, bodyFontSize / 15)
-            .environment(\.openURL, OpenURLAction { url in
-                guard MarkdownLinkPolicy.isAllowed(url) else { return .discarded }
-                Task { @MainActor in
-                    UIApplication.shared.open(url, options: [:], completionHandler: nil)
-                }
-                return .handled
-            })
+        MarkdownBlocksView(
+            blocks: cache.blocks(for: text, parseImages: options.parseImages),
+            options: options
+        )
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .textSelection(.enabled)
+        .environment(\.markdownScale, bodyFontSize / 15)
+        .environment(\.openURL, OpenURLAction { url in
+            if let onOpenURL = options.onOpenURL {
+                return onOpenURL(url) ? .handled : .discarded
+            }
+            guard MarkdownLinkPolicy.isAllowed(url) else { return .discarded }
+            Task { @MainActor in
+                UIApplication.shared.open(url, options: [:], completionHandler: nil)
+            }
+            return .handled
+        })
     }
 }
 
 final class MarkdownParseCache {
     private var cachedText: String?
+    private var cachedParseImages = false
     private var cachedBlocks: [MarkdownBlock] = []
 
-    func blocks(for text: String) -> [MarkdownBlock] {
-        if let cachedText, cachedText == text {
+    func blocks(for text: String, parseImages: Bool = false) -> [MarkdownBlock] {
+        if let cachedText, cachedText == text, cachedParseImages == parseImages {
             return cachedBlocks
         }
-        let blocks = MarkdownParser.parse(text)
+        let blocks = MarkdownParser.parse(text, parseImages: parseImages)
         cachedText = text
+        cachedParseImages = parseImages
         cachedBlocks = blocks
         return blocks
     }
@@ -50,6 +76,7 @@ extension EnvironmentValues {
 
 private struct MarkdownBlocksView: View {
     let blocks: [MarkdownBlock]
+    let options: MarkdownRenderOptions
     var textColor: Color = LimeTheme.ink
 
     var body: some View {
@@ -58,6 +85,7 @@ private struct MarkdownBlocksView: View {
                 MarkdownBlockView(
                     block: block,
                     textColor: textColor,
+                    options: options,
                     isFirst: index == 0,
                     isLast: index == blocks.count - 1
                 )
@@ -75,6 +103,7 @@ private struct MarkdownBlockLayout {
 private struct MarkdownBlockView: View {
     let block: MarkdownBlock
     let textColor: Color
+    let options: MarkdownRenderOptions
     let isFirst: Bool
     let isLast: Bool
 
@@ -88,13 +117,18 @@ private struct MarkdownBlockView: View {
     private var content: some View {
         switch block {
         case .heading(let level, let inline):
-            MarkdownHeadingView(level: level, content: inline, textColor: textColor)
+            MarkdownHeadingView(
+                level: level,
+                content: inline,
+                textColor: textColor,
+                options: options
+            )
         case .paragraph(let inline):
-            MarkdownParagraphView(content: inline, textColor: textColor)
+            MarkdownParagraphView(content: inline, textColor: textColor, options: options)
         case .list(let list):
-            MarkdownListView(list: list, textColor: textColor)
+            MarkdownListView(list: list, textColor: textColor, options: options)
         case .blockquote(let blocks):
-            MarkdownBlockquoteView(blocks: blocks, textColor: textColor)
+            MarkdownBlockquoteView(blocks: blocks, textColor: textColor, options: options)
         case .codeBlock(let codeBlock):
             MarkdownCodeBlockView(block: codeBlock)
         case .thematicBreak:
@@ -131,8 +165,7 @@ private struct MarkdownHeadingView: View {
     let level: Int
     let content: [MarkdownInline]
     let textColor: Color
-
-    @Environment(\.markdownScale) private var scale
+    let options: MarkdownRenderOptions
 
     private static let styles: [(size: CGFloat, weight: Font.Weight)] = [
         (22, .bold),
@@ -145,40 +178,106 @@ private struct MarkdownHeadingView: View {
 
     var body: some View {
         let style = Self.styles[min(max(level, 1), 6) - 1]
-        Text(
-            MarkdownInlineRenderer.attributedString(
-                for: content,
-                style: MarkdownInlineRenderer.Style(
-                    fontSize: style.size,
-                    weight: style.weight,
-                    color: textColor,
-                    scale: scale
-                )
-            )
+        MarkdownInlineFlowView(
+            content: content,
+            fontSize: style.size,
+            weight: style.weight,
+            textColor: textColor,
+            lineSpacing: 2,
+            options: options
         )
-        .lineSpacing(2)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
 private struct MarkdownParagraphView: View {
     let content: [MarkdownInline]
     let textColor: Color
+    let options: MarkdownRenderOptions
+
+    var body: some View {
+        MarkdownInlineFlowView(
+            content: content,
+            fontSize: MarkdownInlineRenderer.Style.bodyFontSize,
+            weight: .regular,
+            textColor: textColor,
+            lineSpacing: 5,
+            options: options
+        )
+    }
+}
+
+private enum MarkdownInlineSegment {
+    case text([MarkdownInline])
+    case image(alt: [MarkdownInline], source: String)
+}
+
+private struct MarkdownInlineFlowView: View {
+    let content: [MarkdownInline]
+    let fontSize: CGFloat
+    let weight: Font.Weight
+    let textColor: Color
+    let lineSpacing: CGFloat
+    let options: MarkdownRenderOptions
 
     @Environment(\.markdownScale) private var scale
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
+                segmentView(segment)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var segments: [MarkdownInlineSegment] {
+        var result: [MarkdownInlineSegment] = []
+        var buffer: [MarkdownInline] = []
+        for inline in content {
+            if case .image(let alt, let source) = inline {
+                if !buffer.isEmpty {
+                    result.append(.text(buffer))
+                    buffer = []
+                }
+                result.append(.image(alt: alt, source: source))
+            } else {
+                buffer.append(inline)
+            }
+        }
+        if !buffer.isEmpty {
+            result.append(.text(buffer))
+        }
+        return result
+    }
+
+    @ViewBuilder
+    private func segmentView(_ segment: MarkdownInlineSegment) -> some View {
+        switch segment {
+        case .text(let inlines):
+            textView(inlines)
+        case .image(let alt, let source):
+            if let imageBuilder = options.imageBuilder {
+                imageBuilder(source)
+            } else {
+                textView([.image(alt: alt, source: source)])
+            }
+        }
+    }
+
+    private func textView(_ inlines: [MarkdownInline]) -> some View {
         Text(
             MarkdownInlineRenderer.attributedString(
-                for: content,
+                for: inlines,
                 style: MarkdownInlineRenderer.Style(
-                    fontSize: MarkdownInlineRenderer.Style.bodyFontSize,
+                    fontSize: fontSize,
+                    weight: weight,
                     color: textColor,
+                    resolveLink: options.resolveLink,
                     scale: scale
                 )
             )
         )
-        .lineSpacing(5)
+        .lineSpacing(lineSpacing)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -186,6 +285,7 @@ private struct MarkdownParagraphView: View {
 private struct MarkdownListView: View {
     let list: MarkdownList
     let textColor: Color
+    let options: MarkdownRenderOptions
 
     @Environment(\.markdownScale) private var scale
 
@@ -199,23 +299,23 @@ private struct MarkdownListView: View {
                             .foregroundStyle(textColor)
                             .frame(minWidth: 14 * scale, alignment: .leading)
 
-                        Text(
-                            MarkdownInlineRenderer.attributedString(
-                                for: item.content,
-                                style: MarkdownInlineRenderer.Style(
-                                    fontSize: MarkdownInlineRenderer.Style.bodyFontSize,
-                                    color: textColor,
-                                    scale: scale
-                                )
-                            )
+                        MarkdownInlineFlowView(
+                            content: item.content,
+                            fontSize: MarkdownInlineRenderer.Style.bodyFontSize,
+                            weight: .regular,
+                            textColor: textColor,
+                            lineSpacing: 5,
+                            options: options
                         )
-                        .lineSpacing(5)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
                     if !item.children.isEmpty {
-                        MarkdownBlocksView(blocks: item.children, textColor: textColor)
-                            .padding(.leading, 19 * scale)
+                        MarkdownBlocksView(
+                            blocks: item.children,
+                            options: options,
+                            textColor: textColor
+                        )
+                        .padding(.leading, 19 * scale)
                     }
                 }
             }
@@ -235,9 +335,10 @@ private struct MarkdownListView: View {
 private struct MarkdownBlockquoteView: View {
     let blocks: [MarkdownBlock]
     let textColor: Color
+    let options: MarkdownRenderOptions
 
     var body: some View {
-        MarkdownBlocksView(blocks: blocks, textColor: textColor)
+        MarkdownBlocksView(blocks: blocks, options: options, textColor: textColor)
             .padding(.leading, 12)
             .overlay(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 1.5)

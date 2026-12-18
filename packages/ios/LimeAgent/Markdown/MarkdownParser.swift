@@ -1,7 +1,7 @@
 import Foundation
 
 enum MarkdownParser {
-    static func parse(_ text: String) -> [MarkdownBlock] {
+    static func parse(_ text: String, parseImages: Bool = false) -> [MarkdownBlock] {
         let normalized = normalizeLineEndings(text)
         do {
             let lines = normalized
@@ -10,7 +10,8 @@ enum MarkdownParser {
             var engine = MarkdownParserEngine(
                 lines: lines,
                 depth: 0,
-                allowBlockquotes: true
+                allowBlockquotes: true,
+                parseImages: parseImages
             )
             return try engine.parseDocument()
         } catch {
