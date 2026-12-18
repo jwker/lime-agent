@@ -1,0 +1,529 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		01F69A1654783A82ADFA016F /* AppModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2522710AAA64DACEA6ADAE4F /* AppModelTests.swift */; };
+		1A7DC6B331DF3C50DA8480FC /* LimeAgentApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 445A62EF08B024C0CF294688 /* LimeAgentApp.swift */; };
+		34510054F1B2B5CA4D5FAF8B /* LimeClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00AB8666B8179F917C310C9 /* LimeClientTests.swift */; };
+		4669670811A8776AB5F90DF0 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D62F6C41975FF4E13AE99CF /* RootView.swift */; };
+		500FFF474573D4D48EE7B962 /* LimeTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAFD2D16FBAC9B6554DA2B12 /* LimeTheme.swift */; };
+		5AEC5675431EC55D3FEBADFE /* CredentialStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CA40E373BD548BC83EADE85 /* CredentialStoreTests.swift */; };
+		6BE87A583BB76775BA4C74BC /* LimeClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E3283E3228661C4C80D57C4 /* LimeClient.swift */; };
+		77ADEFBE9AD4367238FA66F0 /* LoginModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE2644F35260471BED378AA2 /* LoginModelTests.swift */; };
+		81CC04314D98E06CA4CBAC64 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F0A906DD65D4523EF345BAC /* AppModel.swift */; };
+		942C296EE889E03B8F4C908B /* ServerAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57C653BCA4F2AF542B57CC9A /* ServerAddress.swift */; };
+		948DE8EC6A6CD3B203F6FD9E /* LoginModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2D96865F1D632939A68B858 /* LoginModel.swift */; };
+		995FBE00A6A479AFC7492492 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B0CBF9D94D790579C9F9C0C /* LoginView.swift */; };
+		A321359F7FFBEB2AFFC50170 /* LimeError.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC74EECAC77C5A3D917696AE /* LimeError.swift */; };
+		B55D8F5204E8C513C5DE5841 /* KeychainTokenStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69E3EE2C7F298C2B216798C9 /* KeychainTokenStore.swift */; };
+		C1FD2FAD6C6D6C6DFB9781E5 /* ServerAddressStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5FDC4B9353F78995F31C49D /* ServerAddressStore.swift */; };
+		D75E1912101D14BA16CAC04F /* ServerAddressTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B12546DC358FBF12388E833B /* ServerAddressTests.swift */; };
+		E8EFA807E514D69CBDFC560D /* URLProtocolStub.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6459BAC4EE21DAD71B90DB49 /* URLProtocolStub.swift */; };
+		EC83F6DECC1EC75AA53421B3 /* TokenStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AADA5CD396C57B991A1FC68 /* TokenStore.swift */; };
+		EED18001C6B0EC62F207AA8A /* ConnectedPlaceholderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E33AF79632CB729A6B506F38 /* ConnectedPlaceholderView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		38594FC642EC91DF094B7FBA /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1482D92759AFB031E3C791B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 6A26BA07C818CDA1E20C06BF;
+			remoteInfo = LimeAgent;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		0E3283E3228661C4C80D57C4 /* LimeClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LimeClient.swift; sourceTree = "<group>"; };
+		2522710AAA64DACEA6ADAE4F /* AppModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModelTests.swift; sourceTree = "<group>"; };
+		3C0E67E3ECFC8093B5BCE8BE /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		445A62EF08B024C0CF294688 /* LimeAgentApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LimeAgentApp.swift; sourceTree = "<group>"; };
+		4F0A906DD65D4523EF345BAC /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		57C653BCA4F2AF542B57CC9A /* ServerAddress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerAddress.swift; sourceTree = "<group>"; };
+		6459BAC4EE21DAD71B90DB49 /* URLProtocolStub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = URLProtocolStub.swift; sourceTree = "<group>"; };
+		69E3EE2C7F298C2B216798C9 /* KeychainTokenStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainTokenStore.swift; sourceTree = "<group>"; };
+		6AADA5CD396C57B991A1FC68 /* TokenStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TokenStore.swift; sourceTree = "<group>"; };
+		7B0CBF9D94D790579C9F9C0C /* LoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginView.swift; sourceTree = "<group>"; };
+		7CA40E373BD548BC83EADE85 /* CredentialStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialStoreTests.swift; sourceTree = "<group>"; };
+		9D62F6C41975FF4E13AE99CF /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		A00AB8666B8179F917C310C9 /* LimeClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LimeClientTests.swift; sourceTree = "<group>"; };
+		B12546DC358FBF12388E833B /* ServerAddressTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerAddressTests.swift; sourceTree = "<group>"; };
+		BC74EECAC77C5A3D917696AE /* LimeError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LimeError.swift; sourceTree = "<group>"; };
+		C9AFEE9B027BBC0F6C1DC148 /* LimeAgent.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = LimeAgent.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D5FDC4B9353F78995F31C49D /* ServerAddressStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerAddressStore.swift; sourceTree = "<group>"; };
+		DF8563767D696A9B44A7AD1A /* LimeAgentTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = LimeAgentTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		E33AF79632CB729A6B506F38 /* ConnectedPlaceholderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectedPlaceholderView.swift; sourceTree = "<group>"; };
+		EE2644F35260471BED378AA2 /* LoginModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginModelTests.swift; sourceTree = "<group>"; };
+		F2D96865F1D632939A68B858 /* LoginModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginModel.swift; sourceTree = "<group>"; };
+		FAFD2D16FBAC9B6554DA2B12 /* LimeTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LimeTheme.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		0C1BB0539A05E3F6DA4E2721 /* Networking */ = {
+			isa = PBXGroup;
+			children = (
+				0E3283E3228661C4C80D57C4 /* LimeClient.swift */,
+				BC74EECAC77C5A3D917696AE /* LimeError.swift */,
+				57C653BCA4F2AF542B57CC9A /* ServerAddress.swift */,
+			);
+			path = Networking;
+			sourceTree = "<group>";
+		};
+		0E98B8B653E272C5A8B00DE0 /* Design */ = {
+			isa = PBXGroup;
+			children = (
+				FAFD2D16FBAC9B6554DA2B12 /* LimeTheme.swift */,
+			);
+			path = Design;
+			sourceTree = "<group>";
+		};
+		138B5D044E49301B763884F4 /* Auth */ = {
+			isa = PBXGroup;
+			children = (
+				69E3EE2C7F298C2B216798C9 /* KeychainTokenStore.swift */,
+				D5FDC4B9353F78995F31C49D /* ServerAddressStore.swift */,
+				6AADA5CD396C57B991A1FC68 /* TokenStore.swift */,
+			);
+			path = Auth;
+			sourceTree = "<group>";
+		};
+		192E2227560E5D4A2992EC88 = {
+			isa = PBXGroup;
+			children = (
+				6DE8045B938F5C9B2978CBF3 /* LimeAgent */,
+				A1AAC0D8ED3E4FA455C74583 /* LimeAgentTests */,
+				ECE054DC2DF23B3519090194 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		5F495A31C80055BE425E81AD /* Home */ = {
+			isa = PBXGroup;
+			children = (
+				E33AF79632CB729A6B506F38 /* ConnectedPlaceholderView.swift */,
+			);
+			path = Home;
+			sourceTree = "<group>";
+		};
+		63893E2A93EC7A460390896B /* Login */ = {
+			isa = PBXGroup;
+			children = (
+				F2D96865F1D632939A68B858 /* LoginModel.swift */,
+				7B0CBF9D94D790579C9F9C0C /* LoginView.swift */,
+			);
+			path = Login;
+			sourceTree = "<group>";
+		};
+		6DE8045B938F5C9B2978CBF3 /* LimeAgent */ = {
+			isa = PBXGroup;
+			children = (
+				3C0E67E3ECFC8093B5BCE8BE /* Info.plist */,
+				445A62EF08B024C0CF294688 /* LimeAgentApp.swift */,
+				C956C0E6C29C13333BA35B74 /* App */,
+				138B5D044E49301B763884F4 /* Auth */,
+				0E98B8B653E272C5A8B00DE0 /* Design */,
+				743E44746F7A75BFA8BA195E /* Features */,
+				0C1BB0539A05E3F6DA4E2721 /* Networking */,
+			);
+			path = LimeAgent;
+			sourceTree = "<group>";
+		};
+		743E44746F7A75BFA8BA195E /* Features */ = {
+			isa = PBXGroup;
+			children = (
+				5F495A31C80055BE425E81AD /* Home */,
+				63893E2A93EC7A460390896B /* Login */,
+			);
+			path = Features;
+			sourceTree = "<group>";
+		};
+		A1AAC0D8ED3E4FA455C74583 /* LimeAgentTests */ = {
+			isa = PBXGroup;
+			children = (
+				2522710AAA64DACEA6ADAE4F /* AppModelTests.swift */,
+				7CA40E373BD548BC83EADE85 /* CredentialStoreTests.swift */,
+				A00AB8666B8179F917C310C9 /* LimeClientTests.swift */,
+				EE2644F35260471BED378AA2 /* LoginModelTests.swift */,
+				B12546DC358FBF12388E833B /* ServerAddressTests.swift */,
+				6459BAC4EE21DAD71B90DB49 /* URLProtocolStub.swift */,
+			);
+			path = LimeAgentTests;
+			sourceTree = "<group>";
+		};
+		C956C0E6C29C13333BA35B74 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				4F0A906DD65D4523EF345BAC /* AppModel.swift */,
+				9D62F6C41975FF4E13AE99CF /* RootView.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		ECE054DC2DF23B3519090194 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				C9AFEE9B027BBC0F6C1DC148 /* LimeAgent.app */,
+				DF8563767D696A9B44A7AD1A /* LimeAgentTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		2F449A6C889F325A48E9591D /* LimeAgentTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A04179074E9E25BE1F5ACD29 /* Build configuration list for PBXNativeTarget "LimeAgentTests" */;
+			buildPhases = (
+				0F6C29B57E6620540203C0FB /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				74C120CF32F191411EE2FF2C /* PBXTargetDependency */,
+			);
+			name = LimeAgentTests;
+			packageProductDependencies = (
+			);
+			productName = LimeAgentTests;
+			productReference = DF8563767D696A9B44A7AD1A /* LimeAgentTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		6A26BA07C818CDA1E20C06BF /* LimeAgent */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8468364E934F3BE82DB44F50 /* Build configuration list for PBXNativeTarget "LimeAgent" */;
+			buildPhases = (
+				923263569F6E129866AD5476 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = LimeAgent;
+			packageProductDependencies = (
+			);
+			productName = LimeAgent;
+			productReference = C9AFEE9B027BBC0F6C1DC148 /* LimeAgent.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A1482D92759AFB031E3C791B /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 2730;
+				TargetAttributes = {
+					2F449A6C889F325A48E9591D = {
+						DevelopmentTeam = 35FZY67FQU;
+						ProvisioningStyle = Automatic;
+					};
+					6A26BA07C818CDA1E20C06BF = {
+						DevelopmentTeam = 35FZY67FQU;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 859A75D04EFB9057327A605D /* Build configuration list for PBXProject "LimeAgent" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 192E2227560E5D4A2992EC88;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = ECE054DC2DF23B3519090194 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				6A26BA07C818CDA1E20C06BF /* LimeAgent */,
+				2F449A6C889F325A48E9591D /* LimeAgentTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		0F6C29B57E6620540203C0FB /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				01F69A1654783A82ADFA016F /* AppModelTests.swift in Sources */,
+				5AEC5675431EC55D3FEBADFE /* CredentialStoreTests.swift in Sources */,
+				34510054F1B2B5CA4D5FAF8B /* LimeClientTests.swift in Sources */,
+				77ADEFBE9AD4367238FA66F0 /* LoginModelTests.swift in Sources */,
+				D75E1912101D14BA16CAC04F /* ServerAddressTests.swift in Sources */,
+				E8EFA807E514D69CBDFC560D /* URLProtocolStub.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		923263569F6E129866AD5476 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				81CC04314D98E06CA4CBAC64 /* AppModel.swift in Sources */,
+				EED18001C6B0EC62F207AA8A /* ConnectedPlaceholderView.swift in Sources */,
+				B55D8F5204E8C513C5DE5841 /* KeychainTokenStore.swift in Sources */,
+				1A7DC6B331DF3C50DA8480FC /* LimeAgentApp.swift in Sources */,
+				6BE87A583BB76775BA4C74BC /* LimeClient.swift in Sources */,
+				A321359F7FFBEB2AFFC50170 /* LimeError.swift in Sources */,
+				500FFF474573D4D48EE7B962 /* LimeTheme.swift in Sources */,
+				948DE8EC6A6CD3B203F6FD9E /* LoginModel.swift in Sources */,
+				995FBE00A6A479AFC7492492 /* LoginView.swift in Sources */,
+				4669670811A8776AB5F90DF0 /* RootView.swift in Sources */,
+				942C296EE889E03B8F4C908B /* ServerAddress.swift in Sources */,
+				C1FD2FAD6C6D6C6DFB9781E5 /* ServerAddressStore.swift in Sources */,
+				EC83F6DECC1EC75AA53421B3 /* TokenStore.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		74C120CF32F191411EE2FF2C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 6A26BA07C818CDA1E20C06BF /* LimeAgent */;
+			targetProxy = 38594FC642EC91DF094B7FBA /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0E566644F2AD418D0FAE3BE9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = LimeAgent/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.jiangweiku.lime-agent";
+				PRODUCT_NAME = LimeAgent;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		2BED72A7D87EAF382F5C9787 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 35FZY67FQU;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		ABADD666D011AA1488DC81F3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 35FZY67FQU;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		B7977B31EFB62C8BBB1F51D0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = LimeAgent/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.jiangweiku.lime-agent";
+				PRODUCT_NAME = LimeAgent;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		EC9D1C0BA95938A572BFF9BD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "com.jiangweiku.lime-agent.tests";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/LimeAgent.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/LimeAgent";
+			};
+			name = Debug;
+		};
+		F8F424639654FEF8B59128C1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "com.jiangweiku.lime-agent.tests";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/LimeAgent.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/LimeAgent";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		8468364E934F3BE82DB44F50 /* Build configuration list for PBXNativeTarget "LimeAgent" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B7977B31EFB62C8BBB1F51D0 /* Debug */,
+				0E566644F2AD418D0FAE3BE9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		859A75D04EFB9057327A605D /* Build configuration list for PBXProject "LimeAgent" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				ABADD666D011AA1488DC81F3 /* Debug */,
+				2BED72A7D87EAF382F5C9787 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		A04179074E9E25BE1F5ACD29 /* Build configuration list for PBXNativeTarget "LimeAgentTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EC9D1C0BA95938A572BFF9BD /* Debug */,
+				F8F424639654FEF8B59128C1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = A1482D92759AFB031E3C791B /* Project object */;
+}
