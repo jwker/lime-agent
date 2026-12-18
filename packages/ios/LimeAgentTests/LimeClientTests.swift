@@ -98,6 +98,50 @@ struct LimeClientTests {
         #expect(error?.userMessage == "无法连接服务器，请确认 lime serve 正在运行。")
     }
 
+    @Test func invokesUnauthorizedHandlerOn401Only() async throws {
+        actor Counter {
+            private(set) var value = 0
+            func increment() { value += 1 }
+        }
+
+        let counter = Counter()
+        let unauthorizedServer = StubServer(
+            json: #"{"error":{"code":"UNAUTHORIZED","message":"令牌已失效"}}"#,
+            status: 401
+        )
+        let unauthorizedClient = LimeClient(
+            baseURL: URL(string: "http://192.168.1.20:8787")!,
+            token: "secret-token",
+            session: unauthorizedServer.makeSession(),
+            onUnauthorized: { await counter.increment() }
+        )
+        _ = await capturedError { try await unauthorizedClient.verify() }
+        #expect(await counter.value == 1)
+
+        let badRequestServer = StubServer(
+            json: #"{"error":{"code":"BAD_REQUEST","message":"请求无效"}}"#,
+            status: 400
+        )
+        let badRequestClient = LimeClient(
+            baseURL: URL(string: "http://192.168.1.20:8787")!,
+            token: "secret-token",
+            session: badRequestServer.makeSession(),
+            onUnauthorized: { await counter.increment() }
+        )
+        _ = await capturedError { try await badRequestClient.verify() }
+        #expect(await counter.value == 1)
+
+        let successServer = StubServer(json: #"{"ok":true}"#)
+        let successClient = LimeClient(
+            baseURL: URL(string: "http://192.168.1.20:8787")!,
+            token: "secret-token",
+            session: successServer.makeSession(),
+            onUnauthorized: { await counter.increment() }
+        )
+        try await successClient.verify()
+        #expect(await counter.value == 1)
+    }
+
     @Test func exposesUnifiedUserMessages() {
         #expect(LimeError.network.userMessage == "无法连接服务器，请确认 lime serve 正在运行。")
         #expect(LimeError.invalidResponse.userMessage == "服务器响应格式错误。")

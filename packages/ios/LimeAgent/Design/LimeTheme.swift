@@ -23,6 +23,12 @@ enum LimeTheme {
     static let accent = dynamic(light: 0x161615, dark: 0xF4F3EE)
     static let accentForeground = dynamic(light: 0xFBFBFA, dark: 0x111110)
     static let danger = dynamic(light: 0xC23B34, dark: 0xFF6B60)
+    static let ok = dynamic(light: 0x2F7D4F, dark: 0x63C98A)
+    static let noticeBackground = dynamic(
+        light: 0xFBF3DB, lightAlpha: 0.78,
+        dark: 0x7A5200, darkAlpha: 0.28
+    )
+    static let noticeForeground = dynamic(light: 0x7A5200, dark: 0xF2C76A)
 
     static let badgeTop = dynamic(light: 0x2F2F2B, dark: 0xF4F3EE)
     static let badgeBottom = dynamic(light: 0x141413, dark: 0xD9D8D1)

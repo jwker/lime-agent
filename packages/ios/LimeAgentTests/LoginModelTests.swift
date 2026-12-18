@@ -5,35 +5,7 @@ import Testing
 @MainActor
 @Suite("LoginModel")
 struct LoginModelTests {
-    final class FakeTokenStore: TokenStore {
-        var stored: String?
-        var saveError: Error?
-        private(set) var readCalls = 0
-        private(set) var saveCalls: [String] = []
-        private(set) var deleteCalls = 0
 
-        func read() throws -> String? {
-            readCalls += 1
-            return stored
-        }
-
-        func save(_ token: String) throws {
-            if let saveError {
-                throw saveError
-            }
-            saveCalls.append(token)
-            stored = token
-        }
-
-        func delete() throws {
-            deleteCalls += 1
-            stored = nil
-        }
-    }
-
-    final class FakeAddressStore: ServerAddressStore {
-        var address: String?
-    }
 
     private struct SaveFailure: Error {}
 
@@ -54,7 +26,7 @@ struct LoginModelTests {
         let server = StubServer(json: #"{"ok":true}"#)
         let (model, tokenStore, addressStore) = makeModel(server: server)
         var authenticatedCount = 0
-        model.onAuthenticated = { authenticatedCount += 1 }
+        model.onAuthenticated = { _, _ in authenticatedCount += 1 }
         model.serverAddress = " 192.168.1.20:8787/ "
         model.token = " secret-token "
 
@@ -125,7 +97,7 @@ struct LoginModelTests {
         )
         let (model, tokenStore, addressStore) = makeModel(server: server)
         var authenticatedCount = 0
-        model.onAuthenticated = { authenticatedCount += 1 }
+        model.onAuthenticated = { _, _ in authenticatedCount += 1 }
         model.serverAddress = "192.168.1.20:8787"
         model.token = "bad-token"
 
@@ -177,7 +149,7 @@ struct LoginModelTests {
             addressStore: FakeAddressStore()
         )
         var authenticatedCount = 0
-        model.onAuthenticated = { authenticatedCount += 1 }
+        model.onAuthenticated = { _, _ in authenticatedCount += 1 }
         model.serverAddress = "192.168.1.20:8787"
         model.token = "secret-token"
 
@@ -191,11 +163,30 @@ struct LoginModelTests {
         #expect(model.isSubmitting == false)
     }
 
+    @Test func resetForLogoutShowsNoticeAndNextSubmitClearsIt() async {
+        let server = StubServer(json: #"{"ok":true}"#)
+        let (model, tokenStore, addressStore) = makeModel(server: server)
+        model.resetForLogout(serverAddress: "http://192.168.1.20:8787", notice: "登录已失效，请重新输入访问令牌。")
+
+        #expect(model.serverAddress == "http://192.168.1.20:8787")
+        #expect(model.token.isEmpty)
+        #expect(model.noticeMessage == "登录已失效，请重新输入访问令牌。")
+        #expect(model.errorMessage == nil)
+
+        model.token = "new-token"
+        await model.submit()
+
+        #expect(model.noticeMessage == nil)
+        #expect(model.errorMessage == nil)
+        #expect(tokenStore.stored == "new-token")
+        #expect(addressStore.address == "http://192.168.1.20:8787")
+    }
+
     @Test func retryAfterFailureClearsErrorAndSucceeds() async {
         let server = StubServer(outcome: .failure(URLError(.timedOut)))
         let (model, tokenStore, addressStore) = makeModel(server: server)
         var authenticatedCount = 0
-        model.onAuthenticated = { authenticatedCount += 1 }
+        model.onAuthenticated = { _, _ in authenticatedCount += 1 }
         model.serverAddress = "192.168.1.20:8787"
         model.token = "secret-token"
 

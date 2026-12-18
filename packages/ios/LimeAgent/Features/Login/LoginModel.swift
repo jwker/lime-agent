@@ -9,8 +9,9 @@ final class LoginModel {
     private(set) var isSubmitting = false
     private(set) var errorMessage: String?
     private(set) var errorHint: String?
+    private(set) var noticeMessage: String?
 
-    var onAuthenticated: (() -> Void)?
+    var onAuthenticated: ((_ serverAddress: String, _ token: String) -> Void)?
 
     private let tokenStore: TokenStore
     private let addressStore: ServerAddressStore
@@ -24,12 +25,22 @@ final class LoginModel {
         self.tokenStore = tokenStore
         self.addressStore = addressStore
         self.session = session
+        self.serverAddress = addressStore.address ?? ""
+    }
+
+    func resetForLogout(serverAddress: String, notice: String?) {
+        self.serverAddress = serverAddress
+        token = ""
+        errorMessage = nil
+        errorHint = nil
+        noticeMessage = notice
     }
 
     func submit() async {
         guard !isSubmitting else { return }
         errorMessage = nil
         errorHint = nil
+        noticeMessage = nil
 
         guard
             let normalizedAddress = ServerAddress.normalize(serverAddress),
@@ -63,7 +74,7 @@ final class LoginModel {
 
             addressStore.address = normalizedAddress
             token = ""
-            onAuthenticated?()
+            onAuthenticated?(normalizedAddress, trimmedToken)
         } catch is CancellationError {
             return
         } catch let error as LimeError {

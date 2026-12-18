@@ -126,6 +126,11 @@ struct LoginView: View {
             }
             .padding(.top, 13)
 
+            if let notice = model.noticeMessage {
+                noticeView(notice)
+                    .padding(.top, 12)
+            }
+
             if let errorMessage = model.errorMessage {
                 errorView(message: errorMessage, hint: model.errorHint)
                     .padding(.top, 12)
@@ -187,6 +192,28 @@ struct LoginView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(LimeTheme.glassEdge, lineWidth: 1)
         )
+    }
+
+    private func noticeView(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 13))
+                .foregroundStyle(LimeTheme.noticeForeground)
+                .padding(.top, 1)
+            Text(text)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(LimeTheme.noticeForeground)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(LimeTheme.noticeBackground)
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(text)
     }
 
     private func errorView(message: String, hint: String?) -> some View {

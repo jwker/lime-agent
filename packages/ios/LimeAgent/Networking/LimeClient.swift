@@ -4,11 +4,18 @@ struct LimeClient: Sendable {
     let baseURL: URL
     let token: String
     let session: URLSession
+    private let onUnauthorized: (@Sendable () async -> Void)?
 
-    init(baseURL: URL, token: String, session: URLSession = .shared) {
+    init(
+        baseURL: URL,
+        token: String,
+        session: URLSession = .shared,
+        onUnauthorized: (@Sendable () async -> Void)? = nil
+    ) {
         self.baseURL = baseURL
         self.token = token
         self.session = session
+        self.onUnauthorized = onUnauthorized
     }
 
     func verify() async throws {
@@ -43,6 +50,7 @@ struct LimeClient: Sendable {
             let hint = Self.nonEmpty(body?.hint)
             let code = Self.nonEmpty(body?.code)
             if httpResponse.statusCode == 401 {
+                await onUnauthorized?()
                 throw LimeError.unauthorized(message: message, hint: hint, code: code)
             }
             throw LimeError.server(status: httpResponse.statusCode, message: message, hint: hint, code: code)

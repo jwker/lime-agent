@@ -5,25 +5,7 @@ import Testing
 @MainActor
 @Suite("AppModel")
 struct AppModelTests {
-    final class FakeTokenStore: TokenStore {
-        var stored: String?
 
-        init(stored: String? = nil) {
-            self.stored = stored
-        }
-
-        func read() throws -> String? { stored }
-        func save(_ token: String) throws { stored = token }
-        func delete() throws { stored = nil }
-    }
-
-    final class FakeAddressStore: ServerAddressStore {
-        var address: String?
-
-        init(address: String? = nil) {
-            self.address = address
-        }
-    }
 
     @Test func noSavedCredentialsStartsAtLogin() {
         let model = AppModel(
@@ -90,6 +72,8 @@ struct AppModelTests {
         #expect(tokenStore.stored == "secret-token")
         #expect(addressStore.address == "http://192.168.1.20:8787")
         #expect(model.connectedServerAddress == "http://192.168.1.20:8787")
+        #expect(model.home?.connection.serverAddress == "http://192.168.1.20:8787")
+        #expect(model.home?.connection.state == .connected)
     }
 
     @Test func failedLoginStaysAtLogin() async {

@@ -8,7 +8,11 @@ struct RootView: View {
         case .login:
             LoginView(model: model.login)
         case .home:
-            ConnectedPlaceholderView(serverAddress: model.connectedServerAddress)
+            if let home = model.home {
+                HomeView(model: home)
+            } else {
+                LoginView(model: model.login)
+            }
         }
     }
 }
