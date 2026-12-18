@@ -41,6 +41,12 @@ struct HomeView: View {
                                         agentId: agentId,
                                         agentName: agentName
                                     )
+                                },
+                                onOpenFiles: {
+                                    model.showAgentFiles(
+                                        agentId: agentId,
+                                        agentName: agentName
+                                    )
                                 }
                             )
                             .id(route)
@@ -85,6 +91,21 @@ struct HomeView: View {
                         case .edit(let agentId):
                             AgentFormView(mode: .edit(agentId: agentId), home: model)
                                 .id(route)
+                        case .files(let agentId, let agentName):
+                            WorkspaceFilesView(
+                                agentId: agentId,
+                                agentName: agentName,
+                                home: model
+                            )
+                            .id(route)
+                        case .file(let agentId, let agentName, let path):
+                            WorkspaceFilePreviewView(
+                                agentId: agentId,
+                                agentName: agentName,
+                                path: path,
+                                home: model
+                            )
+                            .id(route)
                         }
                     }
                 }

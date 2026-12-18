@@ -60,6 +60,70 @@ struct LimeClient: Sendable {
         return try Self.decodeAgentDetail(from: data)
     }
 
+    func fetchWorkspaceTree(agentId: String, path: String = "") async throws -> WorkspaceTreeResponse {
+        let queryItems = path.isEmpty ? [] : [URLQueryItem(name: "path", value: path)]
+        let data = try await getData(
+            path: workspacePath(agentId: agentId, endpoint: "tree"),
+            queryItems: queryItems,
+            percentEncodePath: true
+        )
+        do {
+            return try JSONDecoder().decode(WorkspaceTreeResponse.self, from: data)
+        } catch {
+            throw LimeError.invalidResponse
+        }
+    }
+
+    func fetchWorkspaceFile(agentId: String, path: String) async throws -> WorkspaceFileMetadata {
+        let data = try await getData(
+            path: workspacePath(agentId: agentId, endpoint: "file"),
+            queryItems: [URLQueryItem(name: "path", value: path)],
+            percentEncodePath: true
+        )
+        do {
+            return try JSONDecoder().decode(WorkspaceFileMetadata.self, from: data)
+        } catch {
+            throw LimeError.invalidResponse
+        }
+    }
+
+    func fetchPreviewTicket(agentId: String) async throws -> PreviewTicketResponse {
+        var request = URLRequest(
+            url: makeURL(
+                percentEncodedPath: workspacePath(agentId: agentId, endpoint: "preview-ticket"),
+                queryItems: []
+            )
+        )
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await performData(request, triggersLogout: true)
+        let decoded: PreviewTicketResponse
+        do {
+            decoded = try JSONDecoder().decode(PreviewTicketResponse.self, from: data)
+        } catch {
+            throw LimeError.invalidResponse
+        }
+        try storePreviewCookie(
+            from: response,
+            agentId: agentId,
+            expiresAt: decoded.expiresAt
+        )
+        return decoded
+    }
+
+    func fetchWorkspacePreviewImage(previewUrl: String) async throws -> Data {
+        guard let url = resolvePreviewURL(previewUrl) else {
+            throw LimeError.invalidResponse
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        if let cookieHeader = previewCookieHeader(for: url) {
+            request.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
+        }
+        let (data, _) = try await performData(request, triggersLogout: false)
+        return data
+    }
+
     func fetchMeta() async throws -> AgentMeta {
         let data = try await getData(path: "api/meta")
         do {
@@ -217,7 +281,7 @@ struct LimeClient: Sendable {
             } catch {
                 // 错误响应体读取失败时仍按状态码映射。
             }
-            throw await makeError(for: httpResponse, data: data)
+            throw await makeError(for: httpResponse, data: data, triggersLogout: true)
         }
 
         var parser = SseParser()
@@ -271,8 +335,18 @@ struct LimeClient: Sendable {
         return sawTurnEnd
     }
 
-    private func getData(path: String, queryItems: [URLQueryItem] = []) async throws -> Data {
-        var request = URLRequest(url: makeURL(path: path, queryItems: queryItems))
+    private func getData(
+        path: String,
+        queryItems: [URLQueryItem] = [],
+        percentEncodePath: Bool = false
+    ) async throws -> Data {
+        let url: URL
+        if percentEncodePath {
+            url = makeURL(percentEncodedPath: path, queryItems: queryItems)
+        } else {
+            url = makeURL(path: path, queryItems: queryItems)
+        }
+        var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         return try await perform(request)
@@ -293,6 +367,32 @@ struct LimeClient: Sendable {
         return try await perform(request)
     }
 
+    private var normalizedBaseAddress: String {
+        var base = baseURL.absoluteString
+        while base.hasSuffix("/") {
+            base.removeLast()
+        }
+        return base
+    }
+
+    private func makeURL(
+        percentEncodedPath: String,
+        queryItems: [URLQueryItem]
+    ) -> URL {
+        var value = "\(normalizedBaseAddress)/\(percentEncodedPath)"
+        if !queryItems.isEmpty {
+            let query = queryItems
+                .map { item in
+                    let name = Self.encodeURIComponent(item.name)
+                    let itemValue = Self.encodeURIComponent(item.value ?? "")
+                    return "\(name)=\(itemValue)"
+                }
+                .joined(separator: "&")
+            value += "?\(query)"
+        }
+        return URL(string: value) ?? baseURL
+    }
+
     private func makeURL(path: String, queryItems: [URLQueryItem] = []) -> URL {
         let base = baseURL.appending(path: path)
         guard !queryItems.isEmpty else { return base }
@@ -311,7 +411,152 @@ struct LimeClient: Sendable {
         return "\(name)=\(value)"
     }
 
+    private static let uriComponentAllowed = CharacterSet(
+        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()"
+    )
+
+    static func encodeURIComponent(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: uriComponentAllowed) ?? value
+    }
+
+    private func workspacePath(agentId: String, endpoint: String) -> String {
+        "api/agents/\(Self.encodeURIComponent(agentId))/workspace/\(endpoint)"
+    }
+
+    private func resolvePreviewURL(_ previewUrl: String) -> URL? {
+        if let url = URL(string: previewUrl), url.scheme != nil {
+            return url
+        }
+        if previewUrl.hasPrefix("/") {
+            return URL(string: normalizedBaseAddress + previewUrl)
+        }
+        return URL(string: previewUrl, relativeTo: baseURL)?.absoluteURL
+    }
+
+    private func previewCookieHeader(for url: URL) -> String? {
+        guard let host = url.host else { return nil }
+        let storage = cookieStorage
+        let path = url.path
+        let matching = (storage.cookies ?? []).filter { cookie in
+            cookie.name == "lime_preview"
+                && cookie.domain == host
+                && (cookie.path.isEmpty || path.hasPrefix(cookie.path))
+        }
+        guard !matching.isEmpty else { return nil }
+        return matching
+            .map { "\($0.name)=\($0.value)" }
+            .joined(separator: "; ")
+    }
+
+    private var cookieStorage: HTTPCookieStorage {
+        session.configuration.httpCookieStorage ?? .shared
+    }
+
+    private func storePreviewCookie(
+        from response: HTTPURLResponse,
+        agentId: String,
+        expiresAt: String
+    ) throws {
+        guard
+            let host = baseURL.host,
+            !host.isEmpty,
+            let setCookie = Self.headerValue(named: "Set-Cookie", in: response),
+            let parsed = Self.parseSetCookie(setCookie),
+            parsed.name == "lime_preview",
+            !parsed.value.isEmpty
+        else {
+            throw LimeError.invalidResponse
+        }
+
+        let path = "/api/agents/\(Self.encodeURIComponent(agentId))/workspace/preview/"
+        let expiry = Self.cookieExpiry(attributes: parsed.attributes, expiresAt: expiresAt)
+        var properties: [HTTPCookiePropertyKey: Any] = [
+            .name: parsed.name,
+            .value: parsed.value,
+            .domain: host,
+            .path: path,
+            .expires: expiry,
+            HTTPCookiePropertyKey("HttpOnly"): "TRUE",
+        ]
+        if let sameSite = parsed.attributes["samesite"]?.lowercased(),
+           ["strict", "lax", "none"].contains(sameSite) {
+            properties[.sameSitePolicy] = sameSite
+        }
+        if parsed.attributes["secure"] != nil || baseURL.scheme?.lowercased() == "https" {
+            properties[.secure] = "TRUE"
+        }
+        guard let cookie = HTTPCookie(properties: properties) else {
+            throw LimeError.invalidResponse
+        }
+
+        let storage = cookieStorage
+        for existing in storage.cookies ?? []
+        where existing.name == "lime_preview"
+            && existing.domain == host
+            && existing.path == path {
+            storage.deleteCookie(existing)
+        }
+        storage.setCookie(cookie)
+    }
+
+    private static func headerValue(named name: String, in response: HTTPURLResponse) -> String? {
+        for (key, value) in response.allHeaderFields {
+            guard
+                let key = key as? String,
+                key.caseInsensitiveCompare(name) == .orderedSame,
+                let string = value as? String
+            else {
+                continue
+            }
+            return string
+        }
+        return nil
+    }
+
+    private static func parseSetCookie(
+        _ header: String
+    ) -> (name: String, value: String, attributes: [String: String])? {
+        let parts = header.split(separator: ";").map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard let first = parts.first, let separator = first.firstIndex(of: "=") else {
+            return nil
+        }
+        let name = String(first[..<separator]).trimmingCharacters(in: .whitespaces)
+        let value = String(first[first.index(after: separator)...]).trimmingCharacters(in: .whitespaces)
+        var attributes: [String: String] = [:]
+        for part in parts.dropFirst() {
+            if let separator = part.firstIndex(of: "=") {
+                let key = String(part[..<separator]).trimmingCharacters(in: .whitespaces).lowercased()
+                let attributeValue = String(part[part.index(after: separator)...])
+                    .trimmingCharacters(in: .whitespaces)
+                attributes[key] = attributeValue
+            } else {
+                attributes[part.lowercased()] = ""
+            }
+        }
+        return (name, value, attributes)
+    }
+
+    private static func cookieExpiry(attributes: [String: String], expiresAt: String) -> Date {
+        if let maxAge = attributes["max-age"].flatMap(TimeInterval.init) {
+            return Date().addingTimeInterval(maxAge)
+        }
+        if let parsed = Timestamp.parse(expiresAt) {
+            return parsed
+        }
+        return Date().addingTimeInterval(30 * 60)
+    }
+
     private func perform(_ request: URLRequest) async throws -> Data {
+        let (data, _) = try await performData(request, triggersLogout: true)
+        return data
+    }
+
+    private func performData(
+        _ request: URLRequest,
+        triggersLogout: Bool
+    ) async throws -> (Data, HTTPURLResponse) {
         let data: Data
         let response: URLResponse
         do {
@@ -332,19 +577,27 @@ struct LimeClient: Sendable {
         }
 
         guard (200..<300).contains(httpResponse.statusCode) else {
-            throw await makeError(for: httpResponse, data: data)
+            throw await makeError(
+                for: httpResponse,
+                data: data,
+                triggersLogout: triggersLogout
+            )
         }
 
-        return data
+        return (data, httpResponse)
     }
 
-    private func makeError(for httpResponse: HTTPURLResponse, data: Data) async -> LimeError {
+    private func makeError(
+        for httpResponse: HTTPURLResponse,
+        data: Data,
+        triggersLogout: Bool
+    ) async -> LimeError {
         let envelope = try? JSONDecoder().decode(APIErrorEnvelope.self, from: data)
         let body = envelope?.error
         let message = Self.nonEmpty(body?.message) ?? "请求失败（\(httpResponse.statusCode)）。"
         let hint = Self.nonEmpty(body?.hint)
         let code = Self.nonEmpty(body?.code)
-        if httpResponse.statusCode == 401 {
+        if httpResponse.statusCode == 401 && triggersLogout {
             await onUnauthorized?()
             return .unauthorized(message: message, hint: hint, code: code)
         }

@@ -6,6 +6,7 @@ struct ChatView: View {
     let sessionId: String?
     let onSelectSession: (String?) -> Void
     let onOpenAgentDetail: () -> Void
+    let onOpenFiles: () -> Void
 
     @State private var model: ChatModel
     @State private var sessionsModel: SessionListModel
@@ -21,13 +22,15 @@ struct ChatView: View {
         connection: ConnectionModel,
         sessionList: SessionListModel? = nil,
         onSelectSession: @escaping (String?) -> Void,
-        onOpenAgentDetail: @escaping () -> Void
+        onOpenAgentDetail: @escaping () -> Void,
+        onOpenFiles: @escaping () -> Void
     ) {
         self.agentId = agentId
         self.agentName = agentName
         self.sessionId = sessionId
         self.onSelectSession = onSelectSession
         self.onOpenAgentDetail = onOpenAgentDetail
+        self.onOpenFiles = onOpenFiles
         _model = State(initialValue: ChatModel(
             connection: connection,
             agentId: agentId,
@@ -66,6 +69,11 @@ struct ChatView: View {
                         onOpenAgentDetail()
                     } label: {
                         Label("Agent 详情", systemImage: "info.circle")
+                    }
+                    Button {
+                        onOpenFiles()
+                    } label: {
+                        Label("文件", systemImage: "folder")
                     }
                 } label: {
                     Image(systemName: "ellipsis")

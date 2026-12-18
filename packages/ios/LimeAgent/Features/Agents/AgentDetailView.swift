@@ -119,7 +119,7 @@ struct AgentDetailView: View {
             VStack(alignment: .leading, spacing: 14) {
                 headerView(config)
 
-                actionsCard
+                actionsCard(config)
 
                 if let message = model.syncSuccessMessage {
                     syncSuccessView(message)
@@ -266,48 +266,58 @@ struct AgentDetailView: View {
         .limeGlassCard(cornerRadius: 24)
     }
 
-    private var actionsCard: some View {
-        HStack(spacing: 10) {
-            Button {
-                home.launch { await model.sync() }
-            } label: {
-                Label(
-                    model.isSyncing ? "同步中…" : "同步",
-                    systemImage: "arrow.triangle.2.circlepath"
-                )
-                .font(.system(size: 14, weight: .semibold))
-                .frame(maxWidth: .infinity)
-                .frame(height: 40)
-            }
-            .buttonStyle(.glassProminent)
-            .tint(LimeTheme.accent)
-            .disabled(model.isSyncing)
+    private func actionsCard(_ config: AgentConfig) -> some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                Button {
+                    home.launch { await model.sync() }
+                } label: {
+                    actionLabel(
+                        model.isSyncing ? "同步中…" : "同步",
+                        systemImage: "arrow.triangle.2.circlepath"
+                    )
+                }
+                .buttonStyle(.glassProminent)
+                .tint(LimeTheme.accent)
+                .disabled(model.isSyncing)
 
-            Button {
-                model.openCopy()
-            } label: {
-                Label("复制", systemImage: "doc.on.doc")
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 40)
+                Button {
+                    home.openAgentFiles(agentId: config.id, agentName: config.name)
+                } label: {
+                    actionLabel("文件", systemImage: "folder")
+                }
+                .buttonStyle(.glass)
+                .tint(LimeTheme.ink)
             }
-            .buttonStyle(.glass)
-            .tint(LimeTheme.ink)
-            .disabled(model.isCopying || model.isArchiving)
 
-            Button {
-                model.openArchive()
-            } label: {
-                Label("归档", systemImage: "archivebox")
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 40)
+            HStack(spacing: 10) {
+                Button {
+                    model.openCopy()
+                } label: {
+                    actionLabel("复制", systemImage: "doc.on.doc")
+                }
+                .buttonStyle(.glass)
+                .tint(LimeTheme.ink)
+                .disabled(model.isCopying || model.isArchiving)
+
+                Button {
+                    model.openArchive()
+                } label: {
+                    actionLabel("归档", systemImage: "archivebox")
+                }
+                .buttonStyle(.glass)
+                .tint(LimeTheme.danger)
+                .disabled(model.isCopying || model.isArchiving)
             }
-            .buttonStyle(.glass)
-            .tint(LimeTheme.danger)
-            .disabled(model.isCopying || model.isArchiving)
         }
         .accessibilityElement(children: .contain)
+    }
+
+    private func actionLabel(_ title: String, systemImage: String) -> some View {
+        Label(title, systemImage: systemImage)
+            .font(.system(size: 14, weight: .semibold))
+            .frame(maxWidth: .infinity)
+            .frame(height: 40)
     }
 
     private func warningsView(_ warnings: [String]) -> some View {

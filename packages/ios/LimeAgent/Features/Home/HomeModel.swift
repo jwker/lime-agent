@@ -131,12 +131,28 @@ final class HomeModel {
         pushAgentRoute(.edit(agentId: agentId))
     }
 
+    func openAgentFiles(agentId: String, agentName: String) {
+        pushAgentRoute(.files(agentId: agentId, agentName: agentName))
+    }
+
+    func showAgentFiles(agentId: String, agentName: String) {
+        selectedTab = .agents
+        agentsPath = [
+            .detail(agentId: agentId, agentName: agentName),
+            .files(agentId: agentId, agentName: agentName),
+        ]
+    }
+
+    func openWorkspaceFile(agentId: String, agentName: String, path: String) {
+        pushAgentRoute(.file(agentId: agentId, agentName: agentName, path: path))
+    }
+
     func cancelAgentForm() {
         guard let last = agentsPath.last else { return }
         switch last {
         case .create, .edit:
             agentsPath.removeLast()
-        case .detail:
+        case .detail, .files, .file:
             return
         }
     }
