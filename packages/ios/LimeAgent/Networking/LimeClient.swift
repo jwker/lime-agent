@@ -46,6 +46,15 @@ struct LimeClient: Sendable {
         }
     }
 
+    func fetchAgentDetail(id: String) async throws -> AgentDetail {
+        let data = try await getData(path: "api/agents/\(id)")
+        do {
+            return try JSONDecoder().decode(AgentDetailResponse.self, from: data).agent
+        } catch {
+            throw LimeError.invalidResponse
+        }
+    }
+
     func fetchChatHistory(
         agentId: String,
         sessionId: String,

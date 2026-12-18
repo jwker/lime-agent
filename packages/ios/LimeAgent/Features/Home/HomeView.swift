@@ -37,11 +37,7 @@ struct HomeView: View {
             Tab("Agents", systemImage: "square.grid.2x2", value: HomeModel.Tab.agents) {
                 NavigationStack(path: $model.agentsPath) {
                     tabContent(title: "Agents") {
-                        PlaceholderTabContent(
-                            icon: "square.grid.2x2",
-                            title: "Agents 列表",
-                            subtitle: "已创建的 Agent 将在这里显示。"
-                        )
+                        AgentsListView(model: model.agentsList, home: model)
                     }
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
@@ -51,6 +47,17 @@ struct HomeView: View {
                                 Image(systemName: "gearshape")
                             }
                             .accessibilityLabel("设置")
+                        }
+                    }
+                    .navigationDestination(for: AgentsRoute.self) { route in
+                        switch route {
+                        case .detail(let agentId, let agentName):
+                            AgentDetailView(
+                                agentId: agentId,
+                                agentName: agentName,
+                                connection: model.connection,
+                                home: model
+                            )
                         }
                     }
                 }
@@ -79,40 +86,5 @@ struct HomeView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.large)
         .toolbarBackground(.hidden, for: .navigationBar)
-    }
-}
-
-private struct PlaceholderTabContent: View {
-    let icon: String
-    let title: String
-    let subtitle: String
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundStyle(LimeTheme.ink2)
-                    .frame(width: 46, height: 46)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(LimeTheme.fieldBackground)
-                    )
-                Text(title)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(LimeTheme.ink)
-                Text(subtitle)
-                    .font(.system(size: 13))
-                    .foregroundStyle(LimeTheme.ink2)
-                    .multilineTextAlignment(.center)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 30)
-            .limeGlassCard(cornerRadius: 24)
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-        }
-        .scrollBounceBehavior(.basedOnSize)
     }
 }

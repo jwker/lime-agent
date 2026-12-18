@@ -24,6 +24,113 @@ struct AgentListResponse: Decodable, Sendable {
     let agents: [AgentSummary]
 }
 
+enum JSONValue: Decodable, Equatable, Sendable {
+    case null
+    case bool(Bool)
+    case number(Double)
+    case string(String)
+    case array([JSONValue])
+    case object([String: JSONValue])
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() {
+            self = .null
+        } else if let value = try? container.decode(Bool.self) {
+            self = .bool(value)
+        } else if let value = try? container.decode(Double.self) {
+            self = .number(value)
+        } else if let value = try? container.decode(String.self) {
+            self = .string(value)
+        } else if let value = try? container.decode([JSONValue].self) {
+            self = .array(value)
+        } else if let value = try? container.decode([String: JSONValue].self) {
+            self = .object(value)
+        } else {
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "无法解析 JSON 值。"
+            )
+        }
+    }
+
+    var prettyPrinted: String {
+        render(level: 0)
+    }
+
+    private func render(level: Int) -> String {
+        let indent = String(repeating: "  ", count: level)
+        switch self {
+        case .null:
+            return "null"
+        case .bool(let value):
+            return value ? "true" : "false"
+        case .number(let value):
+            if value.isFinite, value.rounded() == value, abs(value) < 1e15 {
+                return String(Int64(value))
+            }
+            return String(value)
+        case .string(let value):
+            return Self.quotedString(value)
+        case .array(let values):
+            guard !values.isEmpty else { return "[]" }
+            let rows = values.map { "\(indent)  \($0.render(level: level + 1))" }
+            return "[\n\(rows.joined(separator: ",\n"))\n\(indent)]"
+        case .object(let object):
+            guard !object.isEmpty else { return "{}" }
+            let rows = object.keys.sorted().map { key in
+                "\(indent)  \(Self.quotedString(key)): \(object[key]!.render(level: level + 1))"
+            }
+            return "{\n\(rows.joined(separator: ",\n"))\n\(indent)}"
+        }
+    }
+
+    private static func quotedString(_ value: String) -> String {
+        guard
+            let data = try? JSONEncoder().encode(value),
+            let encoded = String(data: data, encoding: .utf8)
+        else {
+            return "\"\(value)\""
+        }
+        return encoded
+    }
+}
+
+struct AgentConfig: Decodable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let description: String
+    let model: String
+    let thinking: String
+    let tools: [String]
+    let prompt: String
+    let promptMode: String
+    let extensions: [String]
+    let skills: [String]
+    let kind: String
+    let runtime: String
+    let inputSchema: JSONValue?
+    let outputSchema: JSONValue?
+}
+
+struct AgentDetail: Decodable, Equatable, Sendable {
+    let config: AgentConfig
+    let unknownFields: [String: JSONValue]
+    let warnings: [String]
+
+    var hasUnknownFields: Bool {
+        !unknownFields.isEmpty
+    }
+
+    var unknownFieldsJSON: String {
+        JSONValue.object(unknownFields).prettyPrinted
+    }
+}
+
+struct AgentDetailResponse: Decodable, Sendable {
+    let agent: AgentDetail
+}
+
 struct ChatSessionsResponse: Decodable, Sendable {
     let sessions: [ChatSessionSummary]
 }
