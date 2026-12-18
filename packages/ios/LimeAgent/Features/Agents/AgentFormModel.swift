@@ -34,6 +34,7 @@ final class AgentFormModel {
     private(set) var agentId = ""
     var name = ""
     var description = ""
+    private(set) var icon = AgentIcon.defaultIcon
     var model = ""
     var thinking = ""
     var prompt = ""
@@ -41,6 +42,7 @@ final class AgentFormModel {
     var kind = ""
     var runtime = ""
     private(set) var selectedTools: [String] = []
+    private(set) var customIconInput = ""
     var customToolInput = ""
     var extensions: [String] = []
     var skills: [String] = []
@@ -48,6 +50,7 @@ final class AgentFormModel {
     var outputSchemaText = ""
 
     private(set) var idError: String?
+    private(set) var iconError: String?
     private(set) var modelError: String?
     private(set) var promptError: String?
     private(set) var inputSchemaError: String?
@@ -63,6 +66,7 @@ final class AgentFormModel {
 
     private let connection: ConnectionModel
     private let onSave: (@MainActor (AgentSaveOutcome) -> Void)?
+    private var customIconTouched = false
     private var loadGeneration = 0
 
     init(
@@ -77,6 +81,12 @@ final class AgentFormModel {
 
     var isEditing: Bool {
         mode.isEditing
+    }
+
+    var previewAgentId: String {
+        if isEditing { return agentId }
+        let trimmed = agentId.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "new-agent" : trimmed
     }
 
     var builtinTools: [String] {
@@ -149,6 +159,8 @@ final class AgentFormModel {
         agentId = ""
         name = ""
         description = ""
+        icon = AgentIcon.defaultIcon
+        customIconTouched = false
         model = meta.defaultModel ?? ""
         thinking = Self.defaultOption(meta.thinkingLevels, preferred: "medium")
         prompt = ""
@@ -156,6 +168,7 @@ final class AgentFormModel {
         kind = Self.defaultOption(meta.kinds, preferred: "conversational")
         runtime = Self.defaultOption(meta.runtimes, preferred: "pi-cli")
         selectedTools = meta.defaultTools
+        customIconInput = ""
         customToolInput = ""
         extensions = []
         skills = []
@@ -175,6 +188,9 @@ final class AgentFormModel {
         agentId = config.id
         name = config.name
         description = config.description
+        icon = AgentIcon.resolved(icon: config.icon, agentId: config.id)
+        customIconInput = ""
+        customIconTouched = false
         model = config.model
         thinking = config.thinking
         prompt = config.prompt
@@ -201,6 +217,7 @@ final class AgentFormModel {
 
     private func clearValidationErrors() {
         idError = nil
+        iconError = nil
         modelError = nil
         promptError = nil
         inputSchemaError = nil
@@ -216,6 +233,25 @@ final class AgentFormModel {
     func setModel(_ value: String) {
         model = value
         modelError = nil
+    }
+
+    func selectIcon(_ emoji: String) {
+        icon = emoji
+        customIconInput = ""
+        customIconTouched = false
+        iconError = nil
+    }
+
+    func setCustomIconInput(_ value: String) {
+        customIconInput = value
+        customIconTouched = true
+        switch AgentIcon.validateInput(value) {
+        case .valid(let emoji):
+            icon = emoji
+            iconError = nil
+        case .invalid(let message):
+            iconError = message
+        }
     }
 
     func setPrompt(_ value: String) {
@@ -333,6 +369,13 @@ final class AgentFormModel {
         let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
 
         idError = !isEditing && trimmedId.isEmpty ? "id 不能为空。" : nil
+        switch AgentIcon.validateInput(customIconTouched ? customIconInput : icon) {
+        case .valid(let emoji):
+            icon = emoji
+            iconError = nil
+        case .invalid(let message):
+            iconError = message
+        }
         modelError = trimmedModel.isEmpty ? "模型不能为空。" : nil
         promptError = trimmedPrompt.isEmpty ? "提示词不能为空。" : nil
 
@@ -356,6 +399,7 @@ final class AgentFormModel {
 
         let validationErrors = [
             idError,
+            iconError,
             modelError,
             promptError,
             inputSchemaError,
@@ -392,6 +436,7 @@ final class AgentFormModel {
                     id: trimmedId,
                     name: displayName,
                     description: trimmedDescription,
+                    icon: icon,
                     model: trimmedModel,
                     thinking: thinking,
                     tools: selectedTools,
@@ -411,6 +456,7 @@ final class AgentFormModel {
                 let input = AgentUpdateInput(
                     name: displayName,
                     description: trimmedDescription,
+                    icon: icon,
                     model: trimmedModel,
                     thinking: thinking,
                     tools: selectedTools,

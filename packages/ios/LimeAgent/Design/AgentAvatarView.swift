@@ -1,7 +1,62 @@
 import SwiftUI
 
 enum AgentIcon {
+    enum InputValidation: Equatable, Sendable {
+        case valid(String)
+        case invalid(String)
+    }
+
+    struct PresetGroup: Equatable, Identifiable, Sendable {
+        let label: String
+        let icons: [String]
+
+        var id: String { label }
+    }
+
+    static let defaultIcon = "🤖"
     static let fallbackPool = ["✨", "🧭", "🔍", "🧪", "🎯", "🌱", "⚡", "🧩"]
+
+    // 与 Web 端 AGENT_ICON_PRESET_GROUPS 保持一致。
+    static let presetGroups: [PresetGroup] = [
+        PresetGroup(
+            label: "通用",
+            icons: ["🤖", "✨", "🧭", "🔍", "🎯", "⚡", "🧩", "💡"]
+        ),
+        PresetGroup(
+            label: "工作",
+            icons: ["💼", "📌", "📝", "📊", "📅", "✅", "🛠️", "📎"]
+        ),
+        PresetGroup(
+            label: "人物",
+            icons: ["👤", "👩", "👨", "🧑", "👩‍💻", "👨‍🔬", "🧑‍🎨", "🕵️"]
+        ),
+        PresetGroup(
+            label: "动物",
+            icons: ["🐶", "🐱", "🦊", "🐼", "🦉", "🐙", "🦄", "🐝"]
+        ),
+        PresetGroup(
+            label: "自然",
+            icons: ["🌱", "🌿", "🌳", "🌊", "🔥", "🌟", "🌙", "☀️"]
+        ),
+        PresetGroup(
+            label: "物品",
+            icons: ["📚", "🔧", "🔬", "🎨", "🎵", "🚀", "🧪", "🔖"]
+        ),
+    ]
+
+    static func validateInput(_ raw: String) -> InputValidation {
+        if raw.isEmpty {
+            return .invalid("图标不能为空，请输入恰好 1 个 Emoji。")
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return .invalid("图标不能只包含空白，请输入恰好 1 个 Emoji。")
+        }
+        if trimmed.count != 1 {
+            return .invalid("图标只能包含恰好 1 个 Emoji，不能输入多个字符。")
+        }
+        return .valid(trimmed)
+    }
 
     static func fallback(for agentId: String) -> String {
         var hash: UInt32 = 2166136261

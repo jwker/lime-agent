@@ -79,6 +79,7 @@ struct AgentFormTests {
         id: String = "research",
         name: String = "研究助理",
         description: String = "研究并整理资料",
+        icon: String? = nil,
         model: String = "anthropic/claude-sonnet-5",
         thinking: String = "high",
         tools: [String] = ["read", "custom_tool"],
@@ -96,6 +97,11 @@ struct AgentFormTests {
             "\"id\":\(jsonString(id))",
             "\"name\":\(jsonString(name))",
             "\"description\":\(jsonString(description))",
+        ]
+        if let icon {
+            fields.append("\"icon\":\(jsonString(icon))")
+        }
+        fields.append(contentsOf: [
             "\"model\":\(jsonString(model))",
             "\"thinking\":\(jsonString(thinking))",
             "\"tools\":\(jsonArray(tools))",
@@ -105,7 +111,7 @@ struct AgentFormTests {
             "\"skills\":\(jsonArray(skills))",
             "\"kind\":\(jsonString(kind))",
             "\"runtime\":\(jsonString(runtime))",
-        ]
+        ])
         if let inputSchema {
             fields.append("\"inputSchema\":\(inputSchema)")
         }
@@ -121,6 +127,7 @@ struct AgentFormTests {
         id: String = "research",
         name: String = "研究助理",
         description: String = "研究并整理资料",
+        icon: String? = nil,
         model: String = "anthropic/claude-sonnet-5",
         thinking: String = "high",
         tools: [String] = ["read", "custom_tool"],
@@ -138,6 +145,7 @@ struct AgentFormTests {
             id: id,
             name: name,
             description: description,
+            icon: icon,
             model: model,
             thinking: thinking,
             tools: tools,
@@ -158,6 +166,7 @@ struct AgentFormTests {
         id: String = "research",
         name: String = "新名称",
         description: String = "新描述",
+        icon: String? = nil,
         model: String = "new-model",
         thinking: String = "low",
         tools: [String] = ["read", "custom_tool"],
@@ -176,6 +185,7 @@ struct AgentFormTests {
             id: id,
             name: name,
             description: description,
+            icon: icon,
             model: model,
             thinking: thinking,
             tools: tools,
@@ -218,6 +228,9 @@ struct AgentFormTests {
         #expect(model.agentId == "")
         #expect(model.name == "")
         #expect(model.description == "")
+        #expect(model.icon == "🤖")
+        #expect(model.customIconInput == "")
+        #expect(model.iconError == nil)
         #expect(model.model == "anthropic/claude-sonnet-5")
         #expect(model.thinking == "medium")
         #expect(model.prompt == "")
@@ -487,6 +500,164 @@ struct AgentFormTests {
         #expect(editModel.skills == ["skills/other/SKILL.md"])
     }
 
+    // MARK: - Agent icon
+
+    @Test func iconPresetsAndCustomInputUpdateSelectionAndValidate() async throws {
+        let stub = AgentActionStub()
+        stub.setJSON("GET", "/api/meta", metaJSON())
+        stub.setJSON(
+            "POST",
+            "/api/agents",
+            detailBody(id: "research", name: "research", icon: "🐙"),
+            status: 201
+        )
+        let model = makeModel(stub: stub)
+        await model.load()
+
+        #expect(AgentIcon.presetGroups.map(\.label) == [
+            "通用", "工作", "人物", "动物", "自然", "物品",
+        ])
+        #expect(AgentIcon.presetGroups.map { $0.icons.count } == [8, 8, 8, 8, 8, 8])
+        #expect(AgentIcon.presetGroups.flatMap { $0.icons }.count == 48)
+        #expect(AgentIcon.presetGroups.flatMap { $0.icons }.contains("🤖"))
+        #expect(model.icon == "🤖")
+        #expect(model.previewAgentId == "new-agent")
+
+        model.selectIcon("🦊")
+        #expect(model.icon == "🦊")
+        #expect(model.customIconInput == "")
+        #expect(model.iconError == nil)
+
+        model.setCustomIconInput("  🇨🇳  ")
+        #expect(model.icon == "🇨🇳")
+        #expect(model.customIconInput == "  🇨🇳  ")
+        #expect(model.iconError == nil)
+
+        model.setCustomIconInput("👩🏽‍💻")
+        #expect(model.icon == "👩🏽‍💻")
+        #expect(model.iconError == nil)
+
+        model.setCustomIconInput("  🐙  ")
+        #expect(model.icon == "🐙")
+        #expect(model.iconError == nil)
+
+        model.setAgentId("research")
+        model.setModel("anthropic/claude-sonnet-5")
+        model.setPrompt("提示词")
+        await model.submit()
+
+        let request = try #require(stub.requests("POST", "/api/agents").first)
+        let json = try requestBodyJSON(request)
+        #expect(json["icon"] as? String == "🐙")
+        #expect(model.iconError == nil)
+    }
+
+    @Test func invalidCustomIconShowsMessageKeepsSelectionAndBlocksSubmit() async throws {
+        let stub = AgentActionStub()
+        stub.setJSON("GET", "/api/meta", metaJSON())
+        stub.setJSON(
+            "POST",
+            "/api/agents",
+            detailBody(id: "research", name: "research", icon: "🐼"),
+            status: 201
+        )
+        let model = makeModel(stub: stub)
+        await model.load()
+        model.setAgentId("research")
+        model.setModel("anthropic/claude-sonnet-5")
+        model.setPrompt("提示词")
+        model.selectIcon("🦊")
+
+        model.setCustomIconInput("   ")
+        #expect(model.icon == "🦊")
+        #expect(model.iconError?.contains("空白") == true)
+
+        model.setCustomIconInput("")
+        #expect(model.icon == "🦊")
+        #expect(model.iconError?.contains("不能为空") == true)
+
+        model.setCustomIconInput("🦊🐼")
+        #expect(model.icon == "🦊")
+        #expect(model.iconError?.contains("只能") == true)
+
+        await model.submit()
+        #expect(stub.requests("POST", "/api/agents").isEmpty)
+        #expect(!model.submitting)
+        #expect(model.iconError?.contains("只能") == true)
+
+        model.selectIcon("🐼")
+        #expect(model.icon == "🐼")
+        #expect(model.customIconInput == "")
+        #expect(model.iconError == nil)
+
+        await model.submit()
+        let request = try #require(stub.requests("POST", "/api/agents").first)
+        let json = try requestBodyJSON(request)
+        #expect(json["icon"] as? String == "🐼")
+    }
+
+    @Test func editLoadsSavedOrFallbackIconAndSubmitsCurrentIcon() async throws {
+        let stub = AgentActionStub()
+        stub.setJSON("GET", "/api/meta", metaJSON())
+        stub.setJSON(
+            "GET",
+            "/api/agents/research",
+            detailBody(id: "research", name: "研究助理", icon: "🦊")
+        )
+        stub.setJSON(
+            "PATCH",
+            "/api/agents/research",
+            updateResponse(id: "research", name: "研究助理", icon: "🐼")
+        )
+        var outcomes: [AgentSaveOutcome] = []
+        let savedModel = makeModel(
+            stub: stub,
+            mode: .edit(agentId: "research"),
+            onSave: { outcomes.append($0) }
+        )
+        await savedModel.load()
+
+        #expect(savedModel.icon == "🦊")
+        #expect(savedModel.previewAgentId == "research")
+        savedModel.selectIcon("🐼")
+        await savedModel.submit()
+
+        let savedRequest = try #require(
+            stub.requests("PATCH", "/api/agents/research").first
+        )
+        let savedJSON = try requestBodyJSON(savedRequest)
+        #expect(savedJSON["icon"] as? String == "🐼")
+        let outcome = try #require(outcomes.first)
+        guard case .updated(let detail) = outcome else {
+            Issue.record("编辑成功应通知 updated")
+            return
+        }
+        #expect(detail.config.icon == "🐼")
+
+        stub.setJSON(
+            "GET",
+            "/api/agents/legacy",
+            detailBody(id: "legacy", name: "旧助手")
+        )
+        stub.setJSON(
+            "PATCH",
+            "/api/agents/legacy",
+            updateResponse(id: "legacy", name: "旧助手", icon: "⚡")
+        )
+        let fallbackModel = makeModel(stub: stub, mode: .edit(agentId: "legacy"))
+        await fallbackModel.load()
+
+        #expect(fallbackModel.icon == "⚡")
+        await fallbackModel.submit()
+
+        let fallbackRequest = try #require(
+            stub.requests("PATCH", "/api/agents/legacy").first
+        )
+        let fallbackJSON = try requestBodyJSON(fallbackRequest)
+        #expect(fallbackJSON["icon"] as? String == "⚡")
+        #expect(stub.requests("PATCH", "/api/agents/legacy").count == 1)
+    }
+
     // MARK: - Create submission
 
     @Test func createSubmitSendsTrimmedPayloadAndNotifiesOutcome() async throws {
@@ -501,6 +672,7 @@ struct AgentFormTests {
         var outcomes: [AgentSaveOutcome] = []
         let model = makeModel(stub: stub, onSave: { outcomes.append($0) })
         await model.load()
+        #expect(model.icon == "🤖")
 
         model.setAgentId("  research  ")
         model.name = "   "
@@ -540,6 +712,7 @@ struct AgentFormTests {
         let json = try requestBodyJSON(request)
         #expect(json.keys.sorted() == [
             "description",
+            "icon",
             "id",
             "inputSchema",
             "kind",
@@ -554,6 +727,7 @@ struct AgentFormTests {
         #expect(json["id"] as? String == "research")
         #expect(json["name"] as? String == "research")
         #expect(json["description"] as? String == "研究并整理")
+        #expect(json["icon"] as? String == "🤖")
         #expect(json["model"] as? String == "anthropic/claude-sonnet-5")
         #expect(json["thinking"] as? String == "high")
         #expect(json["tools"] as? [String] == ["read", "web_search"])
@@ -622,6 +796,7 @@ struct AgentFormTests {
             onSave: { outcomes.append($0) }
         )
         await model.load()
+        #expect(model.icon == "🎯")
 
         model.setAgentId("hacked")
         #expect(model.agentId == "research")
@@ -659,6 +834,7 @@ struct AgentFormTests {
         #expect(json.keys.sorted() == [
             "description",
             "extensions",
+            "icon",
             "inputSchema",
             "kind",
             "model",
@@ -674,6 +850,7 @@ struct AgentFormTests {
         #expect(json["id"] == nil)
         #expect(json["name"] as? String == "新名称")
         #expect(json["description"] as? String == "新描述")
+        #expect(json["icon"] as? String == "🎯")
         #expect(json["model"] as? String == "new-model")
         #expect(json["thinking"] as? String == "low")
         #expect(json["tools"] as? [String] == ["read", "custom_tool"])
@@ -930,12 +1107,12 @@ struct AgentFormTests {
         stub.setJSON(
             "PATCH",
             "/api/agents/research",
-            updateResponse(name: "新名称")
+            updateResponse(name: "新名称", icon: "🐼")
         )
         stub.setJSON(
             "GET",
             "/api/agents",
-            #"{"agents":[{"id":"research","name":"新名称","description":"新描述","model":"new-model"}]}"#
+            #"{"agents":[{"id":"research","name":"新名称","description":"新描述","model":"new-model","icon":"🐼"}]}"#
         )
         let app = makeApp(stub)
         let home = try #require(app.home)
@@ -960,6 +1137,7 @@ struct AgentFormTests {
         await waitUntil {
             if case .loaded(let agents) = home.agentsList.state {
                 return agents.first?.name == "新名称"
+                    && agents.first?.icon == "🐼"
             }
             return false
         }

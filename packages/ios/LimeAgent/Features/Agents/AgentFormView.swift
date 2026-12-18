@@ -3,6 +3,7 @@ import SwiftUI
 struct AgentFormView: View {
     let home: HomeModel
     @State private var form: AgentFormModel
+    @State private var isIconPickerPresented = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(mode: AgentFormMode, home: HomeModel) {
@@ -55,6 +56,11 @@ struct AgentFormView: View {
         }
         .background(InteractivePopGestureEnabler(isEnabled: !form.submitting))
         .task { await form.load() }
+        .sheet(isPresented: $isIconPickerPresented) {
+            AgentIconPickerSheet(form: form)
+                .presentationDragIndicator(.visible)
+                .presentationDetents([.large])
+        }
     }
 
     private var submitTitle: String {
@@ -170,6 +176,7 @@ struct AgentFormView: View {
                 labeledField("描述") {
                     formTextField("这个 Agent 负责什么", text: descriptionBinding, accessibilityLabel: "描述")
                 }
+                iconField
                 labeledField("模型") {
                     VStack(alignment: .leading, spacing: 8) {
                         if stacksFormControls {
@@ -198,6 +205,80 @@ struct AgentFormView: View {
                 )
             }
         }
+    }
+
+    private var iconField: some View {
+        labeledField("图标") {
+            VStack(alignment: .leading, spacing: 6) {
+                Button {
+                    isIconPickerPresented = true
+                } label: {
+                    iconFieldLabel
+                        .background(inputBackground())
+                        .overlay(inputBorder(isError: form.iconError != nil))
+                        .contentShape(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("选择 Agent 图标")
+                .accessibilityValue("当前图标：\(form.icon)")
+                .accessibilityHint("打开预设和自定义 Emoji 选择面板")
+
+                if let error = form.iconError {
+                    fieldErrorText(error)
+                } else {
+                    hintText("默认 🤖，点击选择分组预设或自定义单个 Emoji。")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var iconFieldLabel: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8) {
+                AgentAvatarView(
+                    agentId: form.previewAgentId,
+                    icon: form.icon,
+                    size: 44
+                )
+                iconFieldTexts
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack(spacing: 12) {
+                AgentAvatarView(
+                    agentId: form.previewAgentId,
+                    icon: form.icon,
+                    size: 44
+                )
+                iconFieldTexts
+                Image(systemName: "chevron.right")
+                    .limeFont(12, weight: .semibold)
+                    .foregroundStyle(LimeTheme.ink3)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+        }
+    }
+
+    private var iconFieldTexts: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("当前图标：\(form.icon)")
+                .limeFont(13.5, weight: .semibold)
+                .foregroundStyle(LimeTheme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("选择预设或自定义 Emoji")
+                .limeFont(12)
+                .foregroundStyle(LimeTheme.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -855,5 +936,192 @@ struct AgentFormView: View {
             get: { form.outputSchemaText },
             set: { form.setOutputSchemaText($0) }
         )
+    }
+}
+
+private struct AgentIconPickerSheet: View {
+    let form: AgentFormModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var gridColumns: [GridItem] {
+        [
+            GridItem(
+                .adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 56 : 44),
+                spacing: 8
+            ),
+        ]
+    }
+
+    private var customIconBinding: Binding<String> {
+        Binding(
+            get: { form.customIconInput },
+            set: { form.setCustomIconInput($0) }
+        )
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                LimeAmbientBackground()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        previewHeader
+                        presetsSection
+                        customSection
+                    }
+                    .limeReadableWidth(LimeLayout.formMaxWidth)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 32)
+                }
+                .scrollDismissesKeyboard(.interactively)
+            }
+            .navigationTitle("选择 Agent 图标")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") {
+                        dismiss()
+                    }
+                    .accessibilityLabel("完成选择图标")
+                }
+            }
+        }
+    }
+
+    private var previewHeader: some View {
+        HStack(alignment: .center, spacing: 12) {
+            AgentAvatarView(
+                agentId: form.previewAgentId,
+                icon: form.icon,
+                size: 52
+            )
+            VStack(alignment: .leading, spacing: 2) {
+                Text("当前图标：\(form.icon)")
+                    .limeFont(15, weight: .semibold)
+                    .foregroundStyle(LimeTheme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("选择预设或输入一个 Emoji，预览会立即更新。")
+                    .limeFont(12)
+                    .foregroundStyle(LimeTheme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(LimeTheme.fieldBackground)
+        )
+        .accessibilityElement(children: .combine)
+    }
+
+    private var presetsSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("预设 Emoji")
+                .limeFont(12, weight: .semibold)
+                .foregroundStyle(LimeTheme.ink2)
+                .accessibilityAddTraits(.isHeader)
+
+            ForEach(AgentIcon.presetGroups) { group in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(group.label)
+                        .limeFont(12, weight: .semibold)
+                        .foregroundStyle(LimeTheme.ink2)
+                        .accessibilityAddTraits(.isHeader)
+
+                    LazyVGrid(columns: gridColumns, spacing: 8) {
+                        ForEach(group.icons, id: \.self) { emoji in
+                            presetButton(emoji, groupLabel: group.label)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func presetButton(_ emoji: String, groupLabel: String) -> some View {
+        let isSelected = form.icon == emoji
+        return Button {
+            form.selectIcon(emoji)
+        } label: {
+            Text(emoji)
+                .font(.system(size: dynamicTypeSize.isAccessibilitySize ? 28 : 24))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(maxWidth: .infinity)
+                .frame(minWidth: 44, minHeight: 44)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(
+                            isSelected
+                                ? LimeTheme.chipBackground
+                                : LimeTheme.fieldBackground
+                        )
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(
+                            isSelected ? LimeTheme.accent : LimeTheme.line,
+                            lineWidth: isSelected ? 2 : 1
+                        )
+                )
+                .contentShape(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(groupLabel)：\(emoji)")
+        .accessibilityValue(isSelected ? "已选中" : "未选中")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var customSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("自定义 Emoji")
+                .limeFont(12, weight: .semibold)
+                .foregroundStyle(LimeTheme.ink2)
+                .accessibilityAddTraits(.isHeader)
+
+            TextField("输入或粘贴单个 Emoji", text: customIconBinding)
+                .limeFont(14)
+                .foregroundStyle(LimeTheme.ink)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.default)
+                .submitLabel(.done)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(minHeight: 44)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(LimeTheme.fieldBackground)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(
+                            form.iconError == nil
+                                ? LimeTheme.line
+                                : LimeTheme.danger,
+                            lineWidth: 1
+                        )
+                )
+                .accessibilityLabel("自定义图标（单个 Emoji）")
+
+            if let error = form.iconError {
+                Text(error)
+                    .limeFont(12)
+                    .foregroundStyle(LimeTheme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("支持组合 Emoji、国旗和肤色修饰，只能输入一个 Emoji。")
+                    .limeFont(12)
+                    .foregroundStyle(LimeTheme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }

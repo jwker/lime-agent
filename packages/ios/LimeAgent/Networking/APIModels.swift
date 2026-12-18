@@ -183,6 +183,7 @@ struct AgentCreateInput: Encodable, Equatable, Sendable {
     let id: String
     let name: String
     let description: String
+    let icon: String
     let model: String
     let thinking: String
     let tools: [String]
@@ -197,6 +198,7 @@ struct AgentCreateInput: Encodable, Equatable, Sendable {
 struct AgentUpdateInput: Encodable, Equatable, Sendable {
     let name: String
     let description: String
+    let icon: String
     let model: String
     let thinking: String
     let tools: [String]
