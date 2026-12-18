@@ -1,7 +1,47 @@
 import SwiftUI
 
+enum AgentIcon {
+    static let fallbackPool = ["✨", "🧭", "🔍", "🧪", "🎯", "🌱", "⚡", "🧩"]
+
+    static func fallback(for agentId: String) -> String {
+        var hash: UInt32 = 2166136261
+        for byte in agentId.utf8 {
+            hash ^= UInt32(byte)
+            hash = hash &* 16777619
+        }
+        return fallbackPool[Int(hash % UInt32(fallbackPool.count))]
+    }
+
+    static func resolved(icon: String?, agentId: String) -> String {
+        if let trimmed = icon?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !trimmed.isEmpty {
+            return trimmed
+        }
+        return fallback(for: agentId)
+    }
+}
+
+extension AgentSummary {
+    var displayIcon: String {
+        AgentIcon.resolved(icon: icon, agentId: id)
+    }
+}
+
+extension AgentTarget {
+    var displayIcon: String {
+        AgentIcon.resolved(icon: icon, agentId: id)
+    }
+}
+
+extension AgentConfig {
+    var displayIcon: String {
+        AgentIcon.resolved(icon: icon, agentId: id)
+    }
+}
+
 struct AgentAvatarView: View {
     let agentId: String
+    var icon: String? = nil
     var size: CGFloat = 38
 
     private static let palettes: [(start: UInt32, end: UInt32)] = [
@@ -27,9 +67,11 @@ struct AgentAvatarView: View {
                         endPoint: .bottomTrailing
                     )
                 )
-            Image(systemName: "sparkle")
-                .font(.system(size: size * 0.5, weight: .semibold))
-                .foregroundStyle(Color(hex: 0x23231F))
+            Text(AgentIcon.resolved(icon: icon, agentId: agentId))
+                .font(.system(size: size * 0.56))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .frame(width: size, height: size)
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)

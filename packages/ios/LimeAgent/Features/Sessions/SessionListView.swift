@@ -175,7 +175,7 @@ private struct SessionRow: View {
                 if usesExpandedLayout {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(alignment: .top, spacing: 12) {
-                            AgentAvatarView(agentId: session.agent.id)
+                            AgentAvatarView(agentId: session.agent.id, icon: session.agent.icon)
                             textStack(expanded: true)
                             Spacer(minLength: 0)
                             if !session.running {
@@ -188,7 +188,7 @@ private struct SessionRow: View {
                     }
                 } else {
                     HStack(spacing: 12) {
-                        AgentAvatarView(agentId: session.agent.id)
+                        AgentAvatarView(agentId: session.agent.id, icon: session.agent.icon)
                         textStack(expanded: false)
                         Spacer(minLength: 8)
                         if session.running {

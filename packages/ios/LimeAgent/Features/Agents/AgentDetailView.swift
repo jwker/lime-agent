@@ -219,7 +219,7 @@ struct AgentDetailView: View {
 
     private func headerView(_ config: AgentConfig) -> some View {
         VStack(spacing: 0) {
-            AgentAvatarView(agentId: config.id, size: 64)
+            AgentAvatarView(agentId: config.id, icon: config.icon, size: 64)
                 .accessibilityHidden(true)
 
             Text(config.name)

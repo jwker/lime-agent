@@ -5,11 +5,13 @@ struct AgentSummary: Decodable, Equatable, Identifiable, Sendable {
     let name: String
     let description: String
     let model: String
+    var icon: String? = nil
 }
 
 struct AgentTarget: Decodable, Equatable, Sendable {
     let id: String
     let name: String
+    var icon: String? = nil
 }
 
 struct ChatSessionSummary: Decodable, Equatable, Identifiable, Sendable {
@@ -118,6 +120,7 @@ struct AgentConfig: Decodable, Equatable, Sendable {
     let id: String
     let name: String
     let description: String
+    var icon: String? = nil
     let model: String
     let thinking: String
     let tools: [String]

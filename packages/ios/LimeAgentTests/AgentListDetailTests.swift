@@ -408,6 +408,154 @@ struct AgentListDetailTests {
         })
     }
 
+    // MARK: - Agent icon
+
+    @Test func agentSummaryAndConfigDecodeOptionalIcon() async throws {
+        let server = StubServer(json: #"""
+        {"agents":[
+          {"id":"writer","name":"文档编辑","description":"润色长文","model":"sonnet","icon":"🦊"},
+          {"id":"legacy","name":"旧助手","description":"旧配置","model":"haiku"}
+        ]}
+        """#)
+        let app = makeApp(server: server)
+        let home = try #require(app.home)
+
+        await home.agentsList.load()
+
+        #expect(home.agentsList.state == .loaded([
+            AgentSummary(
+                id: "writer",
+                name: "文档编辑",
+                description: "润色长文",
+                model: "sonnet",
+                icon: "🦊"
+            ),
+            AgentSummary(
+                id: "legacy",
+                name: "旧助手",
+                description: "旧配置",
+                model: "haiku"
+            ),
+        ]))
+
+        let withIconConfig = #"""
+        {
+          "id": "writer",
+          "name": "文档编辑",
+          "description": "",
+          "icon": "🦊",
+          "model": "haiku",
+          "thinking": "off",
+          "tools": [],
+          "prompt": "",
+          "promptMode": "replace",
+          "extensions": [],
+          "skills": [],
+          "kind": "tool",
+          "runtime": "command"
+        }
+        """#
+        server.setOutcome(.json(detailBody(config: withIconConfig)))
+        let writerModel = AgentDetailModel(connection: home.connection, agentId: "writer")
+        await writerModel.load()
+        guard case .loaded(let writerDetail) = writerModel.state else {
+            Issue.record("带 icon 的 Agent 详情应加载成功")
+            return
+        }
+        #expect(writerDetail.config.icon == "🦊")
+
+        server.setOutcome(.json(detailBody(config: minimalConfig)))
+        let legacyModel = AgentDetailModel(connection: home.connection, agentId: "writer")
+        await legacyModel.load()
+        guard case .loaded(let legacyDetail) = legacyModel.state else {
+            Issue.record("缺少 icon 的旧 Agent 详情应加载成功")
+            return
+        }
+        #expect(legacyDetail.config.icon == nil)
+    }
+
+    @Test func crossAgentSessionDecodesOptionalAgentIconAndMissingAgentPlaceholder() async throws {
+        let server = StubServer(json: #"""
+        {"sessions":[
+          {"id":"s-1","name":"带图标会话","createdAt":"2026-12-16T00:00:00.000Z","running":false,"agent":{"id":"research","name":"研究助理","icon":"🦊"}},
+          {"id":"s-2","name":"旧会话","createdAt":"2026-12-15T00:00:00.000Z","running":true,"agent":{"id":"coder","name":"代码助手"}}
+        ]}
+        """#)
+        let app = makeApp(server: server)
+        let home = try #require(app.home)
+
+        await home.sessionList.load()
+
+        #expect(home.sessionList.state == .loaded([
+            ChatSessionSummary(
+                id: "s-1",
+                name: "带图标会话",
+                createdAt: "2026-12-16T00:00:00.000Z",
+                running: false,
+                agent: AgentTarget(id: "research", name: "研究助理", icon: "🦊")
+            ),
+            ChatSessionSummary(
+                id: "s-2",
+                name: "旧会话",
+                createdAt: "2026-12-15T00:00:00.000Z",
+                running: true,
+                agent: AgentTarget(id: "coder", name: "代码助手")
+            ),
+        ]))
+
+        let missingAgentServer = StubServer(json: #"""
+        {"sessions":[
+          {"id":"s-3","name":"缺少 agent 的会话","createdAt":"2026-12-17T00:00:00.000Z","running":false}
+        ]}
+        """#)
+        let missingApp = makeApp(server: missingAgentServer)
+        let missingHome = try #require(missingApp.home)
+        let agentSessions = SessionListModel(connection: missingHome.connection, agentId: "legacy")
+        await agentSessions.load()
+
+        #expect(agentSessions.state == .loaded([
+            ChatSessionSummary(
+                id: "s-3",
+                name: "缺少 agent 的会话",
+                createdAt: "2026-12-17T00:00:00.000Z",
+                running: false,
+                agent: AgentTarget(id: "legacy", name: "legacy")
+            ),
+        ]))
+    }
+
+    @Test func fallbackIconMatchesWebVectorsAndSavedIconTakesPriority() {
+        #expect(AgentIcon.fallbackPool == ["✨", "🧭", "🔍", "🧪", "🎯", "🌱", "⚡", "🧩"])
+        #expect(AgentIcon.fallback(for: "legacy") == "⚡")
+        #expect(AgentIcon.fallback(for: "writer") == "🔍")
+        #expect(AgentIcon.fallback(for: "coder") == "🔍")
+        #expect(AgentIcon.fallback(for: "research") == "🎯")
+        #expect(AgentIcon.fallback(for: "") == "🌱")
+        #expect(AgentIcon.fallback(for: "中文") == "🌱")
+        #expect(AgentIcon.fallback(for: "legacy") == AgentIcon.fallback(for: "legacy"))
+
+        #expect(AgentIcon.resolved(icon: "🦊", agentId: "legacy") == "🦊")
+        #expect(AgentIcon.resolved(icon: " 🦊 ", agentId: "legacy") == "🦊")
+        #expect(AgentIcon.resolved(icon: nil, agentId: "legacy") == "⚡")
+        #expect(AgentIcon.resolved(icon: "   ", agentId: "legacy") == "⚡")
+
+        #expect(AgentSummary(
+            id: "legacy",
+            name: "旧助手",
+            description: "",
+            model: "haiku"
+        ).displayIcon == "⚡")
+        #expect(AgentSummary(
+            id: "legacy",
+            name: "旧助手",
+            description: "",
+            model: "haiku",
+            icon: "🦊"
+        ).displayIcon == "🦊")
+        #expect(AgentTarget(id: "legacy", name: "旧助手", icon: "🦊").displayIcon == "🦊")
+        #expect(AgentTarget(id: "legacy", name: "旧助手").displayIcon == "⚡")
+    }
+
     // MARK: - Navigation
 
     @Test func openingAgentDetailAndStartingSessionUpdateNavigation() async throws {

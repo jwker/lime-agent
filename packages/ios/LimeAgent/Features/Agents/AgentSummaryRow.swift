@@ -11,7 +11,7 @@ struct AgentSummaryRow: View {
                 if dynamicTypeSize.isAccessibilitySize {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(alignment: .top, spacing: 12) {
-                            AgentAvatarView(agentId: agent.id)
+                            AgentAvatarView(agentId: agent.id, icon: agent.icon)
                             textStack(expanded: true)
                             Spacer(minLength: 0)
                             chevron
@@ -21,7 +21,7 @@ struct AgentSummaryRow: View {
                 } else {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 12) {
-                            AgentAvatarView(agentId: agent.id)
+                            AgentAvatarView(agentId: agent.id, icon: agent.icon)
                             textStack(expanded: false)
                             Spacer(minLength: 8)
                             modelChip(fixedWidth: true)
@@ -29,7 +29,7 @@ struct AgentSummaryRow: View {
                         }
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(spacing: 12) {
-                                AgentAvatarView(agentId: agent.id)
+                                AgentAvatarView(agentId: agent.id, icon: agent.icon)
                                 textStack(expanded: false)
                                 Spacer(minLength: 8)
                                 chevron
