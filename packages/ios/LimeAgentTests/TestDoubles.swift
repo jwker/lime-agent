@@ -1,4 +1,5 @@
 import Foundation
+import Testing
 @testable import LimeAgent
 
 final class FakeTokenStore: TokenStore {
@@ -35,4 +36,14 @@ final class FakeAddressStore: ServerAddressStore {
     init(address: String? = nil) {
         self.address = address
     }
+}
+
+
+@MainActor
+func waitUntil(_ condition: @MainActor () -> Bool) async {
+    for _ in 0..<1000 {
+        if condition() { return }
+        try? await Task.sleep(for: .milliseconds(1))
+    }
+    Issue.record("Condition was not satisfied")
 }

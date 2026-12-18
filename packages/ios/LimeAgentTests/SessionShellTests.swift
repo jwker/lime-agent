@@ -22,14 +22,6 @@ struct SessionShellTests {
         )
     }
 
-    private func waitUntil(_ condition: @MainActor () -> Bool) async {
-        for _ in 0..<1000 {
-            if condition() { return }
-            await Task.yield()
-        }
-        Issue.record("Condition was not satisfied")
-    }
-
     @Test func savedCredentialsBuildHomeShellWithSettingsAndVersionData() throws {
         let server = StubServer(json: #"{"ok":true}"#)
         let app = makeLoggedInApp(server: server)

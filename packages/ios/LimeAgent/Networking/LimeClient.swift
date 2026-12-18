@@ -46,12 +46,51 @@ struct LimeClient: Sendable {
         }
     }
 
-    private func getData(path: String) async throws -> Data {
-        let url = baseURL.appending(path: path)
+    func fetchChatHistory(
+        agentId: String,
+        sessionId: String,
+        before: String?,
+        limit: Int
+    ) async throws -> ChatHistoryResponse {
+        var queryItems = [URLQueryItem(name: "limit", value: String(limit))]
+        if let before {
+            queryItems.append(URLQueryItem(name: "before", value: before))
+        }
+        let data = try await getData(
+            path: "api/agents/\(agentId)/chat/sessions/\(sessionId)/messages",
+            queryItems: queryItems
+        )
+        do {
+            return try JSONDecoder().decode(ChatHistoryResponse.self, from: data)
+        } catch {
+            throw LimeError.invalidResponse
+        }
+    }
+
+    private func getData(path: String, queryItems: [URLQueryItem] = []) async throws -> Data {
+        let base = baseURL.appending(path: path)
+        let url: URL
+        if queryItems.isEmpty {
+            url = base
+        } else {
+            var components = URLComponents(url: base, resolvingAgainstBaseURL: false)
+            components?.percentEncodedQuery = queryItems
+                .map(Self.percentEncodedQueryItem)
+                .joined(separator: "&")
+            url = components?.url ?? base
+        }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         return try await perform(request)
+    }
+
+    private static func percentEncodedQueryItem(_ item: URLQueryItem) -> String {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "+&=/")
+        let name = item.name.addingPercentEncoding(withAllowedCharacters: allowed) ?? item.name
+        let value = (item.value ?? "").addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+        return "\(name)=\(value)"
     }
 
     private func perform(_ request: URLRequest) async throws -> Data {

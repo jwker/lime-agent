@@ -3,7 +3,7 @@ import Foundation
 enum RelativeTime {
     static func format(_ raw: String, now: Date = Date(), calendar: Calendar = .current) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let date = parse(trimmed) else {
+        guard !trimmed.isEmpty, let date = Timestamp.parse(trimmed) else {
             return raw
         }
 
@@ -48,12 +48,5 @@ enum RelativeTime {
             return "\(month)月\(day)日"
         }
         return "\(year)年\(month)月\(day)日"
-    }
-
-    private static func parse(_ raw: String) -> Date? {
-        if let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(raw) {
-            return date
-        }
-        return try? Date.ISO8601FormatStyle().parse(raw)
     }
 }

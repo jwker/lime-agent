@@ -23,7 +23,12 @@ struct HomeView: View {
                     .navigationDestination(for: SessionsRoute.self) { route in
                         switch route {
                         case .chat(let agentId, let agentName, let sessionId):
-                            ChatView(agentId: agentId, agentName: agentName, sessionId: sessionId)
+                            ChatView(
+                                agentId: agentId,
+                                agentName: agentName,
+                                sessionId: sessionId,
+                                connection: model.connection
+                            )
                         }
                     }
                 }
