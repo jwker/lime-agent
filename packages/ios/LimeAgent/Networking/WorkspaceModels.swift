@@ -76,6 +76,10 @@ struct WorkspaceFileMetadata: Decodable, Equatable, Sendable {
     var isReadyMarkdown: Bool {
         status == .ready && previewType == .markdown
     }
+
+    var isReadyHTML: Bool {
+        status == .ready && previewType == .html
+    }
 }
 
 struct PreviewTicketResponse: Decodable, Equatable, Sendable {

@@ -112,7 +112,7 @@ struct LimeClient: Sendable {
     }
 
     func fetchWorkspacePreviewImage(previewUrl: String) async throws -> Data {
-        guard let url = resolvePreviewURL(previewUrl) else {
+        guard let url = resolveWorkspacePreviewURL(previewUrl) else {
             throw LimeError.invalidResponse
         }
         var request = URLRequest(url: url)
@@ -423,7 +423,7 @@ struct LimeClient: Sendable {
         "api/agents/\(Self.encodeURIComponent(agentId))/workspace/\(endpoint)"
     }
 
-    private func resolvePreviewURL(_ previewUrl: String) -> URL? {
+    func resolveWorkspacePreviewURL(_ previewUrl: String) -> URL? {
         if let url = URL(string: previewUrl), url.scheme != nil {
             return url
         }
@@ -433,19 +433,27 @@ struct LimeClient: Sendable {
         return URL(string: previewUrl, relativeTo: baseURL)?.absoluteURL
     }
 
+    func workspacePreviewCookie(for url: URL) -> HTTPCookie? {
+        matchingPreviewCookies(for: url).first
+    }
+
     private func previewCookieHeader(for url: URL) -> String? {
-        guard let host = url.host else { return nil }
-        let storage = cookieStorage
-        let path = url.path
-        let matching = (storage.cookies ?? []).filter { cookie in
-            cookie.name == "lime_preview"
-                && cookie.domain == host
-                && (cookie.path.isEmpty || path.hasPrefix(cookie.path))
-        }
+        let matching = matchingPreviewCookies(for: url)
         guard !matching.isEmpty else { return nil }
         return matching
             .map { "\($0.name)=\($0.value)" }
             .joined(separator: "; ")
+    }
+
+    private func matchingPreviewCookies(for url: URL) -> [HTTPCookie] {
+        guard let host = url.host else { return [] }
+        let storage = cookieStorage
+        let path = url.path
+        return (storage.cookies ?? []).filter { cookie in
+            cookie.name == "lime_preview"
+                && cookie.domain == host
+                && (cookie.path.isEmpty || path.hasPrefix(cookie.path))
+        }
     }
 
     private var cookieStorage: HTTPCookieStorage {

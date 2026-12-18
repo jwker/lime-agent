@@ -99,6 +99,8 @@ struct WorkspaceFilePreviewView: View {
             statusCard(icon: "exclamationmark.triangle", title: "文件过大")
         } else if metadata.isReadyImage {
             imagePreview(metadata)
+        } else if metadata.isReadyHTML {
+            WorkspaceHTMLPreviewView(metadata: metadata, model: model, home: home)
         } else if metadata.isReadyMarkdown, let content = metadata.content {
             WorkspaceMarkdownPreview(
                 agentId: agentId,

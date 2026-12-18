@@ -813,7 +813,7 @@ struct WorkspaceFilesTests {
         })
     }
 
-    @Test func imageServerErrorSurfacesMessageAndRetryReissuesTicket() async throws {
+    @Test func imageExpiredTicketRenewsOnceAndRetriesAutomatically() async throws {
         let stub = WorkspaceStub()
         let session = makeSession(stub)
         let previewUrl = "/api/agents/demo/workspace/preview/c.png"
@@ -844,20 +844,70 @@ struct WorkspaceFilesTests {
         )
 
         await model.load()
-        #expect(model.imageState == .failed(LoadFailure(
-            message: "预览票据无效或已过期。",
-            hint: "刷新文件预览页后重试。"
-        )))
-        let firstImage = try #require(stub.requests("GET", previewUrl).first)
-        #expect(firstImage.value(forHTTPHeaderField: "Cookie")?.contains("lime_preview=stale-ticket") == true)
 
-        await model.retryImage()
         #expect(model.imageState == .loaded(Data([7, 8, 9])))
         #expect(stub.requests("POST", "/api/agents/demo/workspace/preview-ticket").count == 2)
         let imageRequests = stub.requests("GET", previewUrl)
         #expect(imageRequests.count == 2)
+        let firstImage = try #require(imageRequests.first)
+        #expect(firstImage.value(forHTTPHeaderField: "Cookie")?.contains("lime_preview=stale-ticket") == true)
         let retriedImage = try #require(imageRequests.last)
         #expect(retriedImage.value(forHTTPHeaderField: "Cookie")?.contains("lime_preview=fresh-ticket") == true)
+    }
+
+    @Test func imageSecondTicketRejectionShowsErrorAndManualRetryRecovers() async throws {
+        let stub = WorkspaceStub()
+        let session = makeSession(stub)
+        let previewUrl = "/api/agents/demo/workspace/preview/c.png"
+        stub.setJSON(
+            "GET",
+            "/api/agents/demo/workspace/file?path=c.png",
+            metadataJSON(
+                path: "c.png",
+                name: "c.png",
+                size: 8,
+                previewType: "image",
+                status: "ready",
+                previewUrl: previewUrl
+            )
+        )
+        stub.setSequence("POST", "/api/agents/demo/workspace/preview-ticket", [
+            ticketOutcome(ticket: "stale-ticket"),
+            ticketOutcome(ticket: "fresh-ticket"),
+            ticketOutcome(ticket: "manual-ticket"),
+        ])
+        let invalidTicket = StubOutcome.json(
+            #"{"error":{"code":"PREVIEW_TICKET_INVALID","message":"预览票据无效或已过期。","hint":"刷新文件预览页后重试。"}}"#,
+            status: 401
+        )
+        stub.setSequence("GET", previewUrl, [
+            invalidTicket,
+            invalidTicket,
+            .response(status: 200, headers: ["Content-Type": "image/png"], body: Data([1, 2, 3])),
+        ])
+        let model = WorkspaceFileModel(
+            connection: makeConnection(stub, session: session),
+            agentId: "demo",
+            path: "c.png"
+        )
+
+        await model.load()
+
+        #expect(model.imageState == .failed(LoadFailure(
+            message: "预览票据无效或已过期。",
+            hint: "刷新文件预览页后重试。"
+        )))
+        #expect(stub.requests("POST", "/api/agents/demo/workspace/preview-ticket").count == 2)
+        #expect(stub.requests("GET", previewUrl).count == 2)
+
+        await model.retryImage()
+
+        #expect(model.imageState == .loaded(Data([1, 2, 3])))
+        #expect(stub.requests("POST", "/api/agents/demo/workspace/preview-ticket").count == 3)
+        let imageRequests = stub.requests("GET", previewUrl)
+        #expect(imageRequests.count == 3)
+        let retried = try #require(imageRequests.last)
+        #expect(retried.value(forHTTPHeaderField: "Cookie")?.contains("lime_preview=manual-ticket") == true)
     }
 
     @Test func imagePayloadDecodesRasterAndSVGAndRejectsInvalidData() throws {
@@ -894,6 +944,51 @@ struct WorkspaceFilesTests {
     }
 
     // MARK: - Markdown file preview
+
+    @Test func imagePathForbiddenErrorDoesNotRenewTicket() async throws {
+        let stub = WorkspaceStub()
+        let session = makeSession(stub)
+        let previewUrl = "/api/agents/demo/workspace/preview/c.png"
+        stub.setJSON(
+            "GET",
+            "/api/agents/demo/workspace/file?path=c.png",
+            metadataJSON(
+                path: "c.png",
+                name: "c.png",
+                size: 8,
+                previewType: "image",
+                status: "ready",
+                previewUrl: previewUrl
+            )
+        )
+        stub.set(
+            "POST",
+            "/api/agents/demo/workspace/preview-ticket",
+            ticketOutcome(ticket: "initial-ticket")
+        )
+        stub.set(
+            "GET",
+            previewUrl,
+            .json(
+                #"{"error":{"code":"WORKSPACE_PATH_FORBIDDEN","message":"路径超出 workspace 目录范围。","hint":"只能访问当前 Agent 的 workspace 目录内的路径。"}}"#,
+                status: 403
+            )
+        )
+        let model = WorkspaceFileModel(
+            connection: makeConnection(stub, session: session),
+            agentId: "demo",
+            path: "c.png"
+        )
+
+        await model.load()
+
+        #expect(model.imageState == .failed(LoadFailure(
+            message: "路径超出 workspace 目录范围。",
+            hint: "只能访问当前 Agent 的 workspace 目录内的路径。"
+        )))
+        #expect(stub.requests("POST", "/api/agents/demo/workspace/preview-ticket").count == 1)
+        #expect(stub.requests("GET", previewUrl).count == 1)
+    }
 
     @Test func markdownFileLoadsContentAndRelativeImagesThroughTicketCookie() async throws {
         let stub = WorkspaceStub()
@@ -1116,7 +1211,7 @@ struct WorkspaceFilesTests {
         })
     }
 
-    @Test func markdownImageExpiredTicketClearsAndRetryReissues() async throws {
+    @Test func markdownImageExpiredTicketRenewsAndRetriesAutomatically() async throws {
         let stub = WorkspaceStub()
         let session = makeSession(stub)
         let previewUrl = "/api/agents/demo/workspace/preview/docs/images/c.png"
@@ -1147,12 +1242,7 @@ struct WorkspaceFilesTests {
         )
 
         await model.load()
-        #expect(model.markdownImageStates["docs/images/c.png"] == .failed(LoadFailure(
-            message: "预览票据无效或已过期。",
-            hint: "刷新文件预览页后重试。"
-        )))
 
-        await model.retryMarkdownImage(path: "docs/images/c.png")
         #expect(model.markdownImageStates["docs/images/c.png"] == .loaded(Data([8, 9])))
         #expect(stub.requests("POST", "/api/agents/demo/workspace/preview-ticket").count == 2)
         let imageRequests = stub.requests("GET", previewUrl)
@@ -1241,6 +1331,462 @@ struct WorkspaceFilesTests {
         await task.value
     }
 
+    // MARK: - HTML file preview and ticket renewal
+
+    @Test func htmlFileLoadsTicketInjectsScopedCookieAndRequestsPreviewURL() async throws {
+        let stub = WorkspaceStub()
+        let session = makeSession(stub)
+        let cookieStore = FakeHTMLCookieStore()
+        let previewUrl = "/api/agents/demo/workspace/preview/docs/page.html"
+        stub.setJSON(
+            "GET",
+            "/api/agents/demo/workspace/file?path=docs%2Fpage.html",
+            metadataJSON(
+                path: "docs/page.html",
+                name: "page.html",
+                size: 2048,
+                previewType: "html",
+                status: "ready",
+                previewUrl: previewUrl
+            )
+        )
+        stub.set(
+            "POST",
+            "/api/agents/demo/workspace/preview-ticket",
+            ticketOutcome(ticket: "html-ticket")
+        )
+        let model = WorkspaceFileModel(
+            connection: makeConnection(stub, session: session),
+            agentId: "demo",
+            path: "docs/page.html",
+            htmlCookieStore: cookieStore
+        )
+
+        await model.load()
+
+        guard case .loaded(let metadata) = model.state else {
+            Issue.record("应加载 HTML 文件元数据")
+            return
+        }
+        #expect(metadata.isReadyHTML)
+        #expect(metadata.previewType == .html)
+        #expect(model.htmlState == .loading)
+        let request = try #require(model.htmlLoadRequest)
+        #expect(request.url.absoluteString == "\(baseAddress)\(previewUrl)")
+        #expect(request.url.absoluteString.contains("secret-token") == false)
+        #expect(request.url.query == nil)
+
+        let ticketRequests = stub.requests(
+            "POST",
+            "/api/agents/demo/workspace/preview-ticket"
+        )
+        #expect(ticketRequests.count == 1)
+        #expect(ticketRequests.first?.value(forHTTPHeaderField: "Authorization") == "Bearer secret-token")
+
+        let cookie = try #require(cookieStore.cookies.first)
+        #expect(cookieStore.cookies.count == 1)
+        #expect(cookie.name == "lime_preview")
+        #expect(cookie.value == "html-ticket")
+        #expect(cookie.domain == "192.168.1.20")
+        #expect(cookie.path == "/api/agents/demo/workspace/preview/")
+        #expect(cookie.isHTTPOnly)
+        let expires = try #require(cookie.expiresDate)
+        #expect(expires > Date())
+        #expect(String(describing: cookie.sameSitePolicy).lowercased().contains("strict"))
+        #expect(stub.requests("GET", previewUrl).isEmpty)
+    }
+
+    @Test func htmlShowsLoadingStateWhileWaitingForTicket() async throws {
+        let stub = WorkspaceStub()
+        let session = makeSession(stub)
+        let cookieStore = FakeHTMLCookieStore()
+        let previewUrl = "/api/agents/demo/workspace/preview/docs/page.html"
+        stub.setJSON(
+            "GET",
+            "/api/agents/demo/workspace/file?path=docs%2Fpage.html",
+            metadataJSON(
+                path: "docs/page.html",
+                name: "page.html",
+                size: 2048,
+                previewType: "html",
+                status: "ready",
+                previewUrl: previewUrl
+            )
+        )
+        stub.set("POST", "/api/agents/demo/workspace/preview-ticket", .pending)
+        let model = WorkspaceFileModel(
+            connection: makeConnection(stub, session: session),
+            agentId: "demo",
+            path: "docs/page.html",
+            htmlCookieStore: cookieStore
+        )
+
+        let task = Task { await model.load() }
+        await stub.server.waitForRequestCount(2)
+
+        guard case .loaded = model.state else {
+            Issue.record("票据加载中应已展示 HTML 文件元数据")
+            task.cancel()
+            await task.value
+            return
+        }
+        #expect(model.htmlState == .loading)
+        #expect(model.htmlLoadRequest == nil)
+        #expect(cookieStore.cookies.isEmpty)
+        task.cancel()
+        await task.value
+    }
+
+    @Test func htmlReadyWithoutPreviewURLFailsWithoutTicketRequest() async throws {
+        let stub = WorkspaceStub()
+        let session = makeSession(stub)
+        let cookieStore = FakeHTMLCookieStore()
+        stub.setJSON(
+            "GET",
+            "/api/agents/demo/workspace/file?path=docs%2Fpage.html",
+            metadataJSON(
+                path: "docs/page.html",
+                name: "page.html",
+                size: 2048,
+                previewType: "html",
+                status: "ready"
+            )
+        )
+        let model = WorkspaceFileModel(
+            connection: makeConnection(stub, session: session),
+            agentId: "demo",
+            path: "docs/page.html",
+            htmlCookieStore: cookieStore
+        )
+
+        await model.load()
+
+        #expect(model.htmlState == .failed(LoadFailure(.invalidResponse)))
+        #expect(model.htmlLoadRequest == nil)
+        #expect(cookieStore.cookies.isEmpty)
+        #expect(stub.requests("POST", "/api/agents/demo/workspace/preview-ticket").isEmpty)
+    }
+
+    @Test func htmlNavigationPolicyKeepsPreviewPathAndOpensExternalLinks() throws {
+        let base = baseAddress
+        let previewURL = try #require(URL(
+            string: "\(base)/api/agents/demo/workspace/preview/docs/page.html"
+        ))
+        let policy = WorkspaceHTMLNavigationPolicy(previewURL: previewURL)
+
+        #expect(policy.decision(for: previewURL) == .allow)
+        #expect(policy.decision(
+            for: try #require(URL(string: "\(base)/api/agents/demo/workspace/preview/assets/app.css"))
+        ) == .allow)
+
+        let external = try #require(URL(string: "https://example.com/docs?q=1"))
+        #expect(policy.decision(for: external) == .openExternal(external))
+
+        let otherAgent = try #require(URL(
+            string: "\(base)/api/agents/other/workspace/preview/assets/app.css"
+        ))
+        #expect(policy.decision(for: otherAgent) == .openExternal(otherAgent))
+
+        let outsidePreview = try #require(URL(
+            string: "\(base)/api/agents/demo/workspace/tree"
+        ))
+        #expect(policy.decision(for: outsidePreview) == .openExternal(outsidePreview))
+
+        #expect(policy.decision(for: try #require(URL(string: "mailto:user@example.com"))) == .cancel)
+        #expect(policy.decision(for: try #require(URL(string: "javascript:alert(1)"))) == .cancel)
+        #expect(policy.decision(for: try #require(URL(string: "about:blank"))) == .allow)
+        let encodedEscape = try #require(URL(
+            string: "\(base)/api/agents/demo/workspace/preview/docs/%2e%2e/%2e%2e/secret.html"
+        ))
+        #expect(policy.decision(for: encodedEscape) == .cancel)
+    }
+
+    @Test func htmlLoadFailureClassificationDistinguishesTicketFileAndOtherErrors() {
+        #expect(WorkspaceHTMLLoadFailure.httpStatus(200) == nil)
+        #expect(WorkspaceHTMLLoadFailure.httpStatus(302) == nil)
+        #expect(WorkspaceHTMLLoadFailure.httpStatus(401) == .ticketExpired)
+        #expect(WorkspaceHTMLLoadFailure.httpStatus(403) == .ticketExpired)
+
+        guard case .file(let notFound) = WorkspaceHTMLLoadFailure.httpStatus(404) else {
+            Issue.record("404 应归类为文件错误")
+            return
+        }
+        #expect(notFound.message == "无法加载页面（HTTP 404）。")
+
+        guard case .other(let serverError) = WorkspaceHTMLLoadFailure.httpStatus(500) else {
+            Issue.record("5xx 应归类为非文件错误")
+            return
+        }
+        #expect(serverError.message == "无法加载页面（HTTP 500）。")
+
+        #expect(WorkspaceHTMLLoadFailure.navigationError(URLError(.cancelled)) == nil)
+        guard case .file = WorkspaceHTMLLoadFailure.navigationError(URLError(.fileDoesNotExist)) else {
+            Issue.record("文件不存在应归类为文件错误")
+            return
+        }
+        guard case .other(let networkFailure) = WorkspaceHTMLLoadFailure.navigationError(
+            URLError(.notConnectedToInternet)
+        ) else {
+            Issue.record("网络错误应归类为非文件错误")
+            return
+        }
+        #expect(networkFailure == LoadFailure(.network))
+    }
+
+    @Test func htmlTicketRejectedRenewsTicketOnceAndReloads() async throws {
+        let stub = WorkspaceStub()
+        let session = makeSession(stub)
+        let cookieStore = FakeHTMLCookieStore()
+        let previewPath = "docs/page.html"
+        let previewUrl = "/api/agents/demo/workspace/preview/\(previewPath)"
+        stub.setJSON(
+            "GET",
+            "/api/agents/demo/workspace/file?path=docs%2Fpage.html",
+            metadataJSON(
+                path: previewPath,
+                name: "page.html",
+                size: 2048,
+                previewType: "html",
+                status: "ready",
+                previewUrl: previewUrl
+            )
+        )
+        stub.setSequence("POST", "/api/agents/demo/workspace/preview-ticket", [
+            ticketOutcome(ticket: "stale-ticket"),
+            ticketOutcome(ticket: "fresh-ticket"),
+        ])
+        let model = WorkspaceFileModel(
+            connection: makeConnection(stub, session: session),
+            agentId: "demo",
+            path: previewPath,
+            htmlCookieStore: cookieStore
+        )
+
+        await model.load()
+        let firstRequest = try #require(model.htmlLoadRequest)
+        #expect(cookieStore.cookies.map(\.value) == ["stale-ticket"])
+
+        await model.handleHTMLLoadFailure(
+            requestID: firstRequest.id,
+            failure: .ticketExpired
+        )
+
+        #expect(model.htmlState == .loading)
+        let secondRequest = try #require(model.htmlLoadRequest)
+        #expect(secondRequest.id != firstRequest.id)
+        #expect(secondRequest.url == firstRequest.url)
+        #expect(cookieStore.cookies.map(\.value) == ["stale-ticket", "fresh-ticket"])
+        #expect(stub.requests("POST", "/api/agents/demo/workspace/preview-ticket").count == 2)
+
+        model.handleHTMLLoadFinished(requestID: firstRequest.id)
+        #expect(model.htmlState == .loading)
+        model.handleHTMLLoadFinished(requestID: secondRequest.id)
+        #expect(model.htmlState == .loaded)
+    }
+
+    @Test func htmlNonFileNavigationFailureRenewsTicketOnceAndRetries() async throws {
+        let stub = WorkspaceStub()
+        let session = makeSession(stub)
+        let cookieStore = FakeHTMLCookieStore()
+        let previewPath = "docs/page.html"
+        let previewUrl = "/api/agents/demo/workspace/preview/\(previewPath)"
+        stub.setJSON(
+            "GET",
+            "/api/agents/demo/workspace/file?path=docs%2Fpage.html",
+            metadataJSON(
+                path: previewPath,
+                name: "page.html",
+                size: 2048,
+                previewType: "html",
+                status: "ready",
+                previewUrl: previewUrl
+            )
+        )
+        stub.setSequence("POST", "/api/agents/demo/workspace/preview-ticket", [
+            ticketOutcome(ticket: "stale-ticket"),
+            ticketOutcome(ticket: "fresh-ticket"),
+        ])
+        let model = WorkspaceFileModel(
+            connection: makeConnection(stub, session: session),
+            agentId: "demo",
+            path: previewPath,
+            htmlCookieStore: cookieStore
+        )
+
+        await model.load()
+        let firstRequest = try #require(model.htmlLoadRequest)
+
+        await model.handleHTMLLoadFailure(
+            requestID: firstRequest.id,
+            failure: .other(LoadFailure(.network))
+        )
+
+        #expect(model.htmlState == .loading)
+        let secondRequest = try #require(model.htmlLoadRequest)
+        #expect(secondRequest.id != firstRequest.id)
+        #expect(cookieStore.cookies.map(\.value) == ["stale-ticket", "fresh-ticket"])
+        #expect(stub.requests("POST", "/api/agents/demo/workspace/preview-ticket").count == 2)
+    }
+
+    @Test func htmlRenewalRetriesCurrentPreviewURL() async throws {
+        let stub = WorkspaceStub()
+        let session = makeSession(stub)
+        let cookieStore = FakeHTMLCookieStore()
+        let previewPath = "docs/page.html"
+        let previewUrl = "/api/agents/demo/workspace/preview/\(previewPath)"
+        stub.setJSON(
+            "GET",
+            "/api/agents/demo/workspace/file?path=docs%2Fpage.html",
+            metadataJSON(
+                path: previewPath,
+                name: "page.html",
+                size: 2048,
+                previewType: "html",
+                status: "ready",
+                previewUrl: previewUrl
+            )
+        )
+        stub.setSequence("POST", "/api/agents/demo/workspace/preview-ticket", [
+            ticketOutcome(ticket: "stale-ticket"),
+            ticketOutcome(ticket: "fresh-ticket"),
+        ])
+        let model = WorkspaceFileModel(
+            connection: makeConnection(stub, session: session),
+            agentId: "demo",
+            path: previewPath,
+            htmlCookieStore: cookieStore
+        )
+
+        await model.load()
+        let firstRequest = try #require(model.htmlLoadRequest)
+        model.handleHTMLLoadFinished(requestID: firstRequest.id)
+        let navigatedURL = try #require(URL(
+            string: "\(baseAddress)/api/agents/demo/workspace/preview/docs/other.html"
+        ))
+
+        await model.handleHTMLLoadFailure(
+            requestID: firstRequest.id,
+            failure: .ticketExpired,
+            failedURL: navigatedURL
+        )
+
+        let renewedRequest = try #require(model.htmlLoadRequest)
+        #expect(renewedRequest.id != firstRequest.id)
+        #expect(renewedRequest.url == navigatedURL)
+        #expect(cookieStore.cookies.map(\.value) == ["stale-ticket", "fresh-ticket"])
+        #expect(stub.requests("POST", "/api/agents/demo/workspace/preview-ticket").count == 2)
+    }
+
+    @Test func htmlFileLoadErrorFailsWithoutRenewingTicket() async throws {
+        let stub = WorkspaceStub()
+        let session = makeSession(stub)
+        let cookieStore = FakeHTMLCookieStore()
+        let previewPath = "docs/missing.html"
+        let previewUrl = "/api/agents/demo/workspace/preview/\(previewPath)"
+        stub.setJSON(
+            "GET",
+            "/api/agents/demo/workspace/file?path=docs%2Fmissing.html",
+            metadataJSON(
+                path: previewPath,
+                name: "missing.html",
+                size: 100,
+                previewType: "html",
+                status: "ready",
+                previewUrl: previewUrl
+            )
+        )
+        stub.set(
+            "POST",
+            "/api/agents/demo/workspace/preview-ticket",
+            ticketOutcome(ticket: "initial-ticket")
+        )
+        let model = WorkspaceFileModel(
+            connection: makeConnection(stub, session: session),
+            agentId: "demo",
+            path: previewPath,
+            htmlCookieStore: cookieStore
+        )
+
+        await model.load()
+        let request = try #require(model.htmlLoadRequest)
+        let fileFailure = LoadFailure(message: "无法加载页面（HTTP 404）。")
+
+        await model.handleHTMLLoadFailure(
+            requestID: request.id,
+            failure: .file(fileFailure)
+        )
+
+        #expect(model.htmlState == .failed(fileFailure))
+        #expect(model.htmlLoadRequest == nil)
+        #expect(stub.requests("POST", "/api/agents/demo/workspace/preview-ticket").count == 1)
+        #expect(cookieStore.cookies.count == 1)
+    }
+
+    @Test func htmlSecondFailureShowsErrorAndManualRetryReloads() async throws {
+        let stub = WorkspaceStub()
+        let session = makeSession(stub)
+        let cookieStore = FakeHTMLCookieStore()
+        let previewPath = "docs/page.html"
+        let previewUrl = "/api/agents/demo/workspace/preview/\(previewPath)"
+        stub.setJSON(
+            "GET",
+            "/api/agents/demo/workspace/file?path=docs%2Fpage.html",
+            metadataJSON(
+                path: previewPath,
+                name: "page.html",
+                size: 2048,
+                previewType: "html",
+                status: "ready",
+                previewUrl: previewUrl
+            )
+        )
+        stub.setSequence("POST", "/api/agents/demo/workspace/preview-ticket", [
+            ticketOutcome(ticket: "stale-ticket"),
+            ticketOutcome(ticket: "first-renewal"),
+            ticketOutcome(ticket: "manual-retry-ticket"),
+        ])
+        let model = WorkspaceFileModel(
+            connection: makeConnection(stub, session: session),
+            agentId: "demo",
+            path: previewPath,
+            htmlCookieStore: cookieStore
+        )
+
+        await model.load()
+        let firstRequest = try #require(model.htmlLoadRequest)
+        await model.handleHTMLLoadFailure(
+            requestID: firstRequest.id,
+            failure: .ticketExpired
+        )
+        let secondRequest = try #require(model.htmlLoadRequest)
+        await model.handleHTMLLoadFailure(
+            requestID: secondRequest.id,
+            failure: .ticketExpired
+        )
+
+        #expect(model.htmlState == .failed(LoadFailure(
+            message: "预览票据无效或已过期。",
+            hint: "请重试。"
+        )))
+        #expect(model.htmlLoadRequest == nil)
+        #expect(stub.requests("POST", "/api/agents/demo/workspace/preview-ticket").count == 2)
+        #expect(cookieStore.cookies.map(\.value) == ["stale-ticket", "first-renewal"])
+
+        await model.retryHTML()
+
+        #expect(model.htmlState == .loading)
+        let thirdRequest = try #require(model.htmlLoadRequest)
+        #expect(thirdRequest.id != secondRequest.id)
+        #expect(stub.requests("POST", "/api/agents/demo/workspace/preview-ticket").count == 3)
+        #expect(cookieStore.cookies.map(\.value) == [
+            "stale-ticket",
+            "first-renewal",
+            "manual-retry-ticket",
+        ])
+        model.handleHTMLLoadFinished(requestID: thirdRequest.id)
+        #expect(model.htmlState == .loaded)
+    }
+
     @Test func presentationLabelsIconsAndSizes() {
         #expect(WorkspacePresentation.typeLabel(for: WorkspacePreviewType.markdown) == "Markdown")
         #expect(WorkspacePresentation.typeLabel(for: .html) == "HTML")
@@ -1282,5 +1828,14 @@ struct WorkspaceFilesTests {
         #expect(WorkspacePresentation.formatFileSize(10 * 1024) == "10 KB")
         #expect(WorkspacePresentation.formatFileSize(10 * 1024 * 1024) == "10 MB")
         #expect(WorkspacePresentation.formatFileSize(1024 * 1024 * 1024) == "1 GB")
+    }
+}
+
+@MainActor
+private final class FakeHTMLCookieStore: WorkspaceHTMLCookieStoring {
+    private(set) var cookies: [HTTPCookie] = []
+
+    func setPreviewCookie(_ cookie: HTTPCookie) async {
+        cookies.append(cookie)
     }
 }
