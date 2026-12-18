@@ -57,6 +57,35 @@ struct LimeClient: Sendable {
 
     func fetchAgentDetail(id: String) async throws -> AgentDetail {
         let data = try await getData(path: "api/agents/\(id)")
+        return try Self.decodeAgentDetail(from: data)
+    }
+
+    func syncAgent(id: String) async throws -> AgentDetail {
+        let data = try await postData(path: "api/agents/\(id)/sync")
+        return try Self.decodeAgentDetail(from: data)
+    }
+
+    func copyAgent(id: String, targetId: String, name: String?) async throws -> AgentDetail {
+        let body: Data
+        do {
+            body = try JSONEncoder().encode(
+                CopyAgentBody(targetId: targetId, name: name)
+            )
+        } catch {
+            throw LimeError.invalidResponse
+        }
+        let data = try await postData(path: "api/agents/\(id)/copy", body: body)
+        return try Self.decodeAgentDetail(from: data)
+    }
+
+    func archiveAgent(id: String) async throws {
+        var request = URLRequest(url: makeURL(path: "api/agents/\(id)"))
+        request.httpMethod = "DELETE"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        _ = try await perform(request)
+    }
+
+    private static func decodeAgentDetail(from data: Data) throws -> AgentDetail {
         do {
             return try JSONDecoder().decode(AgentDetailResponse.self, from: data).agent
         } catch {
@@ -202,10 +231,14 @@ struct LimeClient: Sendable {
         return try await perform(request)
     }
 
-    private func postData(path: String) async throws -> Data {
+    private func postData(path: String, body: Data? = nil) async throws -> Data {
         var request = URLRequest(url: makeURL(path: path))
         request.httpMethod = "POST"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = body
+        }
         return try await perform(request)
     }
 
@@ -296,6 +329,11 @@ private struct CancelTurnResponse: Decodable {
 private struct SendChatMessageBody: Encodable {
     let sessionId: String?
     let message: String
+}
+
+private struct CopyAgentBody: Encodable {
+    let targetId: String
+    let name: String?
 }
 
 struct SseLineBuffer {

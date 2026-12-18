@@ -69,9 +69,9 @@ struct HomeView: View {
                             AgentDetailView(
                                 agentId: agentId,
                                 agentName: agentName,
-                                connection: model.connection,
                                 home: model
                             )
+                            .id(route)
                         }
                     }
                 }

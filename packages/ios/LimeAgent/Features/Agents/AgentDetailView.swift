@@ -7,10 +7,10 @@ struct AgentDetailView: View {
     @State private var model: AgentDetailModel
     @Environment(\.dismiss) private var dismiss
 
-    init(agentId: String, agentName: String, connection: ConnectionModel, home: HomeModel) {
+    init(agentId: String, agentName: String, home: HomeModel) {
         self.agentName = agentName
         self.home = home
-        _model = State(initialValue: AgentDetailModel(connection: connection, agentId: agentId))
+        _model = State(initialValue: home.makeAgentDetailModel(agentId: agentId))
     }
 
     var body: some View {
@@ -24,7 +24,51 @@ struct AgentDetailView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             startSessionBar
         }
+        .sheet(isPresented: copySheetBinding) {
+            if case .loaded(let detail) = model.state {
+                CopyAgentDialogView(
+                    model: model,
+                    config: detail.config,
+                    onSubmit: {
+                        home.launch { await model.submitCopy() }
+                    }
+                )
+            }
+        }
+        .sheet(isPresented: archiveSheetBinding) {
+            if case .loaded(let detail) = model.state {
+                ArchiveAgentDialogView(
+                    model: model,
+                    config: detail.config,
+                    onConfirm: {
+                        home.launch { await model.confirmArchive() }
+                    }
+                )
+            }
+        }
         .task { await model.load() }
+    }
+
+    private var copySheetBinding: Binding<Bool> {
+        Binding(
+            get: { model.isCopySheetPresented },
+            set: { isPresented in
+                if !isPresented {
+                    model.closeCopy()
+                }
+            }
+        )
+    }
+
+    private var archiveSheetBinding: Binding<Bool> {
+        Binding(
+            get: { model.isArchiveDialogPresented },
+            set: { isPresented in
+                if !isPresented {
+                    model.closeArchive()
+                }
+            }
+        )
     }
 
     @ViewBuilder
@@ -64,6 +108,16 @@ struct AgentDetailView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 headerView(config)
+
+                actionsCard
+
+                if let message = model.syncSuccessMessage {
+                    syncSuccessView(message)
+                }
+
+                if let failure = model.syncError {
+                    AgentActionErrorView(failure: failure)
+                }
 
                 if !detail.warnings.isEmpty {
                     warningsView(detail.warnings)
@@ -200,6 +254,69 @@ struct AgentDetailView: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .limeGlassCard(cornerRadius: 24)
+    }
+
+    private var actionsCard: some View {
+        HStack(spacing: 10) {
+            Button {
+                home.launch { await model.sync() }
+            } label: {
+                Label(
+                    model.isSyncing ? "同步中…" : "同步",
+                    systemImage: "arrow.triangle.2.circlepath"
+                )
+                .font(.system(size: 14, weight: .semibold))
+                .frame(maxWidth: .infinity)
+                .frame(height: 40)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(LimeTheme.accent)
+            .disabled(model.isSyncing)
+
+            Button {
+                model.openCopy()
+            } label: {
+                Label("复制", systemImage: "doc.on.doc")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 40)
+            }
+            .buttonStyle(.glass)
+            .tint(LimeTheme.ink)
+            .disabled(model.isCopying || model.isArchiving)
+
+            Button {
+                model.openArchive()
+            } label: {
+                Label("归档", systemImage: "archivebox")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 40)
+            }
+            .buttonStyle(.glass)
+            .tint(LimeTheme.danger)
+            .disabled(model.isCopying || model.isArchiving)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func syncSuccessView(_ message: String) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 14))
+                .foregroundStyle(LimeTheme.ok)
+            Text(message)
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(LimeTheme.ok)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(LimeTheme.okBackground)
+        )
+        .accessibilityElement(children: .combine)
     }
 
     private func warningsView(_ warnings: [String]) -> some View {

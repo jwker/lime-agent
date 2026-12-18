@@ -107,6 +107,43 @@ final class HomeModel {
         sessionsPath = [.chat(agentId: agentId, agentName: agentName, sessionId: nil)]
     }
 
+    func showCopiedAgent(agentId: String, agentName: String) {
+        selectedTab = .agents
+        let route = AgentsRoute.detail(agentId: agentId, agentName: agentName)
+        if agentsPath.isEmpty {
+            agentsPath = [route]
+        } else {
+            agentsPath[agentsPath.count - 1] = route
+        }
+        launch { [agentsList] in
+            await agentsList.refresh()
+        }
+    }
+
+    func returnToAgentsAfterArchive() {
+        selectedTab = .agents
+        agentsPath = []
+        launch { [agentsList] in
+            await agentsList.refresh()
+        }
+    }
+
+    func makeAgentDetailModel(agentId: String) -> AgentDetailModel {
+        AgentDetailModel(
+            connection: connection,
+            agentId: agentId,
+            onCopySuccess: { [weak self] detail in
+                self?.showCopiedAgent(
+                    agentId: detail.config.id,
+                    agentName: detail.config.name
+                )
+            },
+            onArchiveSuccess: { [weak self] in
+                self?.returnToAgentsAfterArchive()
+            }
+        )
+    }
+
     func retryConnection() async {
         do {
             try await connection.verifyCurrent()
