@@ -260,14 +260,10 @@ private struct ChatItemRow: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel("用户消息：\(message.text)")
         case .assistantMessage(let message):
-            Text(message.text)
-                .font(.system(size: 15))
-                .foregroundStyle(LimeTheme.ink)
-                .lineSpacing(5)
+            MarkdownView(text: message.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 4)
                 .padding(.top, 2)
-                .textSelection(.enabled)
         case .thinking(let thinking):
             ProcessItemCard(
                 presentation: .thinking(),
