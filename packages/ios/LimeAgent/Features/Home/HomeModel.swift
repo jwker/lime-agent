@@ -18,6 +18,7 @@ final class HomeModel {
     var selectedTab: Tab = .sessions
     var sessionsPath: [SessionsRoute] = []
     var agentsPath: [AgentsRoute] = []
+    private(set) var agentDetailRefreshToken = 0
     var isSettingsPresented = false
     var isAgentPickerPresented = false
 
@@ -115,14 +116,52 @@ final class HomeModel {
         } else {
             agentsPath[agentsPath.count - 1] = route
         }
-        launch { [agentsList] in
-            await agentsList.refresh()
-        }
+        refreshAgentsList()
     }
 
     func returnToAgentsAfterArchive() {
+        returnToAgentsList()
+    }
+
+    func openAgentCreate() {
+        pushAgentRoute(.create)
+    }
+
+    func openAgentEdit(agentId: String) {
+        pushAgentRoute(.edit(agentId: agentId))
+    }
+
+    func cancelAgentForm() {
+        guard let last = agentsPath.last else { return }
+        switch last {
+        case .create, .edit:
+            agentsPath.removeLast()
+        case .detail:
+            return
+        }
+    }
+
+    func returnToAgentDetailAfterEdit(_ detail: AgentDetail) {
+        selectedTab = .agents
+        agentsPath = [
+            .detail(agentId: detail.config.id, agentName: detail.config.name),
+        ]
+        agentDetailRefreshToken += 1
+        refreshAgentsList()
+    }
+
+    private func pushAgentRoute(_ route: AgentsRoute) {
+        selectedTab = .agents
+        agentsPath.append(route)
+    }
+
+    private func returnToAgentsList() {
         selectedTab = .agents
         agentsPath = []
+        refreshAgentsList()
+    }
+
+    private func refreshAgentsList() {
         launch { [agentsList] in
             await agentsList.refresh()
         }
@@ -142,6 +181,20 @@ final class HomeModel {
                 self?.returnToAgentsAfterArchive()
             }
         )
+    }
+
+    func makeAgentFormModel(mode: AgentFormMode) -> AgentFormModel {
+        AgentFormModel(connection: connection, mode: mode) { [weak self] outcome in
+            guard let self else { return }
+            switch outcome {
+            case .created:
+                self.returnToAgentsList()
+            case .updated(let detail):
+                self.returnToAgentDetailAfterEdit(detail)
+            case .updatedWithSyncError:
+                self.refreshAgentsList()
+            }
+        }
     }
 
     func retryConnection() async {

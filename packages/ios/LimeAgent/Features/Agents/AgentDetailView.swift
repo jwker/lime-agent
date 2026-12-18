@@ -21,6 +21,16 @@ struct AgentDetailView: View {
         .navigationTitle(agentName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if case .loaded(let detail) = model.state {
+                    Button("编辑") {
+                        home.openAgentEdit(agentId: detail.config.id)
+                    }
+                    .disabled(model.isSyncing || model.isCopying || model.isArchiving)
+                }
+            }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             startSessionBar
         }
@@ -46,7 +56,7 @@ struct AgentDetailView: View {
                 )
             }
         }
-        .task { await model.load() }
+        .task(id: home.agentDetailRefreshToken) { await model.load() }
     }
 
     private var copySheetBinding: Binding<Bool> {
@@ -123,7 +133,7 @@ struct AgentDetailView: View {
                     warningsView(detail.warnings)
                 }
 
-                AgentDetailSectionCard("基础信息") {
+                AgentSectionCard("基础信息") {
                     VStack(alignment: .leading, spacing: 10) {
                         DetailField(label: "id", value: config.id, monospaced: true)
                         DetailField(label: "名称", value: config.name)
@@ -135,7 +145,7 @@ struct AgentDetailView: View {
                     }
                 }
 
-                AgentDetailSectionCard("提示词") {
+                AgentSectionCard("提示词") {
                     VStack(alignment: .leading, spacing: 12) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("系统提示词")
@@ -153,7 +163,7 @@ struct AgentDetailView: View {
                     }
                 }
 
-                AgentDetailSectionCard("工具") {
+                AgentSectionCard("工具") {
                     if config.tools.isEmpty {
                         Text("无")
                             .font(.system(size: 13.5))
@@ -178,14 +188,14 @@ struct AgentDetailView: View {
                     }
                 }
 
-                AgentDetailSectionCard("扩展与技能") {
+                AgentSectionCard("扩展与技能") {
                     VStack(alignment: .leading, spacing: 12) {
                         pathField(label: "扩展路径", paths: config.extensions)
                         pathField(label: "技能路径", paths: config.skills)
                     }
                 }
 
-                AgentDetailSectionCard("输入输出模式") {
+                AgentSectionCard("输入输出模式") {
                     VStack(alignment: .leading, spacing: 12) {
                         schemaField(label: "输入 Schema", schema: config.inputSchema)
                         schemaField(label: "输出 Schema", schema: config.outputSchema)
@@ -193,7 +203,7 @@ struct AgentDetailView: View {
                 }
 
                 if detail.hasUnknownFields {
-                    AgentDetailSectionCard("未知配置字段") {
+                    AgentSectionCard("未知配置字段") {
                         VStack(alignment: .leading, spacing: 8) {
                             DetailCodeBlock(text: detail.unknownFieldsJSON)
                             Text("这些字段页面不认识，保存时会原样保留。")
@@ -300,25 +310,6 @@ struct AgentDetailView: View {
         .accessibilityElement(children: .contain)
     }
 
-    private func syncSuccessView(_ message: String) -> some View {
-        HStack(alignment: .center, spacing: 8) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 14))
-                .foregroundStyle(LimeTheme.ok)
-            Text(message)
-                .font(.system(size: 13.5, weight: .semibold))
-                .foregroundStyle(LimeTheme.ok)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(LimeTheme.okBackground)
-        )
-        .accessibilityElement(children: .combine)
-    }
-
     private func warningsView(_ warnings: [String]) -> some View {
         VStack(spacing: 8) {
             ForEach(Array(warnings.enumerated()), id: \.offset) { _, warning in
@@ -343,6 +334,25 @@ struct AgentDetailView: View {
                 .accessibilityElement(children: .combine)
             }
         }
+    }
+
+    private func syncSuccessView(_ message: String) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 14))
+                .foregroundStyle(LimeTheme.ok)
+            Text(message)
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(LimeTheme.ok)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(LimeTheme.okBackground)
+        )
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
@@ -399,28 +409,6 @@ struct AgentDetailView: View {
             .padding(.top, 8)
             .padding(.bottom, 8)
         }
-    }
-}
-
-private struct AgentDetailSectionCard<Content: View>: View {
-    let title: String
-    let content: Content
-
-    init(_ title: String, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.content = content()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(LimeTheme.ink2)
-            content
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .limeGlassCard(cornerRadius: 22)
     }
 }
 

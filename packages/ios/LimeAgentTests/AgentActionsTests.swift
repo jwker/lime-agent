@@ -78,28 +78,6 @@ struct AgentActionsTests {
         """#
     }
 
-    private func requestBodyJSON(_ request: URLRequest) throws -> [String: Any] {
-        let data = try #require(Self.bodyData(of: request), "Missing request body")
-        return try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-    }
-
-    private static func bodyData(of request: URLRequest) -> Data? {
-        if let body = request.httpBody {
-            return body
-        }
-        guard let stream = request.httpBodyStream else { return nil }
-        stream.open()
-        defer { stream.close() }
-        var data = Data()
-        var buffer = [UInt8](repeating: 0, count: 4096)
-        while stream.hasBytesAvailable {
-            let count = stream.read(&buffer, maxLength: buffer.count)
-            if count <= 0 { break }
-            data.append(buffer, count: count)
-        }
-        return data
-    }
-
     // MARK: - Sync
 
     @Test func syncUpdatesDetailFromResponseAndShowsNotice() async throws {

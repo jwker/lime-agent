@@ -54,7 +54,14 @@ struct HomeView: View {
                         AgentsListView(model: model.agentsList, home: model)
                     }
                     .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
+                        ToolbarItemGroup(placement: .topBarTrailing) {
+                            Button {
+                                model.openAgentCreate()
+                            } label: {
+                                Image(systemName: "plus")
+                            }
+                            .accessibilityLabel("新建 Agent")
+
                             Button {
                                 model.openSettings()
                             } label: {
@@ -72,6 +79,12 @@ struct HomeView: View {
                                 home: model
                             )
                             .id(route)
+                        case .create:
+                            AgentFormView(mode: .create, home: model)
+                                .id(route)
+                        case .edit(let agentId):
+                            AgentFormView(mode: .edit(agentId: agentId), home: model)
+                                .id(route)
                         }
                     }
                 }

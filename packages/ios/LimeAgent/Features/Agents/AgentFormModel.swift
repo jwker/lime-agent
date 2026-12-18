@@ -1,0 +1,449 @@
+import Foundation
+import Observation
+
+enum AgentFormMode: Equatable, Sendable {
+    case create
+    case edit(agentId: String)
+
+    var isEditing: Bool {
+        if case .edit = self { return true }
+        return false
+    }
+}
+
+enum AgentSaveOutcome: Equatable {
+    case created
+    case updated(AgentDetail)
+    case updatedWithSyncError
+}
+
+enum AgentFormLoadState: Equatable {
+    case loading
+    case ready
+    case failed(LoadFailure)
+}
+
+@MainActor
+@Observable
+final class AgentFormModel {
+    let mode: AgentFormMode
+
+    private(set) var loadState: AgentFormLoadState = .loading
+    private(set) var meta: AgentMeta?
+
+    private(set) var agentId = ""
+    var name = ""
+    var description = ""
+    var model = ""
+    var thinking = ""
+    var prompt = ""
+    var promptMode = ""
+    var kind = ""
+    var runtime = ""
+    private(set) var selectedTools: [String] = []
+    var customToolInput = ""
+    var extensions: [String] = []
+    var skills: [String] = []
+    var inputSchemaText = ""
+    var outputSchemaText = ""
+
+    private(set) var idError: String?
+    private(set) var modelError: String?
+    private(set) var promptError: String?
+    private(set) var inputSchemaError: String?
+    private(set) var outputSchemaError: String?
+
+    private(set) var submitting = false
+    private(set) var submitError: LoadFailure?
+    private(set) var syncWarning: LoadFailure?
+
+    private(set) var modelListLoading = false
+    private(set) var modelListOutput: String?
+    private(set) var modelListError: LoadFailure?
+
+    private let connection: ConnectionModel
+    private let onSave: (@MainActor (AgentSaveOutcome) -> Void)?
+    private var loadGeneration = 0
+
+    init(
+        connection: ConnectionModel,
+        mode: AgentFormMode,
+        onSave: (@MainActor (AgentSaveOutcome) -> Void)? = nil
+    ) {
+        self.connection = connection
+        self.mode = mode
+        self.onSave = onSave
+    }
+
+    var isEditing: Bool {
+        mode.isEditing
+    }
+
+    var builtinTools: [String] {
+        meta?.builtinTools ?? []
+    }
+
+    var customTools: [String] {
+        let builtins = Set(builtinTools)
+        return selectedTools.filter { !builtins.contains($0) }
+    }
+
+    var thinkingLevels: [String] {
+        meta?.thinkingLevels ?? []
+    }
+
+    var kinds: [String] {
+        meta?.kinds ?? []
+    }
+
+    var runtimes: [String] {
+        meta?.runtimes ?? []
+    }
+
+    var promptModes: [String] {
+        meta?.promptModes ?? []
+    }
+
+    func load() async {
+        loadGeneration += 1
+        let generation = loadGeneration
+        loadState = .loading
+        submitError = nil
+        syncWarning = nil
+        do {
+            guard let client = connection.makeClient() else {
+                guard generation == loadGeneration else { return }
+                loadState = .failed(LoadFailure(.network))
+                return
+            }
+            let loadedMeta = try await client.fetchMeta()
+            guard !Task.isCancelled, generation == loadGeneration else { return }
+            switch mode {
+            case .create:
+                meta = loadedMeta
+                applyCreateDefaults(loadedMeta)
+                clearValidationErrors()
+                loadState = .ready
+            case .edit(let agentId):
+                let detail = try await client.fetchAgentDetail(id: agentId)
+                guard !Task.isCancelled, generation == loadGeneration else { return }
+                meta = loadedMeta
+                applyEditConfig(detail)
+                clearValidationErrors()
+                loadState = .ready
+            }
+        } catch is CancellationError {
+            return
+        } catch let error as LimeError {
+            if error.isUnauthorized || Task.isCancelled || generation != loadGeneration {
+                return
+            }
+            loadState = .failed(LoadFailure(error))
+        } catch {
+            guard !Task.isCancelled, generation == loadGeneration else { return }
+            loadState = .failed(LoadFailure(.network))
+        }
+    }
+
+    private func applyCreateDefaults(_ meta: AgentMeta) {
+        agentId = ""
+        name = ""
+        description = ""
+        model = meta.defaultModel ?? ""
+        thinking = Self.defaultOption(meta.thinkingLevels, preferred: "medium")
+        prompt = ""
+        promptMode = Self.defaultOption(meta.promptModes, preferred: "append")
+        kind = Self.defaultOption(meta.kinds, preferred: "conversational")
+        runtime = Self.defaultOption(meta.runtimes, preferred: "pi-cli")
+        selectedTools = meta.defaultTools
+        customToolInput = ""
+        extensions = []
+        skills = []
+        inputSchemaText = ""
+        outputSchemaText = ""
+        submitError = nil
+        syncWarning = nil
+    }
+
+    private func applyEditConfig(_ detail: AgentDetail) {
+        applyConfig(detail.config)
+        submitError = nil
+        syncWarning = nil
+    }
+
+    private func applyConfig(_ config: AgentConfig) {
+        agentId = config.id
+        name = config.name
+        description = config.description
+        model = config.model
+        thinking = config.thinking
+        prompt = config.prompt
+        promptMode = config.promptMode
+        kind = config.kind
+        runtime = config.runtime
+        selectedTools = config.tools
+        customToolInput = ""
+        extensions = config.extensions
+        skills = config.skills
+        inputSchemaText = Self.schemaText(config.inputSchema)
+        outputSchemaText = Self.schemaText(config.outputSchema)
+    }
+
+    private static func defaultOption(_ options: [String], preferred: String) -> String {
+        if options.contains(preferred) { return preferred }
+        return options.first ?? preferred
+    }
+
+    private static func schemaText(_ schema: JSONValue?) -> String {
+        guard let schema, schema != .null else { return "" }
+        return schema.prettyPrinted
+    }
+
+    private func clearValidationErrors() {
+        idError = nil
+        modelError = nil
+        promptError = nil
+        inputSchemaError = nil
+        outputSchemaError = nil
+    }
+
+    func setAgentId(_ value: String) {
+        guard !isEditing else { return }
+        agentId = value
+        idError = nil
+    }
+
+    func setModel(_ value: String) {
+        model = value
+        modelError = nil
+    }
+
+    func setPrompt(_ value: String) {
+        prompt = value
+        promptError = nil
+    }
+
+    func setInputSchemaText(_ value: String) {
+        inputSchemaText = value
+        inputSchemaError = nil
+    }
+
+    func setOutputSchemaText(_ value: String) {
+        outputSchemaText = value
+        outputSchemaError = nil
+    }
+
+    func toggleBuiltinTool(_ tool: String) {
+        if let index = selectedTools.firstIndex(of: tool) {
+            selectedTools.remove(at: index)
+        } else {
+            selectedTools.append(tool)
+        }
+    }
+
+    func addCustomTool() {
+        let trimmed = customToolInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !selectedTools.contains(trimmed) else { return }
+        selectedTools.append(trimmed)
+        customToolInput = ""
+    }
+
+    func removeCustomTool(_ tool: String) {
+        selectedTools.removeAll { $0 == tool }
+    }
+
+    func addExtension() {
+        extensions.append("")
+    }
+
+    func removeExtension(at index: Int) {
+        guard extensions.indices.contains(index) else { return }
+        extensions.remove(at: index)
+    }
+
+    func addSkill() {
+        skills.append("")
+    }
+
+    func removeSkill(at index: Int) {
+        guard skills.indices.contains(index) else { return }
+        skills.remove(at: index)
+    }
+
+    func loadModels() async {
+        guard !modelListLoading else { return }
+        let keyword = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        modelListLoading = true
+        modelListError = nil
+        modelListOutput = nil
+        defer { modelListLoading = false }
+        do {
+            guard let client = connection.makeClient() else {
+                modelListError = LoadFailure(.network)
+                return
+            }
+            let result = try await client.listModels(keyword: keyword)
+            guard !Task.isCancelled else { return }
+            if result.ok {
+                modelListOutput = result.output ?? ""
+            } else {
+                modelListError = LoadFailure(
+                    message: result.message ?? "无法列出模型。",
+                    hint: nil
+                )
+            }
+        } catch is CancellationError {
+            return
+        } catch let error as LimeError {
+            if error.isUnauthorized || Task.isCancelled { return }
+            modelListError = LoadFailure(error)
+        } catch {
+            guard !Task.isCancelled else { return }
+            modelListError = LoadFailure(.network)
+        }
+    }
+
+    private enum SchemaParseResult {
+        case empty
+        case object(JSONValue)
+        case invalid(String)
+    }
+
+    private static func parseSchema(_ text: String) -> SchemaParseResult {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .empty }
+        do {
+            let value = try JSONDecoder().decode(JSONValue.self, from: Data(trimmed.utf8))
+            guard case .object = value else {
+                return .invalid("必须是 JSON 对象。")
+            }
+            return .object(value)
+        } catch {
+            return .invalid("JSON 解析失败，请检查格式。")
+        }
+    }
+
+    func submit() async {
+        guard !submitting, loadState == .ready, meta != nil else { return }
+
+        let trimmedId = agentId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedDescription = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        idError = !isEditing && trimmedId.isEmpty ? "id 不能为空。" : nil
+        modelError = trimmedModel.isEmpty ? "模型不能为空。" : nil
+        promptError = trimmedPrompt.isEmpty ? "提示词不能为空。" : nil
+
+        let inputResult = Self.parseSchema(inputSchemaText)
+        let outputResult = Self.parseSchema(outputSchemaText)
+        switch inputResult {
+        case .invalid(let message):
+            inputSchemaError = message
+        case .empty, .object:
+            inputSchemaError = nil
+        }
+        switch outputResult {
+        case .invalid(let message):
+            outputSchemaError = message
+        case .empty, .object:
+            outputSchemaError = nil
+        }
+
+        submitError = nil
+        syncWarning = nil
+
+        guard
+            idError == nil,
+            modelError == nil,
+            promptError == nil,
+            inputSchemaError == nil,
+            outputSchemaError == nil
+        else {
+            return
+        }
+
+        let displayName = trimmedName.isEmpty ? trimmedId : trimmedName
+        let inputValue: JSONValue? = {
+            if case .object(let value) = inputResult { return value }
+            return nil
+        }()
+        let outputValue: JSONValue? = {
+            if case .object(let value) = outputResult { return value }
+            return nil
+        }()
+
+        submitting = true
+        defer { submitting = false }
+
+        do {
+            guard let client = connection.makeClient() else {
+                submitError = LoadFailure(.network)
+                return
+            }
+            switch mode {
+            case .create:
+                let input = AgentCreateInput(
+                    id: trimmedId,
+                    name: displayName,
+                    description: trimmedDescription,
+                    model: trimmedModel,
+                    thinking: thinking,
+                    tools: selectedTools,
+                    prompt: trimmedPrompt,
+                    promptMode: promptMode,
+                    kind: kind,
+                    runtime: runtime,
+                    inputSchema: inputValue,
+                    outputSchema: outputValue
+                )
+                _ = try await client.createAgent(input)
+                guard !Task.isCancelled else { return }
+                submitError = nil
+                onSave?(.created)
+            case .edit(let id):
+                let input = AgentUpdateInput(
+                    name: displayName,
+                    description: trimmedDescription,
+                    model: trimmedModel,
+                    thinking: thinking,
+                    tools: selectedTools,
+                    prompt: trimmedPrompt,
+                    promptMode: promptMode,
+                    extensions: extensions
+                        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        .filter { !$0.isEmpty },
+                    skills: skills
+                        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        .filter { !$0.isEmpty },
+                    kind: kind,
+                    runtime: runtime,
+                    inputSchema: inputValue ?? .null,
+                    outputSchema: outputValue ?? .null
+                )
+                let response = try await client.updateAgent(id: id, input)
+                guard !Task.isCancelled else { return }
+                if let syncError = response.syncError {
+                    applyConfig(response.agent.config)
+                    syncWarning = LoadFailure(
+                        message: syncError.message,
+                        hint: syncError.hint
+                    )
+                    onSave?(.updatedWithSyncError)
+                } else {
+                    syncWarning = nil
+                    onSave?(.updated(response.agent))
+                }
+            }
+        } catch is CancellationError {
+            return
+        } catch let error as LimeError {
+            if error.isUnauthorized || Task.isCancelled { return }
+            submitError = LoadFailure(error)
+        } catch {
+            guard !Task.isCancelled else { return }
+            submitError = LoadFailure(.network)
+        }
+    }
+}

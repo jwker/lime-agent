@@ -24,7 +24,7 @@ struct AgentListResponse: Decodable, Sendable {
     let agents: [AgentSummary]
 }
 
-enum JSONValue: Decodable, Equatable, Sendable {
+enum JSONValue: Codable, Equatable, Sendable {
     case null
     case bool(Bool)
     case number(Double)
@@ -51,6 +51,24 @@ enum JSONValue: Decodable, Equatable, Sendable {
                 in: container,
                 debugDescription: "无法解析 JSON 值。"
             )
+        }
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .null:
+            try container.encodeNil()
+        case .bool(let value):
+            try container.encode(value)
+        case .number(let value):
+            try container.encode(value)
+        case .string(let value):
+            try container.encode(value)
+        case .array(let values):
+            try container.encode(values)
+        case .object(let object):
+            try container.encode(object)
         }
     }
 
@@ -129,6 +147,64 @@ struct AgentDetail: Decodable, Equatable, Sendable {
 
 struct AgentDetailResponse: Decodable, Sendable {
     let agent: AgentDetail
+}
+
+struct AgentMeta: Decodable, Equatable, Sendable {
+    let thinkingLevels: [String]
+    let defaultTools: [String]
+    let builtinTools: [String]
+    let kinds: [String]
+    let runtimes: [String]
+    let promptModes: [String]
+    let defaultModel: String?
+}
+
+struct ModelListResult: Decodable, Equatable, Sendable {
+    let ok: Bool
+    let output: String?
+    let message: String?
+}
+
+struct SyncErrorPayload: Decodable, Equatable, Sendable {
+    let code: String?
+    let message: String
+    let hint: String?
+}
+
+struct AgentUpdateResponse: Decodable, Equatable, Sendable {
+    let agent: AgentDetail
+    let syncError: SyncErrorPayload?
+}
+
+struct AgentCreateInput: Encodable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let description: String
+    let model: String
+    let thinking: String
+    let tools: [String]
+    let prompt: String
+    let promptMode: String
+    let kind: String
+    let runtime: String
+    let inputSchema: JSONValue?
+    let outputSchema: JSONValue?
+}
+
+struct AgentUpdateInput: Encodable, Equatable, Sendable {
+    let name: String
+    let description: String
+    let model: String
+    let thinking: String
+    let tools: [String]
+    let prompt: String
+    let promptMode: String
+    let extensions: [String]
+    let skills: [String]
+    let kind: String
+    let runtime: String
+    let inputSchema: JSONValue
+    let outputSchema: JSONValue
 }
 
 struct ChatSessionsResponse: Decodable, Sendable {

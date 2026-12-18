@@ -60,6 +60,53 @@ struct LimeClient: Sendable {
         return try Self.decodeAgentDetail(from: data)
     }
 
+    func fetchMeta() async throws -> AgentMeta {
+        let data = try await getData(path: "api/meta")
+        do {
+            return try JSONDecoder().decode(AgentMeta.self, from: data)
+        } catch {
+            throw LimeError.invalidResponse
+        }
+    }
+
+    func listModels(keyword: String) async throws -> ModelListResult {
+        let data = try await getData(
+            path: "api/models",
+            queryItems: [URLQueryItem(name: "keyword", value: keyword)]
+        )
+        do {
+            return try JSONDecoder().decode(ModelListResult.self, from: data)
+        } catch {
+            throw LimeError.invalidResponse
+        }
+    }
+
+    func createAgent(_ input: AgentCreateInput) async throws -> AgentDetail {
+        let body: Data
+        do {
+            body = try JSONEncoder().encode(input)
+        } catch {
+            throw LimeError.invalidResponse
+        }
+        let data = try await postData(path: "api/agents", body: body)
+        return try Self.decodeAgentDetail(from: data)
+    }
+
+    func updateAgent(id: String, _ input: AgentUpdateInput) async throws -> AgentUpdateResponse {
+        let body: Data
+        do {
+            body = try JSONEncoder().encode(input)
+        } catch {
+            throw LimeError.invalidResponse
+        }
+        let data = try await sendData(method: "PATCH", path: "api/agents/\(id)", body: body)
+        do {
+            return try JSONDecoder().decode(AgentUpdateResponse.self, from: data)
+        } catch {
+            throw LimeError.invalidResponse
+        }
+    }
+
     func syncAgent(id: String) async throws -> AgentDetail {
         let data = try await postData(path: "api/agents/\(id)/sync")
         return try Self.decodeAgentDetail(from: data)
@@ -232,8 +279,12 @@ struct LimeClient: Sendable {
     }
 
     private func postData(path: String, body: Data? = nil) async throws -> Data {
+        try await sendData(method: "POST", path: path, body: body)
+    }
+
+    private func sendData(method: String, path: String, body: Data? = nil) async throws -> Data {
         var request = URLRequest(url: makeURL(path: path))
-        request.httpMethod = "POST"
+        request.httpMethod = method
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
