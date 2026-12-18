@@ -30,6 +30,8 @@ final class ChatModel {
     private let connection: ConnectionModel
     private let pageLimit: Int
     private let sessionList: SessionListModel?
+    private let pollInterval: Duration
+    private let pollClock: any ChatPollClock
     private var historyGeneration = 0
     private var earlierGeneration = 0
     private var historyTask: Task<Void, Never>?
@@ -41,21 +43,33 @@ final class ChatModel {
     private var pendingCancel = false
     private var streamTask: Task<Void, Never>?
     private var cancelTask: Task<Void, Never>?
-    private var retryMessageByErrorId: [String: String] = [:]
+    private var pollGeneration = 0
+    private var pollTask: Task<Void, Never>?
+    private var retryActionByErrorId: [String: RetryAction] = [:]
+    private var trackingErrorId: String?
     private var localErrorSeq = 0
+
+    private enum RetryAction {
+        case resendMessage(String)
+        case recoverSession(String)
+    }
 
     init(
         connection: ConnectionModel,
         agentId: String,
         sessionId: String?,
         pageLimit: Int = 50,
-        sessionList: SessionListModel? = nil
+        sessionList: SessionListModel? = nil,
+        pollInterval: Duration = .seconds(1),
+        pollClock: any ChatPollClock = SystemChatPollClock()
     ) {
         self.connection = connection
         self.agentId = agentId
         self.sessionId = sessionId
         self.pageLimit = pageLimit
         self.sessionList = sessionList
+        self.pollInterval = pollInterval
+        self.pollClock = pollClock
         self.historyState = sessionId == nil ? .loaded : .loading
     }
 
@@ -126,13 +140,31 @@ final class ChatModel {
         startCancelRequest(sessionId: sessionId, generation: streamGeneration)
     }
 
+    func canRetry(errorId: String) -> Bool {
+        guard let action = retryActionByErrorId[errorId] else { return false }
+        return isRetryApplicable(action)
+    }
+
     func retry(errorId: String) {
-        guard !isRunning else { return }
-        guard let message = retryMessageByErrorId[errorId] else { return }
-        retryMessageByErrorId[errorId] = nil
-        retryableErrorIds.remove(errorId)
-        items.removeAll { $0.id == errorId }
-        _ = send(message)
+        guard let action = retryActionByErrorId[errorId],
+              isRetryApplicable(action) else { return }
+        switch action {
+        case .resendMessage(let message):
+            removeRetryError(errorId)
+            _ = send(message)
+        case .recoverSession(let sessionId):
+            removeRetryError(errorId)
+            beginSessionTracking(sessionId: sessionId, immediate: true)
+        }
+    }
+
+    private func isRetryApplicable(_ action: RetryAction) -> Bool {
+        switch action {
+        case .resendMessage:
+            return !isRunning
+        case .recoverSession(let sessionId):
+            return sessionId == self.sessionId
+        }
     }
 
     func loadEarlier() {
@@ -169,12 +201,30 @@ final class ChatModel {
     private func abortActiveTurn() {
         streamTask?.cancel()
         streamTask = nil
+        stopRunningPoll()
         resetTurnState()
     }
 
     private func clearRetryErrors() {
-        retryMessageByErrorId.removeAll()
+        retryActionByErrorId.removeAll()
         retryableErrorIds.removeAll()
+        trackingErrorId = nil
+    }
+
+    private func removeRetryError(_ errorId: String) {
+        retryActionByErrorId[errorId] = nil
+        retryableErrorIds.remove(errorId)
+        if trackingErrorId == errorId {
+            trackingErrorId = nil
+        }
+        items.removeAll { $0.id == errorId }
+    }
+
+    private func refreshSessionList() {
+        guard let sessionList else { return }
+        Task {
+            await sessionList.refresh()
+        }
     }
 
     private func performSend(sessionId: String?, message: String, generation: Int) async {
@@ -194,17 +244,17 @@ final class ChatModel {
             )
             guard !Task.isCancelled, generation == streamGeneration else { return }
             if !sawTurnEnd {
-                handleStreamInterruption(message: message, generation: generation)
+                await handleStreamInterruption(message: message, generation: generation)
             }
         } catch is CancellationError {
             return
         } catch let error as LimeError {
             guard !Task.isCancelled, generation == streamGeneration else { return }
             if error.isUnauthorized { return }
-            handleSendFailure(error, message: message, generation: generation)
+            await handleStreamError(error, message: message, generation: generation)
         } catch {
             guard !Task.isCancelled, generation == streamGeneration else { return }
-            handleSendFailure(LimeError.network, message: message, generation: generation)
+            await handleStreamError(LimeError.network, message: message, generation: generation)
         }
     }
 
@@ -230,7 +280,7 @@ final class ChatModel {
             appendDelta(itemId: itemId, delta: delta)
         case .error(let item):
             upsert(.error(item))
-            registerRetry(errorId: item.id, message: message)
+            registerRetry(errorId: item.id, action: .resendMessage(message))
         case .turnEnd(let runId, _):
             if let activeRunId, activeRunId != runId {
                 return false
@@ -281,29 +331,37 @@ final class ChatModel {
         }
     }
 
-    private func registerRetry(errorId: String, message: String) {
-        retryMessageByErrorId[errorId] = message
+    private func registerRetry(errorId: String, action: RetryAction) {
+        retryActionByErrorId[errorId] = action
         retryableErrorIds.insert(errorId)
     }
 
     @discardableResult
-    private func appendLocalError(message: String, code: String, retryMessage: String?) -> String {
+    private func appendLocalError(
+        message: String,
+        code: String,
+        retry: RetryAction?
+    ) -> String {
         let id = "local-error:\(localErrorSeq)"
         localErrorSeq += 1
         items.append(.error(ChatErrorItem(id: id, message: message, code: code)))
-        if let retryMessage {
-            registerRetry(errorId: id, message: retryMessage)
+        if let retry {
+            registerRetry(errorId: id, action: retry)
         }
         return id
     }
 
     private func finishTurn() {
+        stopRunningPoll()
         resetTurnState()
-        if let sessionList {
-            Task {
-                await sessionList.refresh()
-            }
-        }
+        refreshSessionList()
+    }
+
+    private func finishRunningSession() {
+        stopRunningPoll()
+        resetTurnState()
+        clearRetryErrors()
+        refreshSessionList()
     }
 
     private func handleSendFailure(_ error: LimeError, message: String, generation: Int) {
@@ -311,17 +369,49 @@ final class ChatModel {
         let code = Self.errorCode(for: error, fallback: "SEND_CHAT_MESSAGE_FAILED")
         let text = error.userMessage
         resetTurnState()
-        appendLocalError(message: text, code: code, retryMessage: message)
+        appendLocalError(
+            message: text,
+            code: code,
+            retry: .resendMessage(message)
+        )
     }
 
-    private func handleStreamInterruption(message: String, generation: Int) {
+    private func handleStreamInterruption(message: String, generation: Int) async {
         guard generation == streamGeneration else { return }
+        if let sessionId {
+            recoverInterruptedSession(sessionId: sessionId)
+            return
+        }
+        streamTask = nil
         resetTurnState()
         appendLocalError(
             message: "事件流意外结束。",
             code: "INVALID_RESPONSE",
-            retryMessage: message
+            retry: .resendMessage(message)
         )
+    }
+
+    private func handleStreamError(_ error: LimeError, message: String, generation: Int) async {
+        guard generation == streamGeneration, !error.isUnauthorized else { return }
+        if let sessionId, Self.isRecoverableStreamError(error) {
+            recoverInterruptedSession(sessionId: sessionId)
+            return
+        }
+        handleSendFailure(error, message: message, generation: generation)
+    }
+
+    private func recoverInterruptedSession(sessionId: String) {
+        streamTask = nil
+        beginSessionTracking(sessionId: sessionId, immediate: true)
+    }
+
+    private static func isRecoverableStreamError(_ error: LimeError) -> Bool {
+        switch error {
+        case .network, .invalidResponse:
+            return true
+        case .unauthorized, .server:
+            return false
+        }
     }
 
     private func resetTurnState() {
@@ -329,10 +419,122 @@ final class ChatModel {
         stopToken += 1
         cancelTask?.cancel()
         cancelTask = nil
+        streamTask = nil
         activeRunId = nil
         isRunning = false
         isStopping = false
         pendingCancel = false
+    }
+
+    private func stopRunningPoll() {
+        pollGeneration += 1
+        pollTask?.cancel()
+        pollTask = nil
+    }
+
+    private func beginSessionTracking(sessionId: String, immediate: Bool) {
+        if let trackingErrorId {
+            removeRetryError(trackingErrorId)
+        }
+        stopRunningPoll()
+        isRunning = true
+        activeRunId = nil
+        let generation = pollGeneration
+        pollTask = Task { [weak self] in
+            await self?.runSessionTracking(
+                sessionId: sessionId,
+                generation: generation,
+                immediate: immediate
+            )
+        }
+    }
+
+    private func runSessionTracking(
+        sessionId: String,
+        generation: Int,
+        immediate: Bool
+    ) async {
+        var shouldSleep = !immediate
+        while isCurrentTracking(generation: generation, sessionId: sessionId) {
+            if shouldSleep {
+                do {
+                    try await pollClock.sleep(for: pollInterval)
+                } catch {
+                    return
+                }
+                guard isCurrentTracking(generation: generation, sessionId: sessionId) else {
+                    return
+                }
+            }
+            shouldSleep = true
+
+            guard let client = connection.makeClient() else {
+                handleTrackingFailure(
+                    LimeError.network,
+                    sessionId: sessionId,
+                    generation: generation
+                )
+                return
+            }
+            do {
+                let response = try await client.fetchChatHistory(
+                    agentId: agentId,
+                    sessionId: sessionId,
+                    before: nil,
+                    limit: pageLimit
+                )
+                guard isCurrentTracking(generation: generation, sessionId: sessionId) else {
+                    return
+                }
+                applyMergedHistory(response)
+                if response.running {
+                    continue
+                }
+                finishRunningSession()
+                return
+            } catch is CancellationError {
+                return
+            } catch let error as LimeError {
+                guard isCurrentTracking(generation: generation, sessionId: sessionId) else {
+                    return
+                }
+                if error.isUnauthorized { return }
+                handleTrackingFailure(error, sessionId: sessionId, generation: generation)
+                return
+            } catch {
+                guard isCurrentTracking(generation: generation, sessionId: sessionId) else {
+                    return
+                }
+                handleTrackingFailure(
+                    LimeError.network,
+                    sessionId: sessionId,
+                    generation: generation
+                )
+                return
+            }
+        }
+    }
+
+    private func isCurrentTracking(generation: Int, sessionId: String) -> Bool {
+        !Task.isCancelled
+            && generation == pollGeneration
+            && self.sessionId == sessionId
+    }
+
+    private func handleTrackingFailure(
+        _ error: LimeError,
+        sessionId: String,
+        generation: Int
+    ) {
+        guard generation == pollGeneration, self.sessionId == sessionId else { return }
+        stopRunningPoll()
+        isStopping = false
+        pendingCancel = false
+        trackingErrorId = appendLocalError(
+            message: error.userMessage,
+            code: Self.errorCode(for: error, fallback: "READ_CHAT_HISTORY_FAILED"),
+            retry: .recoverSession(sessionId)
+        )
     }
 
     private func startCancelRequest(sessionId: String, generation: Int) {
@@ -356,7 +558,11 @@ final class ChatModel {
         do {
             let cancelled = try await client.cancelTurn(agentId: agentId, sessionId: sessionId)
             guard !Task.isCancelled, generation == streamGeneration, token == stopToken else { return }
-            if !cancelled {
+            if cancelled {
+                if streamTask == nil {
+                    beginSessionTracking(sessionId: sessionId, immediate: true)
+                }
+            } else {
                 isStopping = false
                 pendingCancel = false
             }
@@ -378,7 +584,7 @@ final class ChatModel {
         appendLocalError(
             message: error.userMessage,
             code: Self.errorCode(for: error, fallback: "CANCEL_CHAT_TURN_FAILED"),
-            retryMessage: nil
+            retry: nil
         )
     }
 
@@ -394,6 +600,44 @@ final class ChatModel {
         }
     }
 
+    private func applyMergedHistory(_ response: ChatHistoryResponse) {
+        items = mergeHistoryItems(response.items)
+        nextCursor = response.nextCursor
+        historyState = .loaded
+    }
+
+    private func mergeHistoryItems(_ incoming: [DisplayItem]) -> [DisplayItem] {
+        let historyItems = Self.deduped(incoming)
+        guard !items.isEmpty else { return historyItems }
+        let historyIds = Set(historyItems.map(\.id))
+        var older: [DisplayItem] = []
+        var newer: [DisplayItem] = []
+        if let firstMatch = items.firstIndex(where: { historyIds.contains($0.id) }),
+           let lastMatch = items.lastIndex(where: { historyIds.contains($0.id) }) {
+            older = Array(items[..<firstMatch])
+            newer = Array(items[(lastMatch + 1)...])
+        } else {
+            newer = items
+        }
+        let retainedOlder = Self.deduped(older).filter { !historyIds.contains($0.id) }
+        let retainedNewer = Self.deduped(newer).filter { !historyIds.contains($0.id) }
+        return Self.deduped(retainedOlder + historyItems + retainedNewer)
+    }
+
+    private static func deduped(_ list: [DisplayItem]) -> [DisplayItem] {
+        var result: [DisplayItem] = []
+        var indexById: [String: Int] = [:]
+        for item in list {
+            if let index = indexById[item.id] {
+                result[index] = item
+            } else {
+                indexById[item.id] = result.count
+                result.append(item)
+            }
+        }
+        return result
+    }
+
     private func performInitialLoad(sessionId: String, generation: Int) async {
         do {
             guard let client = connection.makeClient() else {
@@ -407,9 +651,10 @@ final class ChatModel {
                 limit: pageLimit
             )
             guard !Task.isCancelled, generation == historyGeneration else { return }
-            items = response.items
-            nextCursor = response.nextCursor
-            historyState = .loaded
+            applyMergedHistory(response)
+            if response.running {
+                beginSessionTracking(sessionId: sessionId, immediate: false)
+            }
         } catch {
             guard let failure = Self.loadFailure(from: error) else { return }
             applyInitialFailure(failure, generation: generation)

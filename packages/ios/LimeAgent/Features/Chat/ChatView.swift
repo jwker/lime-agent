@@ -140,8 +140,7 @@ struct ChatView: View {
                     ForEach(model.items) { item in
                         ChatItemRow(
                             item: item,
-                            canRetry: !model.isRunning
-                                && model.retryableErrorIds.contains(item.id)
+                            canRetry: model.canRetry(errorId: item.id)
                         ) {
                             model.retry(errorId: item.id)
                         }

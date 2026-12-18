@@ -92,4 +92,18 @@ enum DisplayItem: Decodable, Equatable, Sendable, Identifiable {
 struct ChatHistoryResponse: Decodable, Equatable, Sendable {
     let items: [DisplayItem]
     let nextCursor: String?
+    let running: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case items
+        case nextCursor
+        case running
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        items = try container.decode([DisplayItem].self, forKey: .items)
+        nextCursor = try container.decodeIfPresent(String.self, forKey: .nextCursor)
+        running = try container.decodeIfPresent(Bool.self, forKey: .running) ?? false
+    }
 }
