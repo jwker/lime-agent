@@ -27,14 +27,22 @@ struct AgentDetailView: View {
                 if case .loaded(let detail) = model.state {
                     Menu {
                         Button {
-                            home.openAgentEdit(agentId: detail.config.id)
+                            home.launch { await model.sync() }
                         } label: {
-                            Label("编辑", systemImage: "pencil")
+                            Label(
+                                model.isSyncing ? "同步中…" : "同步",
+                                systemImage: "arrow.triangle.2.circlepath"
+                            )
                         }
                         Button {
                             model.openCopy()
                         } label: {
                             Label("复制", systemImage: "doc.on.doc")
+                        }
+                        Button {
+                            home.openAgentEdit(agentId: detail.config.id)
+                        } label: {
+                            Label("编辑", systemImage: "pencil")
                         }
                         Button {
                             model.openArchive()
@@ -360,35 +368,17 @@ struct AgentDetailView: View {
     }
 
     private func actionsCard(_ config: AgentConfig) -> some View {
-        VStack(spacing: 9) {
-            Button {
-                home.startSession(agentId: config.id, agentName: config.name)
-            } label: {
-                actionLabel("开始会话", systemImage: "play.fill", height: 46)
-                    .foregroundStyle(LimeTheme.accentForeground)
-            }
-            .buttonStyle(.glassProminent)
-            .tint(LimeTheme.accent)
-            .accessibilityLabel("开始会话")
-            .accessibilityHint("与 \(config.name) 开始新会话")
-
+        Group {
             if stacksActionsVertically {
-                VStack(spacing: 9) {
+                VStack(spacing: 8) {
+                    startSessionButton(config)
                     filesActionButton(config)
-                    syncActionButton(config)
-                    copyActionButton
-                    editActionButton(config)
-                    archiveActionButton
                 }
             } else {
                 HStack(spacing: 8) {
                     filesActionButton(config)
-                    syncActionButton(config)
-                    copyActionButton
-                }
-                HStack(spacing: 8) {
-                    editActionButton(config)
-                    archiveActionButton
+                        .frame(width: 104)
+                    startSessionButton(config)
                 }
             }
         }
@@ -400,69 +390,29 @@ struct AgentDetailView: View {
         dynamicTypeSize.isAccessibilitySize || dynamicTypeSize == .xxxLarge
     }
 
+    private func startSessionButton(_ config: AgentConfig) -> some View {
+        Button {
+            home.startSession(agentId: config.id, agentName: config.name)
+        } label: {
+            actionLabel("开始会话", systemImage: "play.fill", height: 46)
+                .foregroundStyle(LimeTheme.accentForeground)
+        }
+        .buttonStyle(.glassProminent)
+        .tint(LimeTheme.accent)
+        .accessibilityLabel("开始会话")
+        .accessibilityHint("与 \(config.name) 开始新会话")
+    }
+
     private func filesActionButton(_ config: AgentConfig) -> some View {
         Button {
             home.openAgentFiles(agentId: config.id, agentName: config.name)
         } label: {
-            actionLabel("文件", systemImage: "folder")
+            actionLabel("文件", systemImage: "folder", height: 46)
         }
         .buttonStyle(.glass)
         .tint(LimeTheme.ink)
         .accessibilityLabel("文件")
         .accessibilityHint("打开 workspace 目录")
-    }
-
-    private func syncActionButton(_ config: AgentConfig) -> some View {
-        Button {
-            home.launch { await model.sync() }
-        } label: {
-            actionLabel(
-                model.isSyncing ? "同步中…" : "同步",
-                systemImage: "arrow.triangle.2.circlepath"
-            )
-        }
-        .buttonStyle(.glass)
-        .tint(LimeTheme.ink)
-        .disabled(model.isSyncing || model.isArchiving || model.isCopying)
-        .accessibilityLabel(model.isSyncing ? "正在同步" : "同步")
-    }
-
-    private var copyActionButton: some View {
-        Button {
-            model.openCopy()
-        } label: {
-            actionLabel("复制", systemImage: "doc.on.doc")
-        }
-        .buttonStyle(.glass)
-        .tint(LimeTheme.ink)
-        .disabled(model.isCopying || model.isArchiving || model.isSyncing)
-        .accessibilityLabel("复制")
-        .accessibilityHint("复制为新的 Agent")
-    }
-
-    private func editActionButton(_ config: AgentConfig) -> some View {
-        Button {
-            home.openAgentEdit(agentId: config.id)
-        } label: {
-            actionLabel("编辑", systemImage: "pencil")
-        }
-        .buttonStyle(.glass)
-        .tint(LimeTheme.ink)
-        .disabled(model.isSyncing || model.isCopying || model.isArchiving)
-        .accessibilityLabel("编辑")
-    }
-
-    private var archiveActionButton: some View {
-        Button {
-            model.openArchive()
-        } label: {
-            actionLabel("归档", systemImage: "archivebox")
-        }
-        .buttonStyle(.glass)
-        .tint(LimeTheme.danger)
-        .disabled(model.isCopying || model.isArchiving || model.isSyncing)
-        .accessibilityLabel("归档")
-        .accessibilityHint("将 Agent 移到回收站")
     }
 
     private func actionLabel(_ title: String, systemImage: String, height: CGFloat = 40) -> some View {
