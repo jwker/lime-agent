@@ -984,23 +984,48 @@ struct AgentFormTests {
 
     // MARK: - Model list
 
-    @Test func listModelsShowsOutputOnSuccessAndMessageOnFailure() async throws {
+    @Test func listModelsLoadsFullParsedListAndShowsMessageOnFailure() async throws {
         let stub = AgentActionStub()
         stub.setJSON("GET", "/api/meta", metaJSON())
         stub.setJSON(
             "GET",
             "/api/models",
-            #"{"ok":true,"output":"anthropic/claude-sonnet-5\nopenai/gpt-5"}"#
+            #"{"ok":true,"output":"provider               model                       context  max-out  thinking  images\nanthropic              claude-sonnet-5             1M       128K     yes       yes   \nopencode-go            deepseek-v4.1-flash         1M       384K     yes       yes   \nopencode-go-anthropic  deepseek-v4.1-flash         128K     16.4K    no        no    "}"#
         )
         let model = makeModel(stub: stub)
         await model.load()
+        model.setModel("opencode-go/deepseek-v4.1-flash")
 
-        model.setModel("   ")
         await model.loadModels()
 
         #expect(!model.modelListLoading)
         #expect(model.modelListError == nil)
-        #expect(model.modelListOutput == "anthropic/claude-sonnet-5\nopenai/gpt-5")
+        #expect(model.modelList == [
+            ModelOption(
+                provider: "anthropic",
+                model: "claude-sonnet-5",
+                context: "1M",
+                maxOut: "128K",
+                supportsThinking: true,
+                supportsImages: true
+            ),
+            ModelOption(
+                provider: "opencode-go",
+                model: "deepseek-v4.1-flash",
+                context: "1M",
+                maxOut: "384K",
+                supportsThinking: true,
+                supportsImages: true
+            ),
+            ModelOption(
+                provider: "opencode-go-anthropic",
+                model: "deepseek-v4.1-flash",
+                context: "128K",
+                maxOut: "16.4K",
+                supportsThinking: false,
+                supportsImages: false
+            ),
+        ])
         var requests = stub.requests("GET", "/api/models")
         #expect(requests.count == 1)
         var request = try #require(requests.first)
@@ -1009,18 +1034,21 @@ struct AgentFormTests {
         var components = try #require(
             URLComponents(url: firstURL, resolvingAgainstBaseURL: false)
         )
+        // Always list all models, regardless of the current model field value.
         #expect(components.queryItems == [URLQueryItem(name: "keyword", value: "")])
+
+        model.selectModel(model.modelList[2])
+        #expect(model.model == "opencode-go-anthropic/deepseek-v4.1-flash")
 
         stub.setJSON(
             "GET",
             "/api/models",
             #"{"ok":false,"message":"pi 未安装或不在 PATH 中。"}"#
         )
-        model.setModel("  claude  ")
         await model.loadModels()
 
         #expect(!model.modelListLoading)
-        #expect(model.modelListOutput == nil)
+        #expect(model.modelList.isEmpty)
         #expect(model.modelListError == LoadFailure(
             message: "pi 未安装或不在 PATH 中。",
             hint: nil
@@ -1032,7 +1060,39 @@ struct AgentFormTests {
         components = try #require(
             URLComponents(url: secondURL, resolvingAgainstBaseURL: false)
         )
-        #expect(components.queryItems == [URLQueryItem(name: "keyword", value: "claude")])
+        #expect(components.queryItems == [URLQueryItem(name: "keyword", value: "")])
+    }
+
+    @Test func modelListParserSkipsInvalidLinesAndDuplicates() {
+        let output = """
+        provider  model  context  max-out  thinking  images
+        anthropic  claude-sonnet-5  1M  128K  yes  yes
+        malformed line
+        anthropic  claude-sonnet-5  1M  128K  yes  yes
+        local  my-model  32K  4K  no  maybe
+        local  vision  with spaces  64K  8K  no  yes
+        """
+
+        let options = ModelListParser.parse(output)
+
+        #expect(options == [
+            ModelOption(
+                provider: "anthropic",
+                model: "claude-sonnet-5",
+                context: "1M",
+                maxOut: "128K",
+                supportsThinking: true,
+                supportsImages: true
+            ),
+            ModelOption(
+                provider: "local",
+                model: "vision with spaces",
+                context: "64K",
+                maxOut: "8K",
+                supportsThinking: false,
+                supportsImages: true
+            ),
+        ])
     }
 
     @Test func listModelsInFlightShowsLoadingAndIgnoresDuplicateCalls() async throws {
@@ -1054,7 +1114,7 @@ struct AgentFormTests {
         await task.value
 
         #expect(!model.modelListLoading)
-        #expect(model.modelListOutput == nil)
+        #expect(model.modelList.isEmpty)
         #expect(model.modelListError == nil)
     }
 

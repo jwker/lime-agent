@@ -17,6 +17,65 @@ enum AgentSaveOutcome: Equatable {
     case updatedWithSyncError
 }
 
+struct ModelOption: Identifiable, Equatable, Sendable {
+    let provider: String
+    let model: String
+    let context: String
+    let maxOut: String
+    let supportsThinking: Bool
+    let supportsImages: Bool
+
+    var id: String {
+        "\(provider)/\(model)"
+    }
+}
+
+enum ModelListParser {
+    static func parse(_ output: String) -> [ModelOption] {
+        var seen = Set<String>()
+        var options: [ModelOption] = []
+        for rawLine in output.split(whereSeparator: \.isNewline) {
+            let line = stripANSI(String(rawLine)).trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty else { continue }
+            let parts = line.split(whereSeparator: \.isWhitespace).map(String.init)
+            guard parts.count >= 6 else { continue }
+            let provider = parts[0]
+            if provider == "provider" { continue }
+            let count = parts.count
+            let context = parts[count - 4]
+            let maxOut = parts[count - 3]
+            let thinking = parts[count - 2].lowercased()
+            let images = parts[count - 1].lowercased()
+            guard
+                (thinking == "yes" || thinking == "no"),
+                (images == "yes" || images == "no")
+            else {
+                continue
+            }
+            let model = parts[1..<(count - 4)].joined(separator: " ")
+            let option = ModelOption(
+                provider: provider,
+                model: model,
+                context: context,
+                maxOut: maxOut,
+                supportsThinking: thinking == "yes",
+                supportsImages: images == "yes"
+            )
+            guard seen.insert(option.id).inserted else { continue }
+            options.append(option)
+        }
+        return options
+    }
+
+    private static func stripANSI(_ value: String) -> String {
+        value.replacingOccurrences(
+            of: "\u{001B}\\[[0-9;]*[A-Za-z]",
+            with: "",
+            options: .regularExpression
+        )
+    }
+}
+
 enum AgentFormLoadState: Equatable {
     case loading
     case ready
@@ -61,7 +120,7 @@ final class AgentFormModel {
     private(set) var syncWarning: LoadFailure?
 
     private(set) var modelListLoading = false
-    private(set) var modelListOutput: String?
+    private(set) var modelList: [ModelOption] = []
     private(set) var modelListError: LoadFailure?
 
     private let connection: ConnectionModel
@@ -308,20 +367,25 @@ final class AgentFormModel {
 
     func loadModels() async {
         guard !modelListLoading else { return }
-        let keyword = model.trimmingCharacters(in: .whitespacesAndNewlines)
         modelListLoading = true
         modelListError = nil
-        modelListOutput = nil
+        modelList = []
         defer { modelListLoading = false }
         do {
             guard let client = connection.makeClient() else {
                 modelListError = LoadFailure(.network)
                 return
             }
-            let result = try await client.listModels(keyword: keyword)
+            let result = try await client.listModels(keyword: "")
             guard !Task.isCancelled else { return }
             if result.ok {
-                modelListOutput = result.output ?? ""
+                modelList = ModelListParser.parse(result.output ?? "")
+                if modelList.isEmpty && !(result.output ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    modelListError = LoadFailure(
+                        message: "无法解析模型列表输出。",
+                        hint: nil
+                    )
+                }
             } else {
                 modelListError = LoadFailure(
                     message: result.message ?? "无法列出模型。",
@@ -337,6 +401,10 @@ final class AgentFormModel {
             guard !Task.isCancelled else { return }
             modelListError = LoadFailure(.network)
         }
+    }
+
+    func selectModel(_ option: ModelOption) {
+        setModel(option.id)
     }
 
     private enum SchemaParseResult {

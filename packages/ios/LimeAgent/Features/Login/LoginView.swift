@@ -98,6 +98,8 @@ struct LoginView: View {
 
                 Section {
                     connectButton
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                 } footer: {
                     footnote
                         .fixedSize(horizontal: false, vertical: true)

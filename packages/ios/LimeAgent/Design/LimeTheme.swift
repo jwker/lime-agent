@@ -48,10 +48,6 @@ enum LimeTheme {
     )
     static let codeForeground = dynamic(light: 0x2C2C29, dark: 0xDDDCD6)
 
-    static let badgeTop = dynamic(light: 0x2F2F2B, dark: 0xF4F3EE)
-    static let badgeBottom = dynamic(light: 0x141413, dark: 0xD9D8D1)
-    static let badgeForeground = dynamic(light: 0xF7F6F2, dark: 0x141413)
-
     static let ambientTopLeft = dynamic(
         light: 0xE2ECDC, lightAlpha: 0.92,
         dark: 0x3E5434, darkAlpha: 0.38
@@ -102,25 +98,17 @@ struct LimeBrandBadge: View {
     var size: CGFloat = 64
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.297, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [LimeTheme.badgeTop, LimeTheme.badgeBottom],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: size * 0.297, style: .continuous)
-                        .stroke(.white.opacity(0.20), lineWidth: 1)
-                )
-                .shadow(color: .black.opacity(0.22), radius: size * 0.28, x: 0, y: size * 0.20)
-            Image(systemName: "sparkle")
-                .font(.system(size: size * 0.47, weight: .semibold))
-                .foregroundStyle(LimeTheme.badgeForeground)
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
+        let shape = RoundedRectangle(cornerRadius: size * 0.2237, style: .continuous)
+        Image("BrandLogo")
+            .resizable()
+            .scaledToFill()
+            .frame(width: size, height: size)
+            .clipShape(shape)
+            .overlay(
+                shape
+                    .stroke(.white.opacity(0.12), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.22), radius: size * 0.28, x: 0, y: size * 0.20)
+            .accessibilityHidden(true)
     }
 }

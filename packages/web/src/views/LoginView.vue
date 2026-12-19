@@ -67,14 +67,6 @@ async function submit(): Promise<void> {
       </div>
 
       <section class="login-card">
-        <span class="login-emblem" aria-hidden="true">
-          <svg viewBox="0 0 24 24">
-            <path
-              d="M12 3.4c.66 5.3 4.3 8.94 9.6 9.6-5.3.66-8.94 4.3-9.6 9.6-.66-5.3-4.3-8.94-9.6-9.6 5.3-.66 8.94-4.3 9.6-9.6Z"
-              fill="currentColor"
-            />
-          </svg>
-        </span>
         <h1>输入访问令牌</h1>
         <p class="login-lead">
           令牌在运行 <span class="mono">lime serve</span> 的终端输出里，或者在数据根目录下的

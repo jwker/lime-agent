@@ -2203,20 +2203,19 @@ body {
   flex: none;
   width: 42px;
   height: 42px;
-  border-radius: 50%;
-  background: var(--surface);
-  color: var(--ink);
+  overflow: hidden;
+  border-radius: 0;
+  background: transparent;
   box-shadow: var(--shadow-pill);
-  font-family: var(--font-sans);
   font-size: 0;
   line-height: 0;
 }
 
-.brand .brand-badge svg {
-  width: 20px;
-  height: 20px;
-  fill: currentColor;
-  stroke: none;
+.brand .brand-badge img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .brand b {
@@ -2571,23 +2570,6 @@ kbd {
   box-shadow: 0 24px 60px rgba(32, 30, 70, 0.12),
     0 2px 8px rgba(32, 30, 70, 0.04);
   backdrop-filter: blur(18px);
-}
-
-.login-emblem {
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  margin-bottom: 16px;
-  border-radius: 50%;
-  background: var(--pastel-rainbow);
-  color: #241a3a;
-  box-shadow: 0 12px 28px rgba(170, 145, 255, 0.3);
-}
-
-.login-emblem svg {
-  width: 24px;
-  height: 24px;
 }
 
 .login-card h1 {
@@ -4251,19 +4233,19 @@ body {
   width: 30px;
   height: 30px;
   margin-right: 7px;
+  overflow: hidden;
   border-radius: 0;
-  background: var(--ink);
-  color: #fff;
+  background: transparent;
   box-shadow: none;
   font-size: 0;
   line-height: 0;
 }
 
-.brand .brand-badge svg {
-  width: 14px;
-  height: 14px;
-  fill: currentColor;
-  stroke: none;
+.brand .brand-badge img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .brand b {
@@ -6264,11 +6246,6 @@ kbd {
   border-radius: 0;
 }
 
-.login-brand .brand .brand-badge svg {
-  width: 16px;
-  height: 16px;
-}
-
 .login-brand .brand b {
   font-size: 31px;
 }
@@ -6285,23 +6262,6 @@ kbd {
   background: var(--surface);
   box-shadow: var(--shadow-panel);
   backdrop-filter: none;
-}
-
-.login-emblem {
-  display: grid;
-  place-items: center;
-  width: 52px;
-  height: 52px;
-  margin-bottom: 16px;
-  border-radius: 0;
-  background: var(--ink);
-  color: #fff;
-  box-shadow: var(--shadow-ctl);
-}
-
-.login-emblem svg {
-  width: 22px;
-  height: 22px;
 }
 
 .login-card h1 {
