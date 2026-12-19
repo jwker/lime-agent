@@ -82,7 +82,7 @@ struct SessionListTests {
 
         let groups = home.sessionList.groups
         #expect(groups.map(\.kind) == [.running, .recent])
-        #expect(groups.map(\.title) == ["进行中", "最近"])
+        #expect(groups.map(\.title) == ["进行中", nil])
         #expect(groups.map { $0.sessions.map(\.id) } == [["a-1", "a-2"], ["r-1", "r-2"]])
     }
 

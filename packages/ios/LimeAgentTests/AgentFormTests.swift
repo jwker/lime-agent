@@ -516,10 +516,13 @@ struct AgentFormTests {
 
         #expect(AgentIcon.presetGroups.map(\.label) == [
             "通用", "工作", "人物", "动物", "自然", "物品",
+            "科技", "表情", "手势", "食物", "活动", "旅行", "符号", "旗帜",
         ])
-        #expect(AgentIcon.presetGroups.map { $0.icons.count } == [8, 8, 8, 8, 8, 8])
-        #expect(AgentIcon.presetGroups.flatMap { $0.icons }.count == 48)
-        #expect(AgentIcon.presetGroups.flatMap { $0.icons }.contains("🤖"))
+        #expect(AgentIcon.presetGroups.allSatisfy { !$0.icons.isEmpty })
+        let presetIcons = AgentIcon.presetGroups.flatMap(\.icons)
+        #expect(presetIcons.count == 728)
+        #expect(Set(presetIcons).count == presetIcons.count)
+        #expect(presetIcons.contains("🤖"))
         #expect(model.icon == "🤖")
         #expect(model.previewAgentId == "new-agent")
 
@@ -1210,5 +1213,62 @@ struct AgentFormTests {
         home.cancelAgentForm()
         #expect(home.agentsPath == [.detail(agentId: "research", agentName: "研究助理")])
         #expect(stub.server.requests.isEmpty)
+    }
+
+    @Test func editingFromChatDetailStaysOnSessionsStackAndReturnsToDetail() async throws {
+        let stub = AgentActionStub()
+        stub.setJSON("GET", "/api/meta", metaJSON())
+        stub.setJSON("GET", "/api/agents/research", detailBody())
+        stub.setJSON(
+            "PATCH",
+            "/api/agents/research",
+            updateResponse(name: "新名称", icon: "🐼")
+        )
+        stub.setJSON(
+            "GET",
+            "/api/agents",
+            #"{"agents":[{"id":"research","name":"新名称","description":"新描述","model":"new-model","icon":"🐼"}]}"#
+        )
+        let app = makeApp(stub)
+        let home = try #require(app.home)
+        let chatRoute = SessionsRoute.chat(
+            agentId: "research",
+            agentName: "研究助理",
+            sessionId: "s1"
+        )
+        home.selectedTab = .sessions
+        home.sessionsPath = [
+            chatRoute,
+            .detail(agentId: "research", agentName: "研究助理"),
+        ]
+        home.agentsPath = [.detail(agentId: "writer", agentName: "文档编辑")]
+
+        home.openAgentEdit(agentId: "research")
+        #expect(home.selectedTab == .sessions)
+        #expect(home.agentsPath == [.detail(agentId: "writer", agentName: "文档编辑")])
+        #expect(home.sessionsPath == [
+            chatRoute,
+            .detail(agentId: "research", agentName: "研究助理"),
+            .edit(agentId: "research"),
+        ])
+
+        home.cancelAgentForm()
+        #expect(home.sessionsPath == [
+            chatRoute,
+            .detail(agentId: "research", agentName: "研究助理"),
+        ])
+
+        home.openAgentEdit(agentId: "research")
+        let model = home.makeAgentFormModel(mode: .edit(agentId: "research"))
+        await model.load()
+        model.name = "新名称"
+        await model.submit()
+
+        #expect(home.selectedTab == .sessions)
+        #expect(home.sessionsPath == [
+            chatRoute,
+            .detail(agentId: "research", agentName: "新名称"),
+        ])
+        #expect(stub.requests("PATCH", "/api/agents/research").count == 1)
     }
 }

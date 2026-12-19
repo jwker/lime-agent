@@ -91,8 +91,8 @@ final class HomeModel {
     }
 
     func showAgentDetail(agentId: String, agentName: String) {
-        selectedTab = .agents
-        agentsPath = [.detail(agentId: agentId, agentName: agentName)]
+        selectedTab = .sessions
+        sessionsPath.append(.detail(agentId: agentId, agentName: agentName))
     }
 
     func switchChatSession(to route: SessionsRoute) {
@@ -109,18 +109,29 @@ final class HomeModel {
     }
 
     func showCopiedAgent(agentId: String, agentName: String) {
-        selectedTab = .agents
         let route = AgentsRoute.detail(agentId: agentId, agentName: agentName)
-        if agentsPath.isEmpty {
-            agentsPath = [route]
+        if selectedTab == .sessions,
+           let lastIndex = sessionsPath.indices.last,
+           case .detail = sessionsPath[lastIndex] {
+            sessionsPath[lastIndex] = .detail(agentId: agentId, agentName: agentName)
         } else {
-            agentsPath[agentsPath.count - 1] = route
+            selectedTab = .agents
+            if agentsPath.isEmpty {
+                agentsPath = [route]
+            } else {
+                agentsPath[agentsPath.count - 1] = route
+            }
         }
         refreshAgentsList()
         LimeAccessibility.announce("已复制 Agent：\(agentName)")
     }
 
     func returnToAgentsAfterArchive() {
+        if selectedTab == .sessions,
+           let last = sessionsPath.last,
+           case .detail = last {
+            sessionsPath.removeLast()
+        }
         returnToAgentsList()
     }
 
@@ -129,26 +140,41 @@ final class HomeModel {
     }
 
     func openAgentEdit(agentId: String) {
-        pushAgentRoute(.edit(agentId: agentId))
+        if selectedTab == .sessions, case .detail = sessionsPath.last {
+            sessionsPath.append(.edit(agentId: agentId))
+        } else {
+            pushAgentRoute(.edit(agentId: agentId))
+        }
     }
 
     func openAgentFiles(agentId: String, agentName: String) {
-        pushAgentRoute(.files(agentId: agentId, agentName: agentName))
+        if selectedTab == .sessions, case .detail = sessionsPath.last {
+            sessionsPath.append(.files(agentId: agentId, agentName: agentName))
+        } else {
+            pushAgentRoute(.files(agentId: agentId, agentName: agentName))
+        }
     }
 
-    func showAgentFiles(agentId: String, agentName: String) {
-        selectedTab = .agents
-        agentsPath = [
-            .detail(agentId: agentId, agentName: agentName),
-            .files(agentId: agentId, agentName: agentName),
-        ]
+    func openSessionFiles(agentId: String, agentName: String) {
+        selectedTab = .sessions
+        sessionsPath.append(.files(agentId: agentId, agentName: agentName))
     }
 
     func openWorkspaceFile(agentId: String, agentName: String, path: String) {
-        pushAgentRoute(.file(agentId: agentId, agentName: agentName, path: path))
+        if selectedTab == .sessions {
+            sessionsPath.append(.file(agentId: agentId, agentName: agentName, path: path))
+        } else {
+            pushAgentRoute(.file(agentId: agentId, agentName: agentName, path: path))
+        }
     }
 
     func cancelAgentForm() {
+        if selectedTab == .sessions,
+           let last = sessionsPath.last,
+           case .edit = last {
+            sessionsPath.removeLast()
+            return
+        }
         guard let last = agentsPath.last else { return }
         switch last {
         case .create, .edit:
@@ -159,10 +185,26 @@ final class HomeModel {
     }
 
     func returnToAgentDetailAfterEdit(_ detail: AgentDetail) {
-        selectedTab = .agents
-        agentsPath = [
-            .detail(agentId: detail.config.id, agentName: detail.config.name),
-        ]
+        let route = SessionsRoute.detail(
+            agentId: detail.config.id,
+            agentName: detail.config.name
+        )
+        if selectedTab == .sessions,
+           let last = sessionsPath.last,
+           case .edit = last {
+            sessionsPath.removeLast()
+            if let previous = sessionsPath.indices.last,
+               case .detail = sessionsPath[previous] {
+                sessionsPath[previous] = route
+            } else {
+                sessionsPath.append(route)
+            }
+        } else {
+            selectedTab = .agents
+            agentsPath = [
+                .detail(agentId: detail.config.id, agentName: detail.config.name),
+            ]
+        }
         agentDetailRefreshToken += 1
         refreshAgentsList()
     }

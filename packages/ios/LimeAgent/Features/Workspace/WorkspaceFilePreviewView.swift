@@ -7,7 +7,6 @@ struct WorkspaceFilePreviewView: View {
     let home: HomeModel
 
     @State private var model: WorkspaceFileModel
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     init(agentId: String, agentName: String, path: String, home: HomeModel) {
         self.agentId = agentId
@@ -50,119 +49,61 @@ struct WorkspaceFilePreviewView: View {
     }
 
     private var loadingView: some View {
-        VStack(spacing: 10) {
-            ProgressView()
-            Text("正在加载文件…")
-                .limeFont(13)
-                .foregroundStyle(LimeTheme.ink2)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("正在加载文件")
+        ProgressView("正在加载文件…")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func failedView(_ failure: LoadFailure) -> some View {
-        ScrollView {
-            LoadFailureCard(failure: failure, onRetry: {
+        ContentUnavailableView {
+            Label("无法加载文件", systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(failureDescription(failure))
+        } actions: {
+            Button("重试") {
                 home.launch { await model.load() }
-            })
+            }
+            .buttonStyle(.glassProminent)
+            .tint(LimeTheme.accent)
+            .accessibilityLabel("重试加载文件")
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func loadedView(_ metadata: WorkspaceFileMetadata) -> some View {
-        ScrollView {
-            Group {
-                if horizontalSizeClass == .regular {
-                    HStack(alignment: .top, spacing: 16) {
-                        metadataCard(metadata)
-                            .frame(width: 280)
-                        previewBody(metadata)
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: 12) {
-                        inlineFileMeta(metadata)
-                        previewBody(metadata)
-                    }
-                }
-            }
-            .limeReadableWidth(LimeLayout.previewMaxWidth)
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 24)
-        }
-    }
-
-    private func inlineFileMeta(_ metadata: WorkspaceFileMetadata) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                filePathText(metadata)
-                fileMetaChips(metadata)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                filePathText(metadata)
-                fileMetaChips(metadata)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 4)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(
-            "\(metadata.name)，\(metadata.path)，\(WorkspacePresentation.typeLabel(for: metadata.previewType))，\(WorkspacePresentation.formatFileSize(metadata.size))"
-        )
-    }
-
-    private func filePathText(_ metadata: WorkspaceFileMetadata) -> some View {
-        Text(metadata.path)
-            .limeFont(11.5, design: .monospaced)
-            .foregroundStyle(LimeTheme.ink2)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func fileMetaChips(_ metadata: WorkspaceFileMetadata) -> some View {
-        HStack(spacing: 6) {
-            metaChip(WorkspacePresentation.typeLabel(for: metadata.previewType))
-            metaChip(WorkspacePresentation.formatFileSize(metadata.size))
-        }
-    }
-
-    private func metaChip(_ text: String) -> some View {
-        Text(text)
-            .limeFont(11, weight: .semibold)
-            .foregroundStyle(LimeTheme.ink2)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .frame(minHeight: 24)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(LimeTheme.chipBackground)
-            )
-    }
-
-    private func metadataCard(_ metadata: WorkspaceFileMetadata) -> some View {
-        AgentSectionCard("文件信息") {
-            VStack(alignment: .leading, spacing: 10) {
-                WorkspaceMetadataField(label: "名称", value: metadata.name)
-                WorkspaceMetadataField(label: "路径", value: metadata.path, monospaced: true)
-                WorkspaceMetadataField(
+        Form {
+            Section("文件信息") {
+                LimeMetadataField(label: "名称", value: metadata.name)
+                LimeMetadataField(label: "路径", value: metadata.path, monospaced: true)
+                LimeMetadataField(
                     label: "类型",
                     value: WorkspacePresentation.typeLabel(for: metadata.previewType)
                 )
-                WorkspaceMetadataField(
+                LimeMetadataField(
                     label: "大小",
                     value: WorkspacePresentation.formatFileSize(metadata.size),
                     monospaced: true
                 )
             }
+
+            Section("预览") {
+                previewBody(metadata)
+            }
         }
+        .scrollContentBackground(.hidden)
     }
 
     @ViewBuilder
     private func previewBody(_ metadata: WorkspaceFileMetadata) -> some View {
         if metadata.isUnsupported {
-            statusCard(icon: "eye.slash", title: "暂不支持预览")
+            ContentUnavailableView {
+                Label("暂不支持预览", systemImage: "eye.slash")
+            }
+            .frame(maxWidth: .infinity)
         } else if metadata.isTooLarge {
-            statusCard(icon: "exclamationmark.triangle", title: "文件过大")
+            ContentUnavailableView {
+                Label("文件过大", systemImage: "exclamationmark.triangle")
+            }
+            .frame(maxWidth: .infinity)
         } else if metadata.isReadyImage {
             imagePreview(metadata)
         } else if metadata.isReadyHTML {
@@ -179,47 +120,28 @@ struct WorkspaceFilePreviewView: View {
         }
     }
 
-    private func statusCard(icon: String, title: String) -> some View {
-        VStack(spacing: 8) {
-            Image(systemName: icon)
-                .limeFont(25, weight: .medium)
-                .foregroundStyle(LimeTheme.ink2)
-                .accessibilityHidden(true)
-            Text(title)
-                .limeFont(16, weight: .semibold)
-                .foregroundStyle(LimeTheme.ink)
-                .multilineTextAlignment(.center)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 28)
-        .frame(maxWidth: .infinity)
-        .limeGlassCard(cornerRadius: 22)
-        .accessibilityElement(children: .combine)
-    }
-
     @ViewBuilder
     private func imagePreview(_ metadata: WorkspaceFileMetadata) -> some View {
         switch model.imageState {
         case .idle, .loading:
-            VStack(spacing: 10) {
-                ProgressView()
-                Text("正在加载图片…")
-                    .limeFont(13)
-                    .foregroundStyle(LimeTheme.ink2)
-            }
-            .padding(.vertical, 40)
-            .frame(maxWidth: .infinity)
-            .limeGlassCard(cornerRadius: 22)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("正在加载图片")
+            ProgressView("正在加载图片…")
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+                .accessibilityLabel("正在加载图片")
         case .failed(let failure):
-            VStack(alignment: .leading, spacing: 12) {
-                AgentActionErrorView(failure: failure)
-                imageRetryButton
+            ContentUnavailableView {
+                Label("无法加载图片", systemImage: "photo.badge.exclamationmark")
+            } description: {
+                Text(failureDescription(failure))
+            } actions: {
+                Button("重试") {
+                    home.launch { await model.retryImage() }
+                }
+                .buttonStyle(.glassProminent)
+                .tint(LimeTheme.accent)
+                .accessibilityLabel("重试加载图片")
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .limeGlassCard(cornerRadius: 22)
+            .frame(maxWidth: .infinity)
         case .loaded(let data):
             imageContainer(metadata, data: data)
         }
@@ -233,81 +155,38 @@ struct WorkspaceFilePreviewView: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 340)
                 .background(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    RoundedRectangle(cornerRadius: LimeRadius.field, style: .continuous)
                         .fill(LimeTheme.fieldBackground)
                 )
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: LimeRadius.field, style: .continuous))
                 .accessibilityLabel(metadata.name)
-                .padding(10)
-                .limeGlassCard(cornerRadius: 22)
         case .raster(let image):
             Image(uiImage: image)
                 .resizable()
                 .scaledToFit()
                 .frame(maxWidth: .infinity, maxHeight: 340)
-                .padding(10)
-                .limeGlassCard(cornerRadius: 22)
                 .accessibilityLabel(metadata.name)
         case nil:
-            imageDecodeFailure
+            ContentUnavailableView {
+                Label("无法显示图片", systemImage: "photo.badge.exclamationmark")
+            } description: {
+                Text("图片数据无法解码，请重试。")
+            } actions: {
+                Button("重试") {
+                    home.launch { await model.retryImage() }
+                }
+                .buttonStyle(.glassProminent)
+                .tint(LimeTheme.accent)
+                .accessibilityLabel("重试加载图片")
+            }
+            .frame(maxWidth: .infinity)
         }
     }
 
-    private var imageRetryButton: some View {
-        Button {
-            home.launch { await model.retryImage() }
-        } label: {
-            Text("重试")
-                .limeFont(14, weight: .semibold)
-                .foregroundStyle(LimeTheme.accentForeground)
-                .multilineTextAlignment(.center)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity)
-                .frame(minHeight: 38)
-        }
-        .buttonStyle(.glassProminent)
-        .tint(LimeTheme.accent)
-        .accessibilityLabel("重试加载图片")
-    }
-
-    private var imageDecodeFailure: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "photo.badge.exclamationmark")
-                .limeFont(25, weight: .medium)
-                .foregroundStyle(LimeTheme.ink2)
-                .accessibilityHidden(true)
-            Text("无法显示图片")
-                .limeFont(16, weight: .semibold)
-                .foregroundStyle(LimeTheme.ink)
-            Text("图片数据无法解码，请重试。")
-                .limeFont(12.5)
-                .foregroundStyle(LimeTheme.ink2)
-            imageRetryButton
-                .padding(.top, 4)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity)
-        .limeGlassCard(cornerRadius: 22)
-    }
-}
-
-private struct WorkspaceMetadataField: View {
-    let label: String
-    let value: String
-    var monospaced = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(label)
-                .limeFont(11.5, weight: .semibold)
-                .foregroundStyle(LimeTheme.ink3)
-            Text(value)
-                .limeFont(monospaced ? 12.5 : 13.5, design: monospaced ? .monospaced : .default)
-                .foregroundStyle(LimeTheme.ink)
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    private func failureDescription(_ failure: LoadFailure) -> String {
+        [failure.message, failure.hint]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
     }
 }

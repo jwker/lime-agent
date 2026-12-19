@@ -4,7 +4,6 @@ struct ChatComposerView: View {
     let model: ChatModel
 
     @State private var draft = ""
-    @FocusState private var isFocused: Bool
     @ScaledMetric(relativeTo: .body) private var actionButtonSize: CGFloat = 38
 
     private var canSend: Bool {
@@ -13,96 +12,87 @@ struct ChatComposerView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if model.isRunning {
-                Text(model.isStopping ? "停止中…" : "正在回复，点按方块停止")
+        GlassEffectContainer(spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
+                if model.isRunning {
+                    Label(
+                        model.isStopping ? "停止中…" : "正在回复，点按方块停止",
+                        systemImage: model.isStopping ? "hourglass" : "ellipsis.bubble"
+                    )
                     .limeFont(12)
                     .foregroundStyle(LimeTheme.ink2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
                     .fixedSize(horizontal: false, vertical: true)
+                    .glassEffect(.regular, in: Capsule())
                     .accessibilityLabel(model.isStopping ? "正在停止回复" : "正在回复，点按停止按钮可停止")
                     .accessibilityIdentifier("chat-running-hint")
-            }
-
-            HStack(alignment: .bottom, spacing: 10) {
-                TextField("输入消息…", text: $draft, axis: .vertical)
-                    .lineLimit(1...5)
-                    .limeFont(15)
-                    .foregroundStyle(LimeTheme.ink)
-                    .tint(LimeTheme.ink)
-                    .focused($isFocused)
-                    .disabled(model.isRunning)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .fill(LimeTheme.fieldBackground)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .stroke(LimeTheme.glassEdge, lineWidth: 1)
-                    )
-                    .accessibilityLabel("消息输入")
-                    .accessibilityIdentifier("chat-composer-input")
-
-                Button {
-                    send()
-                } label: {
-                    Image(systemName: "arrow.up")
-                        .limeFont(15, weight: .semibold)
-                        .foregroundStyle(LimeTheme.accentForeground)
-                        .frame(width: actionButtonSize, height: actionButtonSize)
-                        .background(
-                            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                .fill(LimeTheme.accent)
-                        )
                 }
-                .buttonStyle(.plain)
-                .disabled(!canSend)
-                .opacity(canSend ? 1 : 0.35)
-                .accessibilityLabel("发送")
-                .accessibilityIdentifier("chat-send-button")
 
-                if model.isRunning {
+                HStack(alignment: .center, spacing: 6) {
+                    TextField("输入消息…", text: $draft, axis: .vertical)
+                        .font(.body)
+                        .foregroundStyle(LimeTheme.ink)
+                        .tint(LimeTheme.ink)
+                        .lineLimit(1...6)
+                        .textFieldStyle(.plain)
+                        .submitLabel(.send)
+                        .onSubmit {
+                            send()
+                        }
+                        .disabled(model.isRunning)
+                        .padding(.leading, 16)
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityLabel("消息输入")
+                        .accessibilityIdentifier("chat-composer-input")
+
                     Button {
-                        model.stop()
+                        if model.isRunning {
+                            model.stop()
+                        } else {
+                            send()
+                        }
                     } label: {
-                        Image(systemName: "stop.fill")
-                            .limeFont(14, weight: .semibold)
-                            .foregroundStyle(LimeTheme.accentForeground)
+                        Image(systemName: model.isRunning ? "stop.fill" : "arrow.up")
+                            .limeFont(16, weight: .semibold)
+                            .foregroundStyle(LimeTheme.ink)
                             .frame(width: actionButtonSize, height: actionButtonSize)
-                            .background(
-                                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                    .fill(LimeTheme.accent)
-                            )
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(model.isStopping)
-                    .opacity(model.isStopping ? 0.45 : 1)
-                    .accessibilityLabel(model.isStopping ? "停止中…" : "停止")
-                    .accessibilityIdentifier("chat-stop-button")
+                    .disabled(model.isRunning ? model.isStopping : !canSend)
+                    .opacity(
+                        model.isRunning
+                            ? (model.isStopping ? 0.45 : 1)
+                            : (canSend ? 1 : 0.45)
+                    )
+                    .padding(.trailing, 7)
+                    .accessibilityLabel(
+                        model.isRunning
+                            ? (model.isStopping ? "停止中…" : "停止")
+                            : "发送"
+                    )
+                    .accessibilityIdentifier(
+                        model.isRunning ? "chat-stop-button" : "chat-send-button"
+                    )
                 }
+                .frame(minHeight: 52)
+                .glassEffect(
+                    .regular.interactive(),
+                    in: RoundedRectangle(cornerRadius: 26, style: .continuous)
+                )
+                .accessibilityElement(children: .contain)
             }
         }
         .limeReadableWidth(LimeLayout.chatMaxWidth)
         .padding(.horizontal, 16)
         .padding(.top, 8)
-        .padding(.bottom, 8)
-        .background(
-            Rectangle()
-                .fill(.ultraThinMaterial)
-                .overlay(alignment: .top) {
-                    Rectangle()
-                        .fill(LimeTheme.line)
-                        .frame(height: 0.5)
-                }
-        )
+        .padding(.bottom, 10)
         .onChange(of: model.isRunning) { _, isRunning in
             if isRunning {
                 LimeAccessibility.announce("正在回复")
             } else {
-                isFocused = true
                 LimeAccessibility.announce("回复已结束")
             }
         }
@@ -112,6 +102,7 @@ struct ChatComposerView: View {
         guard canSend else { return }
         if model.send(draft) {
             draft = ""
+            LimeKeyboard.dismiss()
         }
     }
 }

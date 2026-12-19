@@ -58,60 +58,42 @@ struct WorkspaceHTMLPreviewView: View {
                 .stroke(LimeTheme.line, lineWidth: 1)
         )
         .accessibilityLabel(metadata.name)
-        .padding(10)
-        .limeGlassCard(cornerRadius: 22)
     }
 
     private var loadingOverlay: some View {
-        loadingContent
+        ProgressView("正在加载页面…")
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(LimeTheme.fieldBackground)
-            )
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: LimeRadius.field, style: .continuous))
+            .accessibilityLabel("正在加载页面")
     }
 
     private var loadingCard: some View {
-        loadingContent
+        ProgressView("正在加载页面…")
             .padding(.vertical, 40)
             .frame(maxWidth: .infinity)
-            .limeGlassCard(cornerRadius: 22)
-    }
-
-    private var loadingContent: some View {
-        VStack(spacing: 8) {
-            ProgressView()
-                .controlSize(.small)
-            Text("正在加载页面…")
-                .limeFont(12.5)
-                .foregroundStyle(LimeTheme.ink2)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("正在加载页面")
+            .accessibilityLabel("正在加载页面")
     }
 
     private func failedView(_ failure: LoadFailure) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            AgentActionErrorView(failure: failure)
-            Button {
+        ContentUnavailableView {
+            Label("无法加载页面", systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(
+                [failure.message, failure.hint]
+                    .compactMap { $0 }
+                    .filter { !$0.isEmpty }
+                    .joined(separator: "\n")
+            )
+        } actions: {
+            Button("重试") {
                 home.launch { await model.retryHTML() }
-            } label: {
-                Text("重试")
-                    .limeFont(14, weight: .semibold)
-                    .foregroundStyle(LimeTheme.accentForeground)
-                    .multilineTextAlignment(.center)
-                    .padding(.vertical, 6)
-                    .frame(maxWidth: .infinity)
-                    .frame(minHeight: 38)
             }
             .buttonStyle(.glassProminent)
             .tint(LimeTheme.accent)
             .accessibilityLabel("重试加载页面")
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .limeGlassCard(cornerRadius: 22)
+        .frame(maxWidth: .infinity)
     }
 }
 

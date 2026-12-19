@@ -61,6 +61,18 @@ enum LimeAccessibility {
     }
 }
 
+@MainActor
+enum LimeKeyboard {
+    static func dismiss() {
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder),
+            to: nil,
+            from: nil,
+            for: nil
+        )
+    }
+}
+
 /// Keeps the system interactive pop gesture working when a screen hides the default back button.
 struct InteractivePopGestureEnabler: UIViewControllerRepresentable {
     var isEnabled = true

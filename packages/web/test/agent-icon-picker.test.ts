@@ -6,6 +6,10 @@ import {
   type Router,
 } from "vue-router";
 import type { AgentMeta } from "../src/api/types.js";
+import {
+  AGENT_ICON_PRESET_GROUPS,
+  validateAgentIconInput,
+} from "../src/lib/agent-icon.js";
 import { routes as appRoutes } from "../src/router.js";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -188,7 +192,7 @@ describe("Web Agent 图标选择：新建", () => {
     expect(field.exists()).toBe(true);
     expect(field.text()).toContain("图标");
     expect(previewEmoji(wrapper)).toBe("🤖");
-    expect(wrapper.findAll("[data-icon-option]")).toHaveLength(48);
+    expect(wrapper.findAll("[data-icon-option]")).toHaveLength(728);
     expect(
       wrapper.find('[data-icon-option="🤖"]').attributes("aria-pressed"),
     ).toBe("true");
@@ -488,18 +492,42 @@ describe("Web Agent 图标选择：无障碍与键盘", () => {
     expect(group.exists()).toBe(true);
 
     const groups = field.findAll('[data-icon-group][role="group"]');
-    expect(groups).toHaveLength(6);
+    expect(groups).toHaveLength(14);
     expect(
       groups.map((item) =>
         item.find(".agent-icon-group-label").text(),
       ),
-    ).toEqual(["通用", "工作", "人物", "动物", "自然", "物品"]);
+    ).toEqual([
+      "通用",
+      "工作",
+      "人物",
+      "动物",
+      "自然",
+      "物品",
+      "科技",
+      "表情",
+      "手势",
+      "食物",
+      "活动",
+      "旅行",
+      "符号",
+      "旗帜",
+    ]);
     for (const item of groups) {
       expect(item.attributes("aria-label")).toBeTruthy();
     }
 
+    const allPresets = AGENT_ICON_PRESET_GROUPS.flatMap(
+      (group) => group.icons,
+    );
+    expect(allPresets).toHaveLength(728);
+    expect(new Set(allPresets).size).toBe(allPresets.length);
+    for (const emoji of allPresets) {
+      expect(validateAgentIconInput(emoji)).toEqual({ ok: true, icon: emoji });
+    }
+
     const presets = field.findAll("[data-icon-option]");
-    expect(presets).toHaveLength(48);
+    expect(presets).toHaveLength(728);
     for (const preset of presets) {
       expect(preset.element.tagName).toBe("BUTTON");
       expect(preset.attributes("type")).toBe("button");

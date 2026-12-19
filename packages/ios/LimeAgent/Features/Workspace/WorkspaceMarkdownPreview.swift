@@ -51,9 +51,7 @@ struct WorkspaceMarkdownPreview: View {
                 }
             )
         )
-        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .limeGlassCard(cornerRadius: 22)
     }
 }
 
@@ -93,17 +91,10 @@ private struct WorkspaceMarkdownImageView: View {
     }
 
     private var loadingPlaceholder: some View {
-        HStack(spacing: 8) {
-            ProgressView()
-                .controlSize(.small)
-            Text("正在加载图片…")
-                .limeFont(12.5)
-                .foregroundStyle(LimeTheme.ink2)
-        }
-        .frame(maxWidth: .infinity, minHeight: 84)
-        .background(placeholderBackground)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("正在加载图片")
+        ProgressView("正在加载图片…")
+            .frame(maxWidth: .infinity, minHeight: 84)
+            .background(placeholderBackground)
+            .accessibilityLabel("正在加载图片")
     }
 
     @ViewBuilder
@@ -134,10 +125,24 @@ private struct WorkspaceMarkdownImageView: View {
         failure: LoadFailure
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            AgentActionErrorView(failure: failure)
+            Label {
+                Text(failure.message)
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(LimeTheme.danger)
+            }
+            if let hint = failure.hint, !hint.isEmpty {
+                Text(hint)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             retryButton(target)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private func decodeFailure(_ target: WorkspaceMarkdownImage) -> some View {

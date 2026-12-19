@@ -472,6 +472,42 @@ struct AgentActionsTests {
         #expect(requests.count == 1)
     }
 
+    @Test func copySuccessFromSessionsDetailReplacesDetailRouteOnSessionsStack() async throws {
+        let stub = AgentActionStub()
+        stub.setJSON(
+            "POST",
+            "/api/agents/research/copy",
+            detailBody(id: "research-copy", name: "研究助理 副本"),
+            status: 201
+        )
+        stub.setJSON("GET", "/api/agents", #"{"agents":[]}"#)
+        let app = makeApp(stub)
+        let home = try #require(app.home)
+        let chatRoute = SessionsRoute.chat(
+            agentId: "research",
+            agentName: "研究助理",
+            sessionId: "s1"
+        )
+        home.selectedTab = .sessions
+        home.sessionsPath = [
+            chatRoute,
+            .detail(agentId: "research", agentName: "研究助理"),
+        ]
+        home.agentsPath = [.detail(agentId: "writer", agentName: "文档编辑")]
+        let model = home.makeAgentDetailModel(agentId: "research")
+
+        model.openCopy()
+        model.setCopyTargetId("research-copy")
+        await model.submitCopy()
+
+        #expect(home.selectedTab == .sessions)
+        #expect(home.sessionsPath == [
+            chatRoute,
+            .detail(agentId: "research-copy", agentName: "研究助理 副本"),
+        ])
+        #expect(home.agentsPath == [.detail(agentId: "writer", agentName: "文档编辑")])
+    }
+
     @Test func archiveSuccessReturnsToAgentsListAndRefreshes() async throws {
         let stub = AgentActionStub()
         stub.setJSON("DELETE", "/api/agents/research", #"{"ok":true}"#)
@@ -501,5 +537,29 @@ struct AgentActionsTests {
             return false
         }
         #expect(stub.requests("GET", "/api/agents").count == 1)
+    }
+
+    @Test func archiveFromSessionsDetailPopsDetailBeforeShowingAgentsList() async throws {
+        let stub = AgentActionStub()
+        stub.setJSON("DELETE", "/api/agents/research", #"{"ok":true}"#)
+        stub.setJSON("GET", "/api/agents", #"{"agents":[]}"#)
+        let app = makeApp(stub)
+        let home = try #require(app.home)
+        home.selectedTab = .sessions
+        home.sessionsPath = [
+            .chat(agentId: "research", agentName: "研究助理", sessionId: "s1"),
+            .detail(agentId: "research", agentName: "研究助理"),
+        ]
+        home.agentsPath = [.detail(agentId: "research", agentName: "研究助理")]
+        let model = home.makeAgentDetailModel(agentId: "research")
+
+        model.openArchive()
+        await model.confirmArchive()
+
+        #expect(home.selectedTab == .agents)
+        #expect(home.agentsPath.isEmpty)
+        #expect(home.sessionsPath == [
+            .chat(agentId: "research", agentName: "研究助理", sessionId: "s1"),
+        ])
     }
 }

@@ -18,33 +18,60 @@ export type BackgroundKey =
   | "coral"
   | "indigo"
   | "graphite"
-  | "lavender";
+  | "lavender"
+  | "solid-ivory"
+  | "solid-fog"
+  | "solid-celadon"
+  | "solid-sky"
+  | "solid-sand"
+  | "solid-apricot"
+  | "solid-lavender"
+  | "solid-mint";
+
+export type BackgroundKind = "gradient" | "solid";
 
 export interface BackgroundPreset {
   key: BackgroundKey;
   name: string;
   rule: string;
+  kind: BackgroundKind;
 }
 
+export const GRADIENT_PRESETS: BackgroundPreset[] = [
+  { key: "mist", name: "晨雾", rule: "下到上渐弱", kind: "gradient" },
+  { key: "teal", name: "湖蓝", rule: "下到上渐弱", kind: "gradient" },
+  { key: "dusk", name: "暮霞", rule: "下到上渐弱", kind: "gradient" },
+  { key: "sand", name: "沙丘", rule: "下到上渐弱", kind: "gradient" },
+  { key: "slate", name: "岩灰", rule: "下到上渐弱", kind: "gradient" },
+  { key: "wisteria", name: "紫藤", rule: "下到上渐弱", kind: "gradient" },
+  { key: "forest", name: "松林", rule: "下到上渐弱", kind: "gradient" },
+  { key: "ocean", name: "深海", rule: "下到上渐弱", kind: "gradient" },
+  { key: "rose", name: "玫瑰", rule: "下到上渐弱", kind: "gradient" },
+  { key: "cocoa", name: "可可", rule: "下到上渐弱", kind: "gradient" },
+  { key: "sky", name: "晴空", rule: "左到右渐弱", kind: "gradient" },
+  { key: "lime", name: "青柠", rule: "左到右渐弱", kind: "gradient" },
+  { key: "mint", name: "薄荷", rule: "左到右渐弱", kind: "gradient" },
+  { key: "amber", name: "琥珀", rule: "左到右渐弱", kind: "gradient" },
+  { key: "coral", name: "珊瑚", rule: "左到右渐弱", kind: "gradient" },
+  { key: "indigo", name: "靛蓝", rule: "左到右渐弱", kind: "gradient" },
+  { key: "graphite", name: "石墨", rule: "左到右渐弱", kind: "gradient" },
+  { key: "lavender", name: "薰衣草", rule: "左到右渐弱", kind: "gradient" },
+];
+
+export const SOLID_PRESETS: BackgroundPreset[] = [
+  { key: "solid-ivory", name: "米白", rule: "纯色", kind: "solid" },
+  { key: "solid-fog", name: "雾灰", rule: "纯色", kind: "solid" },
+  { key: "solid-celadon", name: "青瓷", rule: "纯色", kind: "solid" },
+  { key: "solid-sky", name: "浅蓝", rule: "纯色", kind: "solid" },
+  { key: "solid-sand", name: "暖沙", rule: "纯色", kind: "solid" },
+  { key: "solid-apricot", name: "杏粉", rule: "纯色", kind: "solid" },
+  { key: "solid-lavender", name: "淡紫", rule: "纯色", kind: "solid" },
+  { key: "solid-mint", name: "青绿", rule: "纯色", kind: "solid" },
+];
+
 export const BACKGROUND_PRESETS: BackgroundPreset[] = [
-  { key: "mist", name: "晨雾", rule: "下到上渐弱" },
-  { key: "teal", name: "湖蓝", rule: "下到上渐弱" },
-  { key: "dusk", name: "暮霞", rule: "下到上渐弱" },
-  { key: "sand", name: "沙丘", rule: "下到上渐弱" },
-  { key: "slate", name: "岩灰", rule: "下到上渐弱" },
-  { key: "wisteria", name: "紫藤", rule: "下到上渐弱" },
-  { key: "forest", name: "松林", rule: "下到上渐弱" },
-  { key: "ocean", name: "深海", rule: "下到上渐弱" },
-  { key: "rose", name: "玫瑰", rule: "下到上渐弱" },
-  { key: "cocoa", name: "可可", rule: "下到上渐弱" },
-  { key: "sky", name: "晴空", rule: "左到右渐弱" },
-  { key: "lime", name: "青柠", rule: "左到右渐弱" },
-  { key: "mint", name: "薄荷", rule: "左到右渐弱" },
-  { key: "amber", name: "琥珀", rule: "左到右渐弱" },
-  { key: "coral", name: "珊瑚", rule: "左到右渐弱" },
-  { key: "indigo", name: "靛蓝", rule: "左到右渐弱" },
-  { key: "graphite", name: "石墨", rule: "左到右渐弱" },
-  { key: "lavender", name: "薰衣草", rule: "左到右渐弱" },
+  ...GRADIENT_PRESETS,
+  ...SOLID_PRESETS,
 ];
 
 const STORAGE_KEY = "lime.background";
@@ -77,5 +104,11 @@ export function setBackground(key: BackgroundKey): void {
 }
 
 export function useBackground() {
-  return { presets: BACKGROUND_PRESETS, current, setBackground };
+  return {
+    presets: BACKGROUND_PRESETS,
+    gradients: GRADIENT_PRESETS,
+    solids: SOLID_PRESETS,
+    current,
+    setBackground,
+  };
 }

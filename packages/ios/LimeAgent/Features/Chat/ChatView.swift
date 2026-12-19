@@ -12,7 +12,10 @@ struct ChatView: View {
     @State private var sessionsModel: SessionListModel
     @State private var isSessionSidebarPresented = false
     @State private var hasScrolledToBottom = false
-    @State private var isNearBottom = true
+    @State private var isFollowingBottom = true
+    @State private var isUserScrolling = false
+    @State private var isProcessToggleLayoutChange = false
+    @State private var processToggleGeneration = 0
     @State private var pendingAnchorId: String?
 
     init(
@@ -46,10 +49,17 @@ struct ChatView: View {
     var body: some View {
         ZStack {
             LimeAmbientBackground()
-            content
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            ChatComposerView(model: model)
+            VStack(spacing: 0) {
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(
+                        TapGesture().onEnded {
+                            LimeKeyboard.dismiss()
+                        }
+                    )
+                ChatComposerView(model: model)
+            }
         }
         .navigationTitle(agentName)
         .navigationBarTitleDisplayMode(.inline)
@@ -90,6 +100,7 @@ struct ChatView: View {
             )
         }
         .scrollDismissesKeyboard(.interactively)
+        .background(InteractivePopGestureEnabler())
         .task {
             resetScrollTracking()
             model.load()
@@ -118,7 +129,8 @@ struct ChatView: View {
 
     private func resetScrollTracking() {
         hasScrolledToBottom = false
-        isNearBottom = true
+        isFollowingBottom = true
+        isUserScrolling = false
         pendingAnchorId = nil
     }
 
@@ -139,81 +151,55 @@ struct ChatView: View {
     }
 
     private var loadingView: some View {
-        VStack(spacing: 10) {
-            ProgressView()
-            Text("正在加载历史…")
-                .limeFont(13)
-                .foregroundStyle(LimeTheme.ink2)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("正在加载历史")
+        ProgressView("正在加载历史…")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func failedView(_ failure: LoadFailure) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                FailureMessageView(failure: failure)
-
-                Button {
-                    model.load()
-                } label: {
-                    Text("重试")
-                        .limeFont(14, weight: .semibold)
-                        .foregroundStyle(LimeTheme.accentForeground)
-                        .multilineTextAlignment(.center)
-                        .padding(.vertical, 6)
-                        .frame(maxWidth: .infinity)
-                        .frame(minHeight: 38)
-                }
-                .buttonStyle(.glassProminent)
-                .tint(LimeTheme.accent)
-                .accessibilityLabel("重试加载历史")
+        ContentUnavailableView {
+            Label("无法加载历史", systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(
+                [failure.message, failure.hint]
+                    .compactMap { $0 }
+                    .filter { !$0.isEmpty }
+                    .joined(separator: "\n")
+            )
+        } actions: {
+            Button("重试") {
+                model.load()
             }
-            .padding(16)
-            .limeGlassCard(cornerRadius: 22)
-            .limeReadableWidth(LimeLayout.formMaxWidth)
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
+            .buttonStyle(.glassProminent)
+            .tint(LimeTheme.accent)
+            .accessibilityLabel("重试加载历史")
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var emptyView: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "bubble.left.and.bubble.right")
-                .limeFont(24, weight: .medium)
-                .foregroundStyle(LimeTheme.ink2)
-                .frame(width: 54, height: 54)
-                .background(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(LimeTheme.fieldBackground)
-                )
-                .accessibilityHidden(true)
-            Text(emptyMessage)
-                .limeFont(14)
-                .foregroundStyle(LimeTheme.ink2)
-                .multilineTextAlignment(.center)
+        ContentUnavailableView {
+            Label(
+                model.sessionId == nil ? "还没有消息" : "这个会话还没有消息",
+                systemImage: "bubble.left.and.bubble.right"
+            )
+        } description: {
+            Text(model.sessionId == nil ? "输入第一条消息开始会话" : "输入消息开始这段会话")
         }
-        .limeReadableWidth(480)
-        .padding(.horizontal, 32)
-    }
-
-    private var emptyMessage: String {
-        model.sessionId == nil ? "还没有消息，输入第一条消息开始会话" : "这个会话还没有消息"
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var historyView: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 13) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     earlierSection
                     ForEach(model.items) { item in
                         ChatItemRow(
                             item: item,
-                            canRetry: model.canRetry(errorId: item.id)
-                        ) {
-                            model.retry(errorId: item.id)
-                        }
+                            canRetry: model.canRetry(errorId: item.id),
+                            onRetry: { model.retry(errorId: item.id) },
+                            onProcessToggle: { suspendAutoFollowForProcessToggle() }
+                        )
                             .id(ScrollTarget.item(item.id))
                     }
                     Color.clear
@@ -227,17 +213,37 @@ struct ChatView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .onScrollGeometryChange(for: Bool.self) { geometry in
-                let visibleBottom = geometry.contentOffset.y + geometry.containerSize.height
-                return geometry.contentSize.height - visibleBottom <= 100
-            } action: { _, newValue in
-                isNearBottom = newValue
+                let visibleBottom = geometry.contentOffset.y
+                    + geometry.containerSize.height
+                    - geometry.contentInsets.bottom
+                return geometry.contentSize.height - visibleBottom <= 120
+            } action: { _, nearBottom in
+                if nearBottom {
+                    isFollowingBottom = true
+                } else if isUserScrolling {
+                    isFollowingBottom = false
+                }
+            }
+            .onScrollGeometryChange(for: CGSize.self) { geometry in
+                CGSize(
+                    width: geometry.contentSize.height,
+                    height: geometry.containerSize.height
+                )
+            } action: { _, _ in
+                guard isFollowingBottom, !isProcessToggleLayoutChange else { return }
+                scrollToBottom(proxy)
+            }
+            .onScrollPhaseChange { _, phase in
+                isUserScrolling = phase == .tracking
+                    || phase == .interacting
+                    || phase == .decelerating
             }
             .onAppear {
                 guard !hasScrolledToBottom, !model.items.isEmpty else { return }
                 scrollToBottom(proxy)
             }
-            .onChange(of: model.items) { _, newItems in
-                handleItemsChange(newItems, proxy: proxy)
+            .onChange(of: model.items) { oldItems, newItems in
+                handleItemsChange(oldItems: oldItems, newItems: newItems, proxy: proxy)
             }
         }
     }
@@ -246,27 +252,35 @@ struct ChatView: View {
     private var earlierSection: some View {
         switch model.earlierState {
         case .loading:
-            HStack(spacing: 8) {
-                ProgressView()
-                    .controlSize(.small)
-                Text("正在加载更早历史…")
-                    .limeFont(12.5)
-                    .foregroundStyle(LimeTheme.ink2)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("正在加载更早历史")
+            ProgressView("正在加载更早历史…")
+                .controlSize(.small)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+                .padding(.bottom, 6)
+                .accessibilityLabel("正在加载更早历史")
         case .failed(let failure):
             VStack(alignment: .leading, spacing: 10) {
-                FailureMessageView(failure: failure, titleSize: 13, hintSize: 11.5)
+                Label {
+                    Text(failure.message)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(LimeTheme.danger)
+                }
+                .font(.subheadline)
+
+                if let hint = failure.hint, !hint.isEmpty {
+                    Text(hint)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 Button {
                     loadEarlier()
                 } label: {
                     Text("重试")
-                        .limeFont(13, weight: .semibold)
-                        .foregroundStyle(LimeTheme.accentForeground)
+                        .font(.subheadline.weight(.semibold))
                         .multilineTextAlignment(.center)
                         .padding(.vertical, 6)
                         .frame(maxWidth: .infinity)
@@ -276,8 +290,8 @@ struct ChatView: View {
                 .tint(LimeTheme.accent)
                 .accessibilityLabel("重试加载更早历史")
             }
-            .padding(12)
-            .limeGlassCard(cornerRadius: 18)
+            .padding(.bottom, 8)
+            .accessibilityElement(children: .combine)
         case .idle:
             if model.nextCursor != nil {
                 Button {
@@ -293,6 +307,7 @@ struct ChatView: View {
                 .buttonStyle(.glass)
                 .tint(LimeTheme.ink)
                 .accessibilityLabel("加载更早历史")
+                .padding(.bottom, 8)
             }
         }
     }
@@ -303,14 +318,29 @@ struct ChatView: View {
     }
 
     private func scrollToBottom(_ proxy: ScrollViewProxy) {
-        hasScrolledToBottom = true
         Task { @MainActor in
+            hasScrolledToBottom = true
             await Task.yield()
             proxy.scrollTo(ScrollTarget.bottom, anchor: .bottom)
         }
     }
 
-    private func handleItemsChange(_ newItems: [DisplayItem], proxy: ScrollViewProxy) {
+    private func suspendAutoFollowForProcessToggle() {
+        processToggleGeneration += 1
+        let generation = processToggleGeneration
+        isProcessToggleLayoutChange = true
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard generation == processToggleGeneration else { return }
+            isProcessToggleLayoutChange = false
+        }
+    }
+
+    private func handleItemsChange(
+        oldItems: [DisplayItem],
+        newItems: [DisplayItem],
+        proxy: ScrollViewProxy
+    ) {
         if let anchorId = pendingAnchorId, newItems.contains(where: { $0.id == anchorId }) {
             pendingAnchorId = nil
             Task { @MainActor in
@@ -319,9 +349,18 @@ struct ChatView: View {
             }
             return
         }
+        let oldIds = Set(oldItems.map(\.id))
+        let addedUserMessage = newItems.contains { item in
+            guard !oldIds.contains(item.id) else { return false }
+            if case .userMessage = item { return true }
+            return false
+        }
+        if addedUserMessage {
+            isFollowingBottom = true
+        }
         guard ChatAutoFollowPolicy.shouldFollow(
             hasScrolledToBottom: hasScrolledToBottom,
-            isNearBottom: isNearBottom,
+            isNearBottom: isFollowingBottom,
             hasPendingAnchor: pendingAnchorId != nil,
             hasNewItems: !newItems.isEmpty
         ) else { return }
@@ -350,50 +389,65 @@ private struct ChatItemRow: View {
     let item: DisplayItem
     let canRetry: Bool
     let onRetry: () -> Void
+    let onProcessToggle: () -> Void
 
     var body: some View {
-        switch item {
-        case .userMessage(let message):
-            HStack(alignment: .top, spacing: 0) {
-                Spacer(minLength: 44)
-                Text(message.text)
-                    .limeFont(15)
-                    .foregroundStyle(LimeTheme.accentForeground)
-                    .multilineTextAlignment(.leading)
-                    .lineSpacing(3)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(
-                        UnevenRoundedRectangle(
-                            topLeadingRadius: 22,
-                            bottomLeadingRadius: 22,
-                            bottomTrailingRadius: 7,
-                            topTrailingRadius: 22,
-                            style: .continuous
+        Group {
+            switch item {
+            case .userMessage(let message):
+                HStack(alignment: .top, spacing: 0) {
+                    Spacer(minLength: 44)
+                    Text(message.text)
+                        .limeFont(15)
+                        .foregroundStyle(LimeTheme.accentForeground)
+                        .multilineTextAlignment(.leading)
+                        .lineSpacing(3)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(
+                            UnevenRoundedRectangle(
+                                topLeadingRadius: 22,
+                                bottomLeadingRadius: 22,
+                                bottomTrailingRadius: 7,
+                                topTrailingRadius: 22,
+                                style: .continuous
+                            )
+                            .fill(LimeTheme.accent)
                         )
-                        .fill(LimeTheme.accent)
-                    )
-                    .textSelection(.enabled)
+                        .textSelection(.enabled)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("用户消息：\(message.text)")
+            case .assistantMessage(let message):
+                MarkdownView(text: message.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
+                    .padding(.top, 2)
+            case .thinking(let thinking):
+                ProcessItemCard(
+                    presentation: .thinking(),
+                    detail: .thinking(thinking.text),
+                    onToggle: onProcessToggle
+                )
+            case .toolCall(let toolCall):
+                ProcessItemCard(
+                    presentation: .toolCall(toolCall),
+                    detail: .tool(toolCall),
+                    onToggle: onProcessToggle
+                )
+            case .error(let errorItem):
+                ChatErrorCard(item: errorItem, canRetry: canRetry, onRetry: onRetry)
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("用户消息：\(message.text)")
-        case .assistantMessage(let message):
-            MarkdownView(text: message.text)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 4)
-                .padding(.top, 2)
-        case .thinking(let thinking):
-            ProcessItemCard(
-                presentation: .thinking(),
-                detail: .thinking(thinking.text)
-            )
-        case .toolCall(let toolCall):
-            ProcessItemCard(
-                presentation: .toolCall(toolCall),
-                detail: .tool(toolCall)
-            )
-        case .error(let errorItem):
-            ChatErrorCard(item: errorItem, canRetry: canRetry, onRetry: onRetry)
+        }
+        .padding(.bottom, bottomGap)
+    }
+
+    private var bottomGap: CGFloat {
+        switch item {
+        case .thinking, .toolCall:
+            return 4
+        case .userMessage, .assistantMessage, .error:
+            return 13
         }
     }
 }
@@ -406,60 +460,49 @@ private struct ProcessItemCard: View {
 
     let presentation: ProcessItemPresentation
     let detail: Detail
+    let onToggle: () -> Void
     @State private var isExpanded = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.18)) {
-                    isExpanded.toggle()
-                }
-            } label: {
-                header
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityHint(isExpanded ? "收起" : "展开")
-
-            if isExpanded {
-                Divider()
-                    .overlay(LimeTheme.line)
-                    .padding(.top, 10)
-                detailView
-                    .padding(.top, 10)
-            }
+        DisclosureGroup(isExpanded: expandedBinding) {
+            detailView
+                .padding(.top, 8)
+        } label: {
+            header
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .limeGlassCard(cornerRadius: 20)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
+        .accessibilityHint(isExpanded ? "收起" : "展开")
+    }
+
+    private var expandedBinding: Binding<Bool> {
+        Binding(
+            get: { isExpanded },
+            set: { newValue in
+                guard newValue != isExpanded else { return }
+                onToggle()
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    isExpanded = newValue
+                }
+            }
+        )
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .top : .center, spacing: 9) {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .top : .center, spacing: 7) {
                 Image(systemName: iconName)
                     .limeFont(12, weight: .medium)
-                    .foregroundStyle(LimeTheme.ink2)
-                    .frame(width: 22, height: 22)
-                    .background(
-                        Circle()
-                            .fill(LimeTheme.chipBackground)
-                    )
+                    .foregroundStyle(LimeTheme.ink3)
+                    .frame(width: 18, height: 18)
                     .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(presentation.title)
-                        .limeFont(13, weight: .semibold)
-                        .foregroundStyle(LimeTheme.ink)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                        .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
-                    Text(presentation.summary)
-                        .limeFont(12)
-                        .foregroundStyle(LimeTheme.ink2)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                        .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
-                }
+                Text(presentation.title)
+                    .limeFont(13, weight: .medium)
+                    .foregroundStyle(LimeTheme.ink2)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
 
                 Spacer(minLength: 6)
 
@@ -468,18 +511,13 @@ private struct ProcessItemCard: View {
                    let statusText = presentation.statusText {
                     statusView(status, text: statusText)
                 }
-
-                Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                    .limeFont(11, weight: .semibold)
-                    .foregroundStyle(LimeTheme.ink3)
-                    .accessibilityHidden(true)
             }
 
             if dynamicTypeSize.isAccessibilitySize,
                let status = presentation.toolStatus,
                let statusText = presentation.statusText {
                 statusView(status, text: statusText)
-                    .padding(.leading, 31)
+                    .padding(.leading, 25)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -503,12 +541,12 @@ private struct ProcessItemCard: View {
             case .running:
                 ProgressView()
                     .controlSize(.mini)
-                    .tint(LimeTheme.ink2)
+                    .tint(LimeTheme.ink3)
                     .accessibilityHidden(true)
             case .completed:
                 Image(systemName: "checkmark.circle.fill")
                     .limeFont(11)
-                    .foregroundStyle(LimeTheme.ok)
+                    .foregroundStyle(LimeTheme.ok.opacity(0.85))
                     .accessibilityHidden(true)
             case .failed:
                 Image(systemName: "exclamationmark.triangle.fill")
@@ -518,7 +556,7 @@ private struct ProcessItemCard: View {
             }
             Text(text)
                 .limeFont(11, weight: .semibold)
-                .foregroundStyle(status == .failed ? LimeTheme.danger : LimeTheme.ink2)
+                .foregroundStyle(status == .failed ? LimeTheme.danger : LimeTheme.ink3)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
         }
@@ -530,7 +568,7 @@ private struct ProcessItemCard: View {
         case .thinking(let text):
             Text(text)
                 .limeFont(13)
-                .foregroundStyle(LimeTheme.ink2)
+                .foregroundStyle(LimeTheme.ink3)
                 .lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -568,37 +606,8 @@ private struct ProcessItemCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(LimeTheme.fieldBackground)
+                .fill(LimeTheme.chipBackground)
         )
-    }
-}
-
-private struct FailureMessageView: View {
-    let failure: LoadFailure
-    var titleSize: CGFloat = 14
-    var hintSize: CGFloat = 12
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .limeFont(15)
-                .foregroundStyle(LimeTheme.danger)
-                .padding(.top, 1)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(failure.message)
-                    .limeFont(titleSize)
-                    .foregroundStyle(LimeTheme.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let hint = failure.hint, !hint.isEmpty {
-                    Text(hint)
-                        .limeFont(hintSize)
-                        .foregroundStyle(LimeTheme.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -608,50 +617,51 @@ private struct ChatErrorCard: View {
     let onRetry: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .limeFont(14)
-                    .foregroundStyle(LimeTheme.danger)
-                    .padding(.top, 1)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("本回合运行失败")
-                        .limeFont(13, weight: .semibold)
-                        .foregroundStyle(LimeTheme.ink)
-                    Text(item.message)
-                        .limeFont(13)
-                        .foregroundStyle(LimeTheme.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let code = item.code, !code.isEmpty {
-                        Text(code)
-                            .limeFont(11.5, design: .monospaced)
-                            .foregroundStyle(LimeTheme.ink3)
+        GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .limeFont(14)
+                        .foregroundStyle(LimeTheme.danger)
+                        .padding(.top, 1)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("本回合运行失败")
+                            .limeFont(13, weight: .semibold)
+                            .foregroundStyle(LimeTheme.ink)
+                        Text(item.message)
+                            .limeFont(13)
+                            .foregroundStyle(LimeTheme.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let code = item.code, !code.isEmpty {
+                            Text(code)
+                                .limeFont(11.5, design: .monospaced)
+                                .foregroundStyle(LimeTheme.ink3)
+                        }
                     }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+
+                if canRetry {
+                    Button {
+                        onRetry()
+                    } label: {
+                        Text("重试")
+                            .limeFont(13, weight: .semibold)
+                            .foregroundStyle(LimeTheme.accentForeground)
+                            .multilineTextAlignment(.center)
+                            .padding(.vertical, 6)
+                            .frame(maxWidth: .infinity)
+                            .frame(minHeight: 34)
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(LimeTheme.accent)
+                    .accessibilityLabel("重试本回合")
+                    .accessibilityIdentifier("chat-retry-error-\(item.id)")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-
-            if canRetry {
-                Button {
-                    onRetry()
-                } label: {
-                    Text("重试")
-                        .limeFont(13, weight: .semibold)
-                        .foregroundStyle(LimeTheme.accentForeground)
-                        .multilineTextAlignment(.center)
-                        .padding(.vertical, 6)
-                        .frame(maxWidth: .infinity)
-                        .frame(minHeight: 34)
-                }
-                .buttonStyle(.glassProminent)
-                .tint(LimeTheme.accent)
-                .accessibilityLabel("重试本回合")
-                .accessibilityIdentifier("chat-retry-error-\(item.id)")
-            }
         }
-        .padding(14)
-        .limeGlassCard(cornerRadius: 18)
     }
 }

@@ -4,6 +4,7 @@ options:
   deploymentTarget:
     iOS: "26.0"
   xcodeVersion: "27.3"
+  developmentLanguage: zh-Hans
   createIntermediateGroups: true
 settings:
   base:

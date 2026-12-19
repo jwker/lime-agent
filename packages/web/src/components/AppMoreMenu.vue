@@ -2,17 +2,27 @@
 import { onMounted, onUnmounted, ref } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import { clearToken } from "../composables/useToken.js";
+import BackgroundPicker from "./BackgroundPicker.vue";
 
 const router = useRouter();
 const open = ref(false);
+const backgroundOpen = ref(false);
 const root = ref<HTMLElement | null>(null);
 
 function close(): void {
   open.value = false;
+  backgroundOpen.value = false;
 }
 
 function toggle(): void {
   open.value = !open.value;
+  if (!open.value) {
+    backgroundOpen.value = false;
+  }
+}
+
+function toggleBackground(): void {
+  backgroundOpen.value = !backgroundOpen.value;
 }
 
 function onDocumentPointerDown(event: Event): void {
@@ -75,6 +85,21 @@ onUnmounted(() => {
       <RouterLink role="menuitem" to="/agents" data-nav-agents @click="close">
         Agent 管理
       </RouterLink>
+      <button
+        type="button"
+        role="menuitem"
+        class="app-more-background"
+        :class="{ 'is-open': backgroundOpen }"
+        aria-haspopup="dialog"
+        :aria-expanded="backgroundOpen"
+        data-background-menu
+        @click="toggleBackground"
+      >
+        背景
+      </button>
+      <div v-if="backgroundOpen" class="app-more-background-panel">
+        <BackgroundPicker @select="close" />
+      </div>
       <button
         type="button"
         role="menuitem"

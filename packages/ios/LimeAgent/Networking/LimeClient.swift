@@ -35,7 +35,32 @@ struct LimeClient: Sendable {
 
     func fetchChatSessions(agentId: String) async throws -> [ChatSessionSummary] {
         let data = try await getData(path: "api/agents/\(agentId)/chat/sessions")
-        return try Self.decodeChatSessions(from: data)
+        do {
+            let response = try JSONDecoder().decode(AgentChatSessionsResponse.self, from: data)
+            return response.sessions.map { session in
+                ChatSessionSummary(
+                    id: session.id,
+                    name: session.name,
+                    createdAt: session.createdAt,
+                    running: session.running,
+                    agent: session.agent ?? AgentTarget(id: agentId, name: agentId)
+                )
+            }
+        } catch {
+            throw LimeError.invalidResponse
+        }
+    }
+
+    private struct AgentChatSessionsResponse: Decodable {
+        struct Session: Decodable {
+            let id: String
+            let name: String
+            let createdAt: String
+            let running: Bool
+            let agent: AgentTarget?
+        }
+
+        let sessions: [Session]
     }
 
     private static func decodeChatSessions(from data: Data) throws -> [ChatSessionSummary] {

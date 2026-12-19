@@ -7,44 +7,26 @@ struct ChatSessionSidebarView: View {
     let onSelectSession: (String) -> Void
 
     var body: some View {
-        ZStack {
-            LimeAmbientBackground()
-            VStack(spacing: 0) {
-                header
+        NavigationStack {
+            ZStack {
+                LimeAmbientBackground()
                 content
+            }
+            .navigationTitle("会话")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        onNewSession()
+                    } label: {
+                        Label("新建会话", systemImage: "square.and.pencil")
+                    }
+                    .accessibilityLabel("新建会话")
+                }
             }
         }
         .task { await model.load() }
         .presentationDragIndicator(.visible)
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("会话")
-                .limeFont(20, weight: .bold)
-                .foregroundStyle(LimeTheme.ink)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            Button(action: onNewSession) {
-                HStack(spacing: 7) {
-                    Image(systemName: "square.and.pencil")
-                        .limeFont(14, weight: .semibold)
-                    Text("新建会话")
-                }
-                .limeFont(15, weight: .semibold)
-                .foregroundStyle(LimeTheme.accentForeground)
-                .multilineTextAlignment(.center)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity)
-                .frame(minHeight: 44)
-            }
-            .buttonStyle(.glassProminent)
-            .tint(LimeTheme.accent)
-            .accessibilityLabel("新建会话")
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 20)
-        .padding(.bottom, 12)
     }
 
     @ViewBuilder
@@ -64,78 +46,70 @@ struct ChatSessionSidebarView: View {
     }
 
     private var loadingView: some View {
-        VStack(spacing: 10) {
-            ProgressView()
-            Text("正在加载会话…")
-                .limeFont(13)
-                .foregroundStyle(LimeTheme.ink2)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("正在加载会话")
+        ProgressView("正在加载会话…")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func failedView(_ failure: LoadFailure) -> some View {
-        ScrollView {
-            LoadFailureCard(
-                failure: failure,
-                onRetry: { Task { await model.load() } }
+        ContentUnavailableView {
+            Label("无法加载会话", systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(
+                [failure.message, failure.hint]
+                    .compactMap { $0 }
+                    .filter { !$0.isEmpty }
+                    .joined(separator: "\n")
             )
+        } actions: {
+            Button("重试") {
+                Task { await model.load() }
+            }
+            .buttonStyle(.glassProminent)
+            .tint(LimeTheme.accent)
+            .accessibilityLabel("重试加载会话")
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var emptyView: some View {
         ScrollView {
-            VStack(spacing: 8) {
-                Image(systemName: "bubble.left.and.bubble.right")
-                    .limeFont(27, weight: .medium)
-                    .foregroundStyle(LimeTheme.ink2)
-                    .frame(width: 62, height: 62)
-                    .limeGlassCard(cornerRadius: 20)
-                    .padding(.bottom, 6)
-                    .accessibilityHidden(true)
-
-                Text("还没有会话")
-                    .limeFont(17, weight: .bold)
-                    .foregroundStyle(LimeTheme.ink)
-
-                Text("点上方“新建会话”，开始新的会话。")
-                    .limeFont(13)
-                    .foregroundStyle(LimeTheme.ink2)
-                    .multilineTextAlignment(.center)
+            ContentUnavailableView {
+                Label("还没有会话", systemImage: "bubble.left.and.bubble.right")
+            } description: {
+                Text("点右上角“新建会话”，开始新的会话。")
+            } actions: {
+                Button("新建会话", systemImage: "plus") {
+                    onNewSession()
+                }
+                .buttonStyle(.glassProminent)
+                .tint(LimeTheme.accent)
+                .accessibilityLabel("新建会话")
             }
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 32)
-            .padding(.top, 56)
-            .padding(.bottom, 40)
+            .containerRelativeFrame(.vertical)
         }
         .refreshable { await model.refresh() }
     }
 
     private func listView(_ sessions: [ChatSessionSummary]) -> some View {
-        ScrollView {
-            LazyVStack(spacing: 10) {
-                ForEach(sessions) { session in
-                    Button {
-                        onSelectSession(session.id)
-                    } label: {
-                        ChatSessionSidebarRow(
-                            session: session,
-                            isCurrent: session.id == currentSessionId
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(session.name)，\(RelativeTime.format(session.createdAt))")
-                    .accessibilityValue(session.running ? "运行中" : (session.id == currentSessionId ? "当前会话" : ""))
-                    .accessibilityHint("切换到该会话")
-                    .accessibilityAddTraits(session.id == currentSessionId ? .isSelected : [])
+        List {
+            ForEach(sessions) { session in
+                Button {
+                    onSelectSession(session.id)
+                } label: {
+                    ChatSessionSidebarRow(
+                        session: session,
+                        isCurrent: session.id == currentSessionId
+                    )
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(session.name)，\(RelativeTime.format(session.createdAt))")
+                .accessibilityValue(session.running ? "运行中" : (session.id == currentSessionId ? "当前会话" : ""))
+                .accessibilityHint("切换到该会话")
+                .accessibilityAddTraits(session.id == currentSessionId ? .isSelected : [])
             }
-            .limeReadableWidth(LimeLayout.contentMaxWidth)
-            .padding(.horizontal, 16)
-            .padding(.top, 4)
-            .padding(.bottom, 24)
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
         .refreshable { await model.refresh() }
     }
 }
@@ -178,10 +152,8 @@ private struct ChatSessionSidebarRow: View {
                     .accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.vertical, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .limeGlassCard(cornerRadius: 18)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(session.name)，\(RelativeTime.format(session.createdAt))")

@@ -335,8 +335,6 @@ kbd {
   height: var(--size, 40px);
   border-radius: 0;
   overflow: hidden;
-  background: var(--mk-bg, var(--surface-2));
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
 }
 
 .avatar-emoji {
@@ -347,7 +345,7 @@ kbd {
   justify-content: center;
   font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji",
     sans-serif;
-  font-size: calc(var(--size, 40px) * 0.56);
+  font-size: calc(var(--size, 40px) * 0.8);
   line-height: 1;
   user-select: none;
 }
@@ -3157,12 +3155,6 @@ kbd {
   z-index: 1;
 }
 
-.detail-head > .avatar {
-  border-radius: 50%;
-  box-shadow: 0 8px 20px rgba(50, 40, 90, 0.12),
-    0 0 0 3px rgba(255, 255, 255, 0.75);
-}
-
 .detail-heading {
   min-width: 0;
 }
@@ -4202,6 +4194,39 @@ body {
   background: linear-gradient(to right, #7c6bb0 0%, #c2b9dd 52%, #f6f4fb 100%);
 }
 
+/* 纯色背景 */
+.bg-solid-ivory {
+  background: #f5f4ef;
+}
+
+.bg-solid-fog {
+  background: #e9ecef;
+}
+
+.bg-solid-celadon {
+  background: #dcebe4;
+}
+
+.bg-solid-sky {
+  background: #dfe9f2;
+}
+
+.bg-solid-sand {
+  background: #f1e7d6;
+}
+
+.bg-solid-apricot {
+  background: #f5e3dd;
+}
+
+.bg-solid-lavender {
+  background: #e8e3f3;
+}
+
+.bg-solid-mint {
+  background: #e2f0e9;
+}
+
 .chat-page,
 .detail-page,
 .login-app {
@@ -4445,41 +4470,12 @@ kbd {
 
 /* ---------- 背景选择器 ---------- */
 
-.bg-picker-wrap {
-  position: relative;
-  flex: none;
-}
-
-.swatch-trigger {
-  position: relative;
-}
-
-.swatch-trigger-dot {
-  position: absolute;
-  inset: 7px;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1px rgba(20, 22, 26, 0.18);
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.swatch-trigger svg {
-  opacity: 0;
-}
-
 .bg-picker {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 14px);
-  z-index: 40;
-  width: 252px;
   max-height: min(60vh, 460px);
   overflow-y: auto;
-  padding: 14px;
-  background: var(--surface);
-  border-radius: 0;
-  box-shadow: 0 16px 36px rgba(24, 28, 24, 0.18), 0 2px 6px rgba(24, 28, 24, 0.06);
-  transform-origin: bottom right;
+  margin-top: 4px;
+  padding: 10px 8px 6px;
+  border-top: 1px solid var(--line);
 }
 
 .bg-picker h4 {
@@ -4488,6 +4484,10 @@ kbd {
   font-weight: 500;
   color: var(--ink-3);
   letter-spacing: 0.01em;
+}
+
+.bg-picker h4.swatches-heading {
+  margin-top: 14px;
 }
 
 .swatches {
@@ -4538,10 +4538,11 @@ kbd {
   color: var(--ink-2);
 }
 
-.main-actions .bg-picker {
-  top: calc(100% + 12px);
-  bottom: auto;
-  transform-origin: top right;
+.app-more-menu .swatch-item,
+.app-more-menu .swatch-item:hover {
+  padding: 0;
+  height: auto;
+  background: none;
 }
 
 .sidebar {
@@ -5829,12 +5830,6 @@ kbd {
   z-index: 1;
 }
 
-.detail-head > .avatar {
-  border-radius: 0;
-  box-shadow: 0 8px 18px rgba(24, 28, 24, 0.12),
-    0 0 0 3px var(--surface-soft);
-}
-
 .detail-heading {
   min-width: 0;
   flex: 1 1 220px;
@@ -7105,7 +7100,7 @@ kbd {
   right: 0;
   left: auto;
   z-index: 60;
-  min-width: 168px;
+  width: min(252px, calc(100vw - 28px));
 }
 
 .app-more-menu a {
@@ -7121,6 +7116,25 @@ kbd {
 
 .app-more-menu a:hover {
   background: var(--surface-soft);
+}
+
+.app-more-menu .app-more-background {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 9px 10px;
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+}
+
+.app-more-menu .app-more-background.is-open {
+  background: var(--surface-soft);
+}
+
+.app-more-background-panel {
+  padding: 0 2px;
 }
 
 .agents-sidebar-list {

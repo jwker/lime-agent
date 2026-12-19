@@ -192,10 +192,11 @@ describe("会话首页", () => {
     const actions = wrapper.find(".chat-sidebar-actions");
     expect(actions.exists()).toBe(true);
     expect(
-      Array.from(actions.element.children).map((child) =>
-        child.textContent?.trim(),
-      ),
+      Array.from(actions.element.children)
+        .map((child) => child.textContent?.trim())
+        .filter((text) => text !== undefined && text.length > 0),
     ).toEqual(["新建会话", "文件", "更多"]);
+    expect(actions.find("[data-background-picker]").exists()).toBe(false);
 
     const newSession = actions.find("[data-new-session]");
     expect(newSession.text()).toBe("新建会话");
@@ -232,6 +233,35 @@ describe("会话首页", () => {
     expect(wrapper.find(".list-more-menu").exists()).toBe(false);
   });
 
+  it("更多菜单内的背景选择器保留渐变并提供纯色选项", async () => {
+    mockFetch({
+      "GET /api/chat/sessions": () => jsonResponse({ sessions }),
+    });
+
+    const { wrapper } = await mountApp("/");
+    const actions = wrapper.find(".chat-sidebar-actions");
+    expect(actions.find("[data-background-picker]").exists()).toBe(false);
+
+    await wrapper.find("[data-agent-menu]").trigger("click");
+    const menu = wrapper.find(".app-more-menu");
+    await menu.find("[data-background-menu]").trigger("click");
+    await nextTick();
+
+    const dialog = menu.find("[data-background-picker]");
+    expect(dialog.exists()).toBe(true);
+    expect(dialog.classes()).toContain("bg-picker");
+    expect(dialog.findAll(".swatch-item")).toHaveLength(26);
+
+    const solid = dialog.find('[aria-label="米白 · 纯色"]');
+    expect(solid.exists()).toBe(true);
+    await solid.trigger("click");
+    await nextTick();
+
+    expect(window.localStorage.getItem("lime.background")).toBe("solid-ivory");
+    expect(wrapper.find(".bg-picker").exists()).toBe(false);
+    expect(wrapper.find(".app-more-menu").exists()).toBe(false);
+  });
+
   it("更多菜单与 Agent 管理页一致，可进入 Agent 管理", async () => {
     mockFetch({
       "GET /api/chat/sessions": () => jsonResponse({ sessions }),
@@ -245,7 +275,7 @@ describe("会话首页", () => {
     expect(menu.exists()).toBe(true);
     expect(
       menu.findAll('[role="menuitem"]').map((item) => item.text()),
-    ).toEqual(["会话", "Agent 管理", "退出登录"]);
+    ).toEqual(["会话", "Agent 管理", "背景", "退出登录"]);
     expect(menu.find("[data-nav-chat]").attributes("href")).toBe("/");
     expect(menu.find("[data-nav-agents]").attributes("href")).toBe("/agents");
 

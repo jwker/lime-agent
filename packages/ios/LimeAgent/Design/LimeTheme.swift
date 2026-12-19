@@ -90,31 +90,11 @@ private extension UIColor {
 }
 
 struct LimeAmbientBackground: View {
+    @AppStorage(LimeBackground.storageKey) private var backgroundKey = LimeBackground.defaultKey
+
     var body: some View {
-        GeometryReader { proxy in
-            ZStack {
-                LimeTheme.background
-                RadialGradient(
-                    colors: [LimeTheme.ambientTopLeft, .clear],
-                    center: UnitPoint(x: 0.12, y: 0.0),
-                    startRadius: 0,
-                    endRadius: proxy.size.width * 0.95
-                )
-                RadialGradient(
-                    colors: [LimeTheme.ambientTopRight, .clear],
-                    center: UnitPoint(x: 1.0, y: 0.12),
-                    startRadius: 0,
-                    endRadius: proxy.size.width * 0.85
-                )
-                RadialGradient(
-                    colors: [LimeTheme.ambientBottom, .clear],
-                    center: UnitPoint(x: 0.5, y: 1.0),
-                    startRadius: 0,
-                    endRadius: proxy.size.width * 0.95
-                )
-            }
-        }
-        .ignoresSafeArea()
+        LimeBackgroundLayer(preset: LimeBackground.preset(for: backgroundKey))
+            .ignoresSafeArea()
     }
 }
 

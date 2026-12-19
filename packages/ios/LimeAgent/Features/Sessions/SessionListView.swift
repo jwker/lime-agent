@@ -26,140 +26,68 @@ struct SessionListView: View {
     }
 
     private var loadingView: some View {
-        VStack(spacing: 10) {
-            ProgressView()
-            Text("正在加载会话…")
-                .limeFont(13)
-                .foregroundStyle(LimeTheme.ink2)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("正在加载会话")
+        ProgressView("正在加载会话…")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func failedView(_ failure: LoadFailure) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .limeFont(15)
-                        .foregroundStyle(LimeTheme.danger)
-                        .padding(.top, 1)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(failure.message)
-                            .limeFont(14)
-                            .foregroundStyle(LimeTheme.ink)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let hint = failure.hint, !hint.isEmpty {
-                            Text(hint)
-                                .limeFont(12)
-                                .foregroundStyle(LimeTheme.ink2)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-                .accessibilityElement(children: .combine)
-
-                Button {
-                    home.launch { await model.load() }
-                } label: {
-                    Text("重试")
-                        .limeFont(14, weight: .semibold)
-                        .foregroundStyle(LimeTheme.accentForeground)
-                        .multilineTextAlignment(.center)
-                        .padding(.vertical, 6)
-                        .frame(maxWidth: .infinity)
-                        .frame(minHeight: 38)
-                }
-                .buttonStyle(.glassProminent)
-                .tint(LimeTheme.accent)
+        ContentUnavailableView {
+            Label("无法加载会话", systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(
+                [failure.message, failure.hint]
+                    .compactMap { $0 }
+                    .filter { !$0.isEmpty }
+                    .joined(separator: "\n")
+            )
+        } actions: {
+            Button("重试") {
+                home.launch { await model.load() }
             }
-            .padding(16)
-            .limeGlassCard(cornerRadius: 22)
-            .limeReadableWidth(LimeLayout.formMaxWidth)
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
+            .buttonStyle(.glassProminent)
+            .tint(LimeTheme.accent)
+            .accessibilityLabel("重试加载会话")
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var emptyView: some View {
         ScrollView {
-            VStack(spacing: 8) {
-                Image(systemName: "bubble.left.and.bubble.right")
-                    .limeFont(27, weight: .medium)
-                    .foregroundStyle(LimeTheme.ink2)
-                    .frame(width: 62, height: 62)
-                    .limeGlassCard(cornerRadius: 20)
-                    .padding(.bottom, 6)
-                    .accessibilityHidden(true)
-
-                Text("还没有会话")
-                    .limeFont(17, weight: .bold)
-                    .foregroundStyle(LimeTheme.ink)
-
+            ContentUnavailableView {
+                Label("还没有会话", systemImage: "bubble.left.and.bubble.right")
+            } description: {
                 Text("选择一个 Agent，开始第一段会话。会话会按时间保存在这里。")
-                    .limeFont(13)
-                    .foregroundStyle(LimeTheme.ink2)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(3)
-
-                Button {
+            } actions: {
+                Button("新建会话", systemImage: "plus") {
                     home.openAgentPicker()
-                } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "plus")
-                            .limeFont(14, weight: .semibold)
-                        Text("新建会话")
-                    }
-                    .limeFont(15, weight: .semibold)
-                    .foregroundStyle(LimeTheme.accentForeground)
-                    .padding(.vertical, 8)
-                    .frame(minHeight: 46)
-                    .padding(.horizontal, 18)
                 }
                 .buttonStyle(.glassProminent)
                 .tint(LimeTheme.accent)
-                .padding(.top, 10)
                 .accessibilityLabel("新建会话")
             }
-            .limeReadableWidth(560)
-            .padding(.horizontal, 34)
-            .padding(.top, 96)
-            .padding(.bottom, 120)
+            .containerRelativeFrame(.vertical)
         }
         .refreshable { await model.refresh() }
     }
 
     private func listView(_ groups: [SessionGroup]) -> some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(groups) { group in
-                    Text(group.title)
-                        .limeFont(12, weight: .semibold)
-                        .foregroundStyle(LimeTheme.ink2)
-                        .padding(.horizontal, 6)
-                        .padding(.top, 14)
-                        .padding(.bottom, 8)
-
-                    VStack(spacing: 0) {
-                        ForEach(Array(group.sessions.enumerated()), id: \.element.id) { index, session in
-                            if index > 0 {
-                                Divider()
-                                    .overlay(LimeTheme.line)
-                            }
-                            SessionRow(session: session) {
-                                home.openSession(session)
-                            }
+        List {
+            ForEach(Array(groups.enumerated()), id: \.element.id) { _, group in
+                Section {
+                    ForEach(group.sessions) { session in
+                        SessionRow(session: session) {
+                            home.openSession(session)
                         }
                     }
-                    .limeGlassCard(cornerRadius: 22)
+                } header: {
+                    if let title = group.title {
+                        Text(title)
+                    }
                 }
             }
-            .limeReadableWidth(840)
-            .padding(.horizontal, 16)
-            .padding(.top, 4)
-            .padding(.bottom, 24)
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
         .refreshable { await model.refresh() }
     }
 }
@@ -199,9 +127,8 @@ private struct SessionRow: View {
                     }
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
+            .padding(.vertical, 2)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

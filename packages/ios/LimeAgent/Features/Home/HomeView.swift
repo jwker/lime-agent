@@ -21,36 +21,64 @@ struct HomeView: View {
                         }
                     }
                     .navigationDestination(for: SessionsRoute.self) { route in
-                        switch route {
-                        case .chat(let agentId, let agentName, let sessionId):
-                            ChatView(
-                                agentId: agentId,
-                                agentName: agentName,
-                                sessionId: sessionId,
-                                connection: model.connection,
-                                sessionList: model.sessionList,
-                                onSelectSession: { targetSessionId in
-                                    model.switchChatSession(to: .chat(
-                                        agentId: agentId,
-                                        agentName: agentName,
-                                        sessionId: targetSessionId
-                                    ))
-                                },
-                                onOpenAgentDetail: {
-                                    model.showAgentDetail(
-                                        agentId: agentId,
-                                        agentName: agentName
-                                    )
-                                },
-                                onOpenFiles: {
-                                    model.showAgentFiles(
-                                        agentId: agentId,
-                                        agentName: agentName
-                                    )
-                                }
-                            )
-                            .id(route)
+                        Group {
+                            switch route {
+                            case .chat(let agentId, let agentName, let sessionId):
+                                ChatView(
+                                    agentId: agentId,
+                                    agentName: agentName,
+                                    sessionId: sessionId,
+                                    connection: model.connection,
+                                    sessionList: model.sessionList,
+                                    onSelectSession: { targetSessionId in
+                                        model.switchChatSession(to: .chat(
+                                            agentId: agentId,
+                                            agentName: agentName,
+                                            sessionId: targetSessionId
+                                        ))
+                                    },
+                                    onOpenAgentDetail: {
+                                        model.showAgentDetail(
+                                            agentId: agentId,
+                                            agentName: agentName
+                                        )
+                                    },
+                                    onOpenFiles: {
+                                        model.openSessionFiles(
+                                            agentId: agentId,
+                                            agentName: agentName
+                                        )
+                                    }
+                                )
+                                .id(route)
+                            case .detail(let agentId, let agentName):
+                                AgentDetailView(
+                                    agentId: agentId,
+                                    agentName: agentName,
+                                    home: model
+                                )
+                                .id(route)
+                            case .edit(let agentId):
+                                AgentFormView(mode: .edit(agentId: agentId), home: model)
+                                    .id(route)
+                            case .files(let agentId, let agentName):
+                                WorkspaceFilesView(
+                                    agentId: agentId,
+                                    agentName: agentName,
+                                    home: model
+                                )
+                                .id(route)
+                            case .file(let agentId, let agentName, let path):
+                                WorkspaceFilePreviewView(
+                                    agentId: agentId,
+                                    agentName: agentName,
+                                    path: path,
+                                    home: model
+                                )
+                                .id(route)
+                            }
                         }
+                        .toolbar(.hidden, for: .tabBar)
                     }
                 }
             }
@@ -77,36 +105,39 @@ struct HomeView: View {
                         }
                     }
                     .navigationDestination(for: AgentsRoute.self) { route in
-                        switch route {
-                        case .detail(let agentId, let agentName):
-                            AgentDetailView(
-                                agentId: agentId,
-                                agentName: agentName,
-                                home: model
-                            )
-                            .id(route)
-                        case .create:
-                            AgentFormView(mode: .create, home: model)
+                        Group {
+                            switch route {
+                            case .detail(let agentId, let agentName):
+                                AgentDetailView(
+                                    agentId: agentId,
+                                    agentName: agentName,
+                                    home: model
+                                )
                                 .id(route)
-                        case .edit(let agentId):
-                            AgentFormView(mode: .edit(agentId: agentId), home: model)
+                            case .create:
+                                AgentFormView(mode: .create, home: model)
+                                    .id(route)
+                            case .edit(let agentId):
+                                AgentFormView(mode: .edit(agentId: agentId), home: model)
+                                    .id(route)
+                            case .files(let agentId, let agentName):
+                                WorkspaceFilesView(
+                                    agentId: agentId,
+                                    agentName: agentName,
+                                    home: model
+                                )
                                 .id(route)
-                        case .files(let agentId, let agentName):
-                            WorkspaceFilesView(
-                                agentId: agentId,
-                                agentName: agentName,
-                                home: model
-                            )
-                            .id(route)
-                        case .file(let agentId, let agentName, let path):
-                            WorkspaceFilePreviewView(
-                                agentId: agentId,
-                                agentName: agentName,
-                                path: path,
-                                home: model
-                            )
-                            .id(route)
+                            case .file(let agentId, let agentName, let path):
+                                WorkspaceFilePreviewView(
+                                    agentId: agentId,
+                                    agentName: agentName,
+                                    path: path,
+                                    home: model
+                                )
+                                .id(route)
+                            }
                         }
+                        .toolbar(.hidden, for: .tabBar)
                     }
                 }
             }

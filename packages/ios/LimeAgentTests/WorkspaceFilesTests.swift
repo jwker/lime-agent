@@ -409,13 +409,34 @@ struct WorkspaceFilesTests {
         ))
 
         home.selectedTab = .sessions
-        home.agentsPath = [.detail(agentId: "demo", agentName: "演示 Agent")]
-        home.showAgentFiles(agentId: "demo", agentName: "演示 Agent")
-        #expect(home.selectedTab == .agents)
-        #expect(home.agentsPath == [
-            .detail(agentId: "demo", agentName: "演示 Agent"),
+        home.sessionsPath = [.chat(agentId: "demo", agentName: "演示 Agent", sessionId: "s1")]
+        home.openSessionFiles(agentId: "demo", agentName: "演示 Agent")
+        #expect(home.selectedTab == .sessions)
+        #expect(home.sessionsPath == [
+            .chat(agentId: "demo", agentName: "演示 Agent", sessionId: "s1"),
             .files(agentId: "demo", agentName: "演示 Agent"),
         ])
+        #expect(home.agentsPath.count == 3)
+
+        home.openWorkspaceFile(agentId: "demo", agentName: "演示 Agent", path: "docs/guide.md")
+        #expect(home.sessionsPath.last == .file(
+            agentId: "demo",
+            agentName: "演示 Agent",
+            path: "docs/guide.md"
+        ))
+
+        home.selectedTab = .sessions
+        home.sessionsPath = [
+            .chat(agentId: "demo", agentName: "演示 Agent", sessionId: "s1"),
+            .detail(agentId: "demo", agentName: "演示 Agent"),
+        ]
+        home.openAgentFiles(agentId: "demo", agentName: "演示 Agent")
+        #expect(home.selectedTab == .sessions)
+        #expect(home.sessionsPath.last == .files(
+            agentId: "demo",
+            agentName: "演示 Agent"
+        ))
+        #expect(home.agentsPath.count == 3)
     }
 
     // MARK: - File metadata and image preview

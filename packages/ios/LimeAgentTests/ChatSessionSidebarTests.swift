@@ -282,7 +282,7 @@ struct ChatSessionSidebarTests {
         )])
     }
 
-    @Test func chatMenuOpensAgentDetailOnAgentsTabAndKeepsSessionsPath() async throws {
+    @Test func chatMenuOpensAgentDetailOnSessionsStack() async throws {
         let server = StubServer(json: #"{"sessions":[]}"#)
         let app = makeApp(server: server)
         let home = try #require(app.home)
@@ -296,14 +296,13 @@ struct ChatSessionSidebarTests {
 
         home.showAgentDetail(agentId: "coder", agentName: "代码助手")
 
-        #expect(home.selectedTab == .agents)
+        #expect(home.selectedTab == .sessions)
         #expect(home.agentsPath == [
+            .detail(agentId: "writer", agentName: "文档编辑"),
+        ])
+        #expect(home.sessionsPath == [
+            .chat(agentId: "coder", agentName: "代码助手", sessionId: "s1"),
             .detail(agentId: "coder", agentName: "代码助手"),
         ])
-        #expect(home.sessionsPath == [.chat(
-            agentId: "coder",
-            agentName: "代码助手",
-            sessionId: "s1"
-        )])
     }
 }

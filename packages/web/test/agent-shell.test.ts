@@ -229,7 +229,7 @@ describe("Agent 管理页壳", () => {
     expect(menu.exists()).toBe(true);
     expect(
       menu.findAll('[role="menuitem"]').map((item) => item.text()),
-    ).toEqual(["会话", "Agent 管理", "退出登录"]);
+    ).toEqual(["会话", "Agent 管理", "背景", "退出登录"]);
     expect(menu.text()).not.toContain("新建 Agent");
   });
 

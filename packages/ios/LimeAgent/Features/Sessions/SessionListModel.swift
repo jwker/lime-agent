@@ -18,12 +18,12 @@ struct SessionGroup: Equatable, Identifiable {
 
     var id: Kind { kind }
 
-    var title: String {
+    var title: String? {
         switch kind {
         case .running:
             return "进行中"
         case .recent:
-            return "最近"
+            return nil
         }
     }
 }
