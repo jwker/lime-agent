@@ -27,6 +27,7 @@ targets:
         INFOPLIST_FILE: LimeAgent/Info.plist
         MARKETING_VERSION: 1.0.0
         CURRENT_PROJECT_VERSION: 1
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   LimeAgentTests:
     type: bundle.unit-test
     platform: iOS

@@ -48,6 +48,7 @@
 		6322898A938C7C4456DB88DA /* SessionShellTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70C5674C8B4C80609FA63A7 /* SessionShellTests.swift */; };
 		63F55F33631ED1A754AB402E /* RelativeTime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59E1F2CC2F06937C6EEDEBEB /* RelativeTime.swift */; };
 		660A875CEA19AD7E196CC2A8 /* AppVersionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84CA12249F6E67E8A05877F9 /* AppVersionTests.swift */; };
+		6814C0C8B8245861DD26B833 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F1A67DFFAE48E6F1FDA7EA0D /* Assets.xcassets */; };
 		68D2E889890FC0C0017D04E3 /* AgentsListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A64CE9E52071B46CE87BB0D0 /* AgentsListView.swift */; };
 		691C04E509D6A69F05AA4096 /* MarkdownModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA4B0D2A8A50EEB253E40318 /* MarkdownModels.swift */; };
 		6BE87A583BB76775BA4C74BC /* LimeClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E3283E3228661C4C80D57C4 /* LimeClient.swift */; };
@@ -203,6 +204,7 @@
 		E5E97D97A33965F1C2CA3411 /* ChatComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatComposerView.swift; sourceTree = "<group>"; };
 		EC973EAD8BE26544DCED9EF9 /* ChatRecoveryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatRecoveryTests.swift; sourceTree = "<group>"; };
 		EE2644F35260471BED378AA2 /* LoginModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginModelTests.swift; sourceTree = "<group>"; };
+		F1A67DFFAE48E6F1FDA7EA0D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F2D96865F1D632939A68B858 /* LoginModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginModel.swift; sourceTree = "<group>"; };
 		F373557FB157DC6EB011EF2B /* AgentPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentPickerView.swift; sourceTree = "<group>"; };
 		F5C5B7F9CE642B01E499FC08 /* ConnectionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionModel.swift; sourceTree = "<group>"; };
@@ -292,6 +294,7 @@
 		6DE8045B938F5C9B2978CBF3 /* LimeAgent */ = {
 			isa = PBXGroup;
 			children = (
+				F1A67DFFAE48E6F1FDA7EA0D /* Assets.xcassets */,
 				3C0E67E3ECFC8093B5BCE8BE /* Info.plist */,
 				445A62EF08B024C0CF294688 /* LimeAgentApp.swift */,
 				C956C0E6C29C13333BA35B74 /* App */,
@@ -471,6 +474,7 @@
 			buildConfigurationList = 8468364E934F3BE82DB44F50 /* Build configuration list for PBXNativeTarget "LimeAgent" */;
 			buildPhases = (
 				923263569F6E129866AD5476 /* Sources */,
+				6DB5AEDC149457A92A7142DD /* Resources */,
 			);
 			buildRules = (
 			);
@@ -521,6 +525,17 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		6DB5AEDC149457A92A7142DD /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6814C0C8B8245861DD26B833 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		0F6C29B57E6620540203C0FB /* Sources */ = {
