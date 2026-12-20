@@ -32,8 +32,9 @@ function sessionLines(input: {
   timestamp: string;
   cwd: string;
   text: string;
+  name?: string;
 }): string {
-  const lines = [
+  const lines: unknown[] = [
     {
       type: "session",
       version: 3,
@@ -53,6 +54,15 @@ function sessionLines(input: {
       },
     },
   ];
+  if (input.name !== undefined) {
+    lines.push({
+      type: "session_info",
+      id: "info",
+      parentId: "u1",
+      timestamp: input.timestamp,
+      name: input.name,
+    });
+  }
   return lines.map((line) => JSON.stringify(line)).join("\n") + "\n";
 }
 
@@ -80,6 +90,7 @@ async function writeSession(
     timestamp: string;
     cwd: string;
     text: string;
+    name?: string;
   },
 ): Promise<void> {
   await writeFile(
@@ -127,6 +138,7 @@ describe("跨 Agent 会话列表接口", () => {
       timestamp: "2026-12-15T09:00:00.000Z",
       cwd: alpha.workspace,
       text: "Alpha 第二条",
+      name: "Alpha 自定义",
     });
     await writeSession(alpha.sessionsRoot, {
       id: "a0",
@@ -183,6 +195,7 @@ describe("跨 Agent 会话列表接口", () => {
         {
           id: "b-new",
           name: "Beta 最新",
+          nameSource: "default",
           createdAt: "2026-12-16T10:00:00.000Z",
           running: false,
           agent: { id: "beta", name: "Beta 助手" },
@@ -190,13 +203,15 @@ describe("跨 Agent 会话列表接口", () => {
         {
           id: "a0",
           name: "Alpha 第一条",
+          nameSource: "default",
           createdAt: "2026-12-15T09:00:00.000Z",
           running: false,
           agent: { id: "alpha", name: "Alpha 助手" },
         },
         {
           id: "a1",
-          name: "Alpha 第二条",
+          name: "Alpha 自定义",
+          nameSource: "custom",
           createdAt: "2026-12-15T09:00:00.000Z",
           running: false,
           agent: { id: "alpha", name: "Alpha 助手" },
@@ -204,6 +219,7 @@ describe("跨 Agent 会话列表接口", () => {
         {
           id: "b1",
           name: "Beta 同时",
+          nameSource: "default",
           createdAt: "2026-12-15T09:00:00.000Z",
           running: false,
           agent: { id: "beta", name: "Beta 助手" },
@@ -211,6 +227,7 @@ describe("跨 Agent 会话列表接口", () => {
         {
           id: "a-old",
           name: "Alpha 较早",
+          nameSource: "default",
           createdAt: "2026-12-14T08:00:00.000Z",
           running: false,
           agent: { id: "alpha", name: "Alpha 助手" },
@@ -223,6 +240,7 @@ describe("跨 Agent 会话列表接口", () => {
         "createdAt",
         "id",
         "name",
+        "nameSource",
         "running",
       ]);
       expect(Object.keys(session.agent as object).sort()).toEqual([

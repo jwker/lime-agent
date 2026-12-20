@@ -78,9 +78,54 @@ describe("parseSessionFile", () => {
     expect(await parseSessionFile(path)).toEqual({
       id: "agent-demo",
       name: "最终名称",
+      nameSource: "custom",
       createdAt: HEADER.timestamp,
       cwd: "",
       path,
+    });
+  });
+
+  it("最后一条 session_info 为空或纯空白时清除自定义名称并恢复默认", async () => {
+    const temp = await createTempRoot();
+    const path = join(temp.root, "cleared.jsonl");
+    await writeSession(path, [
+      HEADER,
+      {
+        type: "message",
+        message: { role: "user", content: "默认名称来源" },
+      },
+      { type: "session_info", name: "自定义名称" },
+      { type: "session_info", name: "" },
+    ]);
+
+    expect(await parseSessionFile(path)).toMatchObject({
+      name: "默认名称来源",
+      nameSource: "default",
+    });
+
+    await writeSession(path, [
+      HEADER,
+      {
+        type: "message",
+        message: { role: "user", content: "默认名称来源" },
+      },
+      { type: "session_info", name: "自定义名称" },
+      { type: "session_info", name: " \n\t " },
+    ]);
+    expect(await parseSessionFile(path)).toMatchObject({
+      name: "默认名称来源",
+      nameSource: "default",
+    });
+  });
+
+  it("没有自定义名称时回退到文件名且 nameSource 为 default", async () => {
+    const temp = await createTempRoot();
+    const path = join(temp.root, "fallback-session.jsonl");
+    await writeSession(path, [HEADER]);
+
+    expect(await parseSessionFile(path)).toMatchObject({
+      name: "fallback-session",
+      nameSource: "default",
     });
   });
 

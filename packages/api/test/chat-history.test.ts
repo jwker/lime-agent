@@ -136,12 +136,14 @@ describe("对话会话列表接口", () => {
         {
           id: "newer",
           name: "最新的消息",
+          nameSource: "default",
           createdAt: "2026-12-15T09:30:00.000Z",
           running: false,
         },
         {
           id: "older",
           name: "较早的消息",
+          nameSource: "default",
           createdAt: "2026-12-14T08:00:00.000Z",
           running: false,
         },
@@ -155,6 +157,7 @@ describe("对话会话列表接口", () => {
         "createdAt",
         "id",
         "name",
+        "nameSource",
         "running",
       ]);
     }

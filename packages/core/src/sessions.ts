@@ -9,9 +9,12 @@ import { localTimestamp, sessionsDir, workspaceDir } from "./paths.js";
 const SESSION_ID_RE = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 const NAME_MAX_LENGTH = 80;
 
+export type SessionNameSource = "custom" | "default";
+
 export interface SessionSummary {
   id: string;
   name?: string;
+  nameSource: SessionNameSource;
   createdAt: string;
   cwd: string;
   path: string;
@@ -189,11 +192,9 @@ export async function parseSessionFile(
       continue;
     }
 
-    if (record.type === "session_info" && typeof record.name === "string") {
-      const name = record.name.trim();
-      if (name.length > 0) {
-        infoName = name;
-      }
+    if (record.type === "session_info") {
+      const name = typeof record.name === "string" ? record.name.trim() : "";
+      infoName = name.length > 0 ? name : undefined;
       continue;
     }
 
@@ -213,6 +214,7 @@ export async function parseSessionFile(
   return {
     id: header.id,
     name: infoName ?? firstUserText ?? fallbackName(path),
+    nameSource: infoName === undefined ? "default" : "custom",
     createdAt: header.timestamp,
     cwd: typeof header.cwd === "string" ? header.cwd : "",
     path,

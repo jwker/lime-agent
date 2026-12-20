@@ -1,4 +1,4 @@
-import { mkdir, realpath, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -8,9 +8,11 @@ import {
   normalizeHistoryLimit,
   paginateHistory,
   readChatHistory,
+  renameChatSession,
   resolveChatSession,
 } from "../src/chat/history.js";
 import { PiSdkDriver } from "../src/chat/pi-sdk-driver.js";
+import { loadPiSdk } from "../src/chat/pi-sdk.js";
 import type { ChatDriver, DisplayItem } from "../src/chat/types.js";
 import { createAgent } from "../src/create.js";
 import { sessionsDir, workspaceDir } from "../src/paths.js";
@@ -175,12 +177,14 @@ describe("listChatSessions", () => {
       {
         id: "newer",
         name: "命名会话",
+        nameSource: "custom",
         createdAt: "2026-12-15T10:00:00.000Z",
         running: false,
       },
       {
         id: "older",
         name: "较早会话",
+        nameSource: "default",
         createdAt: "2026-12-14T10:00:00.000Z",
         running: false,
       },
@@ -190,6 +194,7 @@ describe("listChatSessions", () => {
         "createdAt",
         "id",
         "name",
+        "nameSource",
         "running",
       ]);
     }
@@ -872,6 +877,205 @@ describe("PiSdkDriver 历史读取", () => {
         text: "新分支回答",
         createdAt: timestamp,
       },
+    ]);
+  });
+});
+
+describe("renameChatSession", () => {
+  const TIMESTAMP = "2026-12-16T10:00:00.000Z";
+
+  async function setupSession() {
+    const temp = await setupAgent();
+    const workspace = await realpath(workspaceDir(temp.ctx, "demo"));
+    const root = sessionsDir(temp.ctx, "demo");
+    await mkdir(root, { recursive: true });
+    const path = join(root, "target.jsonl");
+    await writeSessionFile(path, {
+      id: "target",
+      timestamp: TIMESTAMP,
+      cwd: workspace,
+      userText: "默认会话名称",
+      assistantText: "默认回复",
+    });
+    return { ...temp, workspace, root, path };
+  }
+
+  async function fileLines(path: string): Promise<Record<string, unknown>[]> {
+    const content = await readFile(path, "utf8");
+    return content
+      .split("\n")
+      .filter((line) => line.trim().length > 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+  }
+
+  it("追加 session_info 保存规范化后的自定义名称，忽略空名称记录", async () => {
+    const { ctx, workspace, root, path } = await setupSession();
+    const before = await fileLines(path);
+
+    const summary = await renameChatSession({
+      ctx,
+      agentId: "demo",
+      sessionId: "target",
+      name: "  我的\n\n会话\t\t名称  ",
+    });
+
+    expect(summary).toEqual({
+      id: "target",
+      name: "我的 会话 名称",
+      nameSource: "custom",
+      createdAt: TIMESTAMP,
+      running: false,
+    });
+    const after = await fileLines(path);
+    expect(after.slice(0, before.length)).toEqual(before);
+    expect(after.at(-1)).toMatchObject({
+      type: "session_info",
+      name: "我的 会话 名称",
+    });
+
+    const sdk = await loadPiSdk();
+    const manager = sdk.SessionManager.open(path, root, workspace);
+    expect(manager.getSessionName()).toBe("我的 会话 名称");
+
+    const listed = await listChatSessions(ctx, "demo");
+    expect(listed[0]).toMatchObject({
+      id: "target",
+      name: "我的 会话 名称",
+      nameSource: "custom",
+    });
+
+    await renameChatSession({
+      ctx,
+      agentId: "demo",
+      sessionId: "target",
+      name: "第二次名称",
+    });
+    expect((await listChatSessions(ctx, "demo"))[0]).toMatchObject({
+      name: "第二次名称",
+      nameSource: "custom",
+    });
+  });
+
+  it("name 为 null 时追加空名称恢复默认名称", async () => {
+    const { ctx, workspace, root, path } = await setupSession();
+    await renameChatSession({
+      ctx,
+      agentId: "demo",
+      sessionId: "target",
+      name: "临时名称",
+    });
+
+    const summary = await renameChatSession({
+      ctx,
+      agentId: "demo",
+      sessionId: "target",
+      name: null,
+    });
+
+    expect(summary).toEqual({
+      id: "target",
+      name: "默认会话名称",
+      nameSource: "default",
+      createdAt: TIMESTAMP,
+      running: false,
+    });
+    expect((await fileLines(path)).at(-1)).toMatchObject({
+      type: "session_info",
+      name: "",
+    });
+    const sdk = await loadPiSdk();
+    expect(
+      sdk.SessionManager.open(path, root, workspace).getSessionName(),
+    ).toBeUndefined();
+    expect((await listChatSessions(ctx, "demo"))[0]).toMatchObject({
+      name: "默认会话名称",
+      nameSource: "default",
+    });
+  });
+
+  it("按 Unicode 码点校验 1 到 80 个字符", async () => {
+    const { ctx, path } = await setupSession();
+    const emoji80 = "🐻".repeat(80);
+    expect(emoji80.length).toBe(160);
+
+    const accepted = await renameChatSession({
+      ctx,
+      agentId: "demo",
+      sessionId: "target",
+      name: emoji80,
+    });
+    expect(accepted.name).toBe(emoji80);
+    expect(accepted.nameSource).toBe("custom");
+
+    for (const invalid of ["", "   \n\t ", "x".repeat(81), "🐻".repeat(81)]) {
+      await expect(
+        renameChatSession({
+          ctx,
+          agentId: "demo",
+          sessionId: "target",
+          name: invalid,
+        }),
+      ).rejects.toMatchObject({ code: "INVALID_SESSION_NAME" });
+    }
+    expect((await listChatSessions(ctx, "demo"))[0]?.name).toBe(emoji80);
+    expect(await readFile(path, "utf8")).toContain(emoji80);
+  });
+
+  it("校验会话 id、会话存在性与 Agent 存在性", async () => {
+    const { ctx } = await setupSession();
+
+    await expect(
+      renameChatSession({
+        ctx,
+        agentId: "demo",
+        sessionId: "../escape",
+        name: "名称",
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_SESSION_ID" });
+
+    await expect(
+      renameChatSession({
+        ctx,
+        agentId: "demo",
+        sessionId: "missing",
+        name: "名称",
+      }),
+    ).rejects.toMatchObject({ code: "CHAT_SESSION_NOT_FOUND" });
+
+    await expect(
+      renameChatSession({
+        ctx,
+        agentId: "missing",
+        sessionId: "target",
+        name: "名称",
+      }),
+    ).rejects.toMatchObject({ code: "AGENT_NOT_FOUND" });
+  });
+
+  it("运行中的会话改名后仍返回 running 且可读取历史", async () => {
+    const { ctx } = await setupSession();
+
+    const summary = await renameChatSession({
+      ctx,
+      agentId: "demo",
+      sessionId: "target",
+      name: "运行中改名",
+      isRunning: (agentId, sessionId) =>
+        agentId === "demo" && sessionId === "target",
+    });
+    expect(summary.running).toBe(true);
+
+    const history = await readChatHistory({
+      ctx,
+      agentId: "demo",
+      sessionId: "target",
+      driver: new PiSdkDriver(),
+      isRunning: () => true,
+    });
+    expect(history.running).toBe(true);
+    expect(history.items.map((entry) => entry.type)).toEqual([
+      "user_message",
+      "assistant_message",
     ]);
   });
 });

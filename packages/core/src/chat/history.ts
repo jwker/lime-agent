@@ -1,21 +1,27 @@
 import { loadAgent, type AgentConfig } from "../config.js";
 import type { CoreContext } from "../context.js";
 import { listAgents } from "../create.js";
-import { LimeError } from "../errors.js";
+import { LimeError, errorMessage } from "../errors.js";
 import { resolveRunContext, type ResolvedRunContext } from "../run-context.js";
 import {
   listSessions,
+  parseSessionFile,
   validateSessionId,
+  type SessionNameSource,
   type SessionSummary,
 } from "../sessions.js";
+import { loadPiSdk } from "./pi-sdk.js";
+import { sanitizeChatErrorMessage } from "./sanitize.js";
 import type { ChatDriver, DisplayItem, HistoryPage } from "./types.js";
 
 export const DEFAULT_HISTORY_LIMIT = 50;
 export const MAX_HISTORY_LIMIT = 100;
+export const SESSION_NAME_MAX_LENGTH = 80;
 
 export interface ChatSessionSummary {
   id: string;
   name: string;
+  nameSource: SessionNameSource;
   createdAt: string;
   running: boolean;
 }
@@ -45,12 +51,101 @@ export async function listChatSessions(
 ): Promise<ChatSessionSummary[]> {
   const { workspace } = await resolveChatWorkspace(ctx, agentId);
   const sessions = await listSessions(ctx, agentId, { cwd: workspace });
-  return sessions.map((session) => ({
+  return sessions.map((session) =>
+    toChatSessionSummary(
+      session,
+      options.isRunning?.(agentId, session.id) ?? false,
+    ),
+  );
+}
+
+function toChatSessionSummary(
+  session: SessionSummary,
+  running: boolean,
+): ChatSessionSummary {
+  return {
     id: session.id,
     name: session.name ?? session.id,
+    nameSource: session.nameSource,
     createdAt: session.createdAt,
-    running: options.isRunning?.(agentId, session.id) ?? false,
-  }));
+    running,
+  };
+}
+
+export function normalizeSessionName(raw: string): string {
+  const normalized = raw.replace(/\s+/gu, " ").trim();
+  const length = [...normalized].length;
+  if (length === 0) {
+    throw new LimeError("会话名称不能为空。", {
+      code: "INVALID_SESSION_NAME",
+      hint: "会话名称去除首尾空白后至少需要 1 个字符，最多 80 个字符。",
+    });
+  }
+  if (length > SESSION_NAME_MAX_LENGTH) {
+    throw new LimeError(
+      `会话名称过长：最多 ${SESSION_NAME_MAX_LENGTH} 个字符。`,
+      {
+        code: "INVALID_SESSION_NAME",
+        hint: `请将会话名称缩短到 ${SESSION_NAME_MAX_LENGTH} 个字符以内。`,
+      },
+    );
+  }
+  return normalized;
+}
+
+export interface RenameChatSessionInput {
+  ctx: CoreContext;
+  agentId: string;
+  sessionId: string;
+  name: string | null;
+  isRunning?: (agentId: string, sessionId: string) => boolean;
+}
+
+export async function renameChatSession(
+  input: RenameChatSessionInput,
+): Promise<ChatSessionSummary> {
+  const normalized = input.name === null ? null : normalizeSessionName(input.name);
+  const resolved = await resolveChatSession(
+    input.ctx,
+    input.agentId,
+    input.sessionId,
+  );
+  try {
+    const sdk = await loadPiSdk();
+    const manager = sdk.SessionManager.open(
+      resolved.sessionPath,
+      resolved.sessionDir,
+      resolved.workspace,
+    );
+    manager.appendSessionInfo(normalized ?? "");
+  } catch (error) {
+    throw new LimeError(
+      `保存会话名称失败：${sanitizeChatErrorMessage(errorMessage(error), {
+        paths: [
+          resolved.sessionPath,
+          resolved.sessionDir,
+          resolved.workspace,
+        ],
+        env: process.env,
+      })}`,
+      {
+        code: "RENAME_CHAT_SESSION_FAILED",
+        hint: "检查会话文件是否可写且完整。",
+        cause: error,
+      },
+    );
+  }
+  const updated = await parseSessionFile(resolved.sessionPath);
+  if (updated === undefined) {
+    throw new LimeError("保存会话名称后无法重新读取会话。", {
+      code: "RENAME_CHAT_SESSION_FAILED",
+      hint: "检查会话文件是否完整且可读。",
+    });
+  }
+  return toChatSessionSummary(
+    updated,
+    input.isRunning?.(input.agentId, input.sessionId) ?? false,
+  );
 }
 
 export async function listAllChatSessions(
