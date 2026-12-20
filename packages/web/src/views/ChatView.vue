@@ -44,6 +44,7 @@ const {
   currentSessionId,
   retryableErrorIds,
   loadSessions,
+  renameSession,
   loadHistory,
   loadEarlier,
   clearHistory,
@@ -224,6 +225,7 @@ onUnmounted(() => {
           :sessions="sessions"
           :status="sessionsStatus"
           :error="sessionsError"
+          :rename-session="renameSession"
           @new-session="startNewSession"
           @select="openSession"
           @retry="loadSessions()"

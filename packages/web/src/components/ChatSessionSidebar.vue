@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import type { ChatLoadStatus, ChatSessionSummary } from "../api/chat-types.js";
-import type { ErrorDescription } from "../api/errors.js";
+import { computed, nextTick, ref } from "vue";
+import type {
+  ChatLoadStatus,
+  ChatSessionSummary,
+} from "../api/chat-types.js";
+import { describeError, type ErrorDescription } from "../api/errors.js";
 import { agentFilesPath } from "../lib/agent-paths.js";
 import AppMoreMenu from "./AppMoreMenu.vue";
 
@@ -13,6 +16,10 @@ const props = withDefaults(
     status: ChatLoadStatus;
     error: ErrorDescription | null;
     pickingAgent?: boolean;
+    renameSession: (
+      session: ChatSessionSummary,
+      name: string | null,
+    ) => Promise<ChatSessionSummary>;
   }>(),
   {
     pickingAgent: false,
@@ -25,15 +32,149 @@ defineEmits<{
   retry: [];
 }>();
 
+const SESSION_NAME_MAX_LENGTH = 80;
+
 const filesHref = computed(() =>
   props.currentAgentId === null || props.currentAgentId.length === 0
     ? null
     : agentFilesPath(props.currentAgentId),
 );
+
+const editingKey = ref<string | null>(null);
+const draftName = ref("");
+const saveError = ref<string | null>(null);
+const saving = ref(false);
+const rootRef = ref<HTMLElement | null>(null);
+
+function sessionKey(session: ChatSessionSummary): string {
+  return `${session.agent.id}:${session.id}`;
+}
+
+const editingSession = computed<ChatSessionSummary | null>(() => {
+  if (editingKey.value === null) return null;
+  return (
+    props.sessions.find((session) => sessionKey(session) === editingKey.value) ??
+    null
+  );
+});
+
+const normalizedDraft = computed(() =>
+  draftName.value.replace(/\s+/gu, " ").trim(),
+);
+const draftLength = computed(() => [...normalizedDraft.value].length);
+const validationMessage = computed<string | null>(() => {
+  if (draftLength.value === 0) return "会话名称不能为空。";
+  if (draftLength.value > SESSION_NAME_MAX_LENGTH) {
+    return `会话名称不能超过 ${SESSION_NAME_MAX_LENGTH} 个字符。`;
+  }
+  return null;
+});
+const isUnchanged = computed(
+  () =>
+    editingSession.value !== null &&
+    normalizedDraft.value === editingSession.value.name,
+);
+const canSave = computed(
+  () =>
+    validationMessage.value === null &&
+    !isUnchanged.value &&
+    !saving.value,
+);
+
+function startEdit(session: ChatSessionSummary): void {
+  if (session.id.length === 0 || saving.value) return;
+  editingKey.value = sessionKey(session);
+  draftName.value = session.name;
+  saveError.value = null;
+  void nextTick(() => {
+    const input = rootRef.value?.querySelector<HTMLInputElement>(
+      "[data-session-name-input]",
+    );
+    input?.focus();
+    input?.select();
+  });
+}
+
+function closeEdit(): void {
+  editingKey.value = null;
+  draftName.value = "";
+  saveError.value = null;
+}
+
+function cancelEdit(): void {
+  if (saving.value) return;
+  closeEdit();
+}
+
+function describeRenameError(caught: unknown): string {
+  const description = describeError(caught, "保存会话名称失败。");
+  return description.hint === undefined
+    ? description.message
+    : `${description.message} ${description.hint}`;
+}
+
+async function saveEdit(): Promise<void> {
+  const session = editingSession.value;
+  if (session === null || saving.value) return;
+  if (validationMessage.value !== null || isUnchanged.value) return;
+  saving.value = true;
+  saveError.value = null;
+  try {
+    await props.renameSession(session, normalizedDraft.value);
+    closeEdit();
+  } catch (caught) {
+    saveError.value = describeRenameError(caught);
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function restoreDefault(): Promise<void> {
+  const session = editingSession.value;
+  if (session === null || saving.value) return;
+  saving.value = true;
+  saveError.value = null;
+  try {
+    await props.renameSession(session, null);
+    closeEdit();
+  } catch (caught) {
+    saveError.value = describeRenameError(caught);
+  } finally {
+    saving.value = false;
+  }
+}
+
+function handleInputBlur(event: FocusEvent): void {
+  const related = event.relatedTarget;
+  const editRoot =
+    event.currentTarget instanceof HTMLElement
+      ? event.currentTarget.closest(".chat-session-edit")
+      : null;
+  if (
+    related instanceof Node &&
+    editRoot !== null &&
+    editRoot.contains(related)
+  ) {
+    return;
+  }
+  void saveEdit();
+}
+
+function handleInputKeydown(event: KeyboardEvent): void {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    cancelEdit();
+    return;
+  }
+  if (event.key !== "Enter") return;
+  if (event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  void saveEdit();
+}
 </script>
 
 <template>
-  <div class="chat-sidebar-inner">
+  <div ref="rootRef" class="chat-sidebar-inner">
     <div class="sidebar-head chat-sidebar-head">
       <h1 class="sidebar-title">Lime Agent</h1>
     </div>
@@ -96,35 +237,135 @@ const filesHref = computed(() =>
         </div>
 
         <ul v-else class="chat-session-items">
-          <li v-for="session in sessions" :key="`${session.agent.id}:${session.id}`">
-            <button
-              class="chat-session-item"
-              :class="{
-                'is-active':
-                  session.agent.id === currentAgentId &&
-                  session.id === currentSessionId,
-              }"
-              type="button"
-              :data-session-id="session.id"
-              :data-session-agent-id="session.agent.id"
-              @click="$emit('select', session)"
+          <li
+            v-for="session in sessions"
+            :key="sessionKey(session)"
+            class="chat-session-row"
+            :class="{
+              'is-editing': editingKey === sessionKey(session),
+            }"
+          >
+            <div
+              v-if="editingKey === sessionKey(session)"
+              class="chat-session-edit"
+              data-session-rename-editor
             >
-              <span class="chat-session-name">{{ session.name }}</span>
-              <span class="chat-session-meta">
-                <span class="chat-session-agent">{{ session.agent.name }}</span>
-                <span
-                  v-if="session.running"
-                  class="chat-session-running"
-                  data-session-running
+              <input
+                v-model="draftName"
+                class="chat-session-edit-input"
+                type="text"
+                aria-label="会话名称"
+                :aria-invalid="validationMessage !== null"
+                data-session-name-input
+                @input="saveError = null"
+                @keydown="handleInputKeydown"
+                @blur="handleInputBlur"
+              />
+              <p
+                v-if="saveError"
+                class="chat-session-edit-error"
+                role="alert"
+                data-session-name-error
+              >
+                {{ saveError }}
+              </p>
+              <p
+                v-else-if="validationMessage"
+                class="chat-session-edit-error"
+                role="alert"
+                data-session-name-error
+              >
+                {{ validationMessage }}
+              </p>
+              <div class="chat-session-edit-actions">
+                <button
+                  class="chat-session-edit-btn is-primary"
+                  type="button"
+                  data-save-session-name
+                  :disabled="!canSave"
+                  @mousedown.prevent
+                  @click="saveEdit"
                 >
+                  保存
+                </button>
+                <button
+                  class="chat-session-edit-btn"
+                  type="button"
+                  data-cancel-session-rename
+                  :disabled="saving"
+                  @mousedown.prevent
+                  @click="cancelEdit"
+                >
+                  取消
+                </button>
+                <button
+                  v-if="session.nameSource === 'custom'"
+                  class="chat-session-edit-btn is-secondary"
+                  type="button"
+                  data-restore-session-name
+                  :disabled="saving"
+                  @mousedown.prevent
+                  @click="restoreDefault"
+                >
+                  恢复默认名称
+                </button>
+              </div>
+            </div>
+
+            <template v-else>
+              <button
+                class="chat-session-item"
+                :class="{
+                  'is-active':
+                    session.agent.id === currentAgentId &&
+                    session.id === currentSessionId,
+                }"
+                type="button"
+                :data-session-id="session.id"
+                :data-session-agent-id="session.agent.id"
+                @click="$emit('select', session)"
+              >
+                <span class="chat-session-name">{{ session.name }}</span>
+                <span class="chat-session-meta">
+                  <span class="chat-session-agent">{{ session.agent.name }}</span>
                   <span
-                    class="chat-session-running-dot"
-                    aria-hidden="true"
-                  ></span>
-                  运行中
+                    v-if="session.running"
+                    class="chat-session-running"
+                    data-session-running
+                  >
+                    <span
+                      class="chat-session-running-dot"
+                      aria-hidden="true"
+                    ></span>
+                    运行中
+                  </span>
                 </span>
-              </span>
-            </button>
+              </button>
+              <button
+                v-if="session.id.length > 0"
+                class="chat-session-rename"
+                type="button"
+                :aria-label="`重命名会话：${session.name}`"
+                title="重命名会话"
+                :disabled="saving"
+                data-rename-session
+                @click="startEdit(session)"
+              >
+                <svg
+                  viewBox="0 0 16 16"
+                  width="14"
+                  height="14"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="square"
+                  aria-hidden="true"
+                >
+                  <path d="M10.5 2.5l3 3-7.5 7.5H3v-3z" />
+                  <path d="M9 4l3 3" />
+                </svg>
+              </button>
+            </template>
           </li>
         </ul>
       </template>

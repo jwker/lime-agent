@@ -4905,6 +4905,142 @@ kbd {
   gap: 4px;
 }
 
+.chat-session-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.chat-session-row .chat-session-item {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+.chat-session-rename {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+.chat-session-rename:hover {
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+
+.chat-session-rename:hover:not(:disabled) {
+  background: var(--surface-soft);
+  color: var(--ink);
+}
+
+.chat-session-rename:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.chat-session-rename:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  color: var(--ink);
+}
+
+.chat-session-edit {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface-soft);
+}
+
+.chat-session-edit-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.chat-session-edit-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.chat-session-edit-input[aria-invalid="true"] {
+  border-color: var(--red-fg);
+}
+
+.chat-session-edit-error {
+  margin: 0;
+  color: var(--red-fg);
+  font-size: 11.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.chat-session-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chat-session-edit-btn {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+.chat-session-edit-btn:hover:not(:disabled) {
+  background: var(--surface-3);
+  color: var(--ink);
+}
+
+.chat-session-edit-btn:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.chat-session-edit-btn.is-primary {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.chat-session-edit-btn.is-secondary {
+  background: transparent;
+  color: var(--ink-3);
+}
+
+.chat-session-edit-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .chat-session-item {
   display: flex;
   flex-direction: column;

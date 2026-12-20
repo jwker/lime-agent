@@ -12,6 +12,8 @@ import type {
   ChatSessionSummary,
   ChatSessionsResponse,
   DisplayItem,
+  RenameChatSessionResponse,
+  SessionNameSource,
 } from "../api/chat-types.js";
 
 export const RUNNING_POLL_INTERVAL_MS = 1000;
@@ -22,6 +24,23 @@ export interface SendMessageOptions {
 
 function chatHistoryPath(agentId: string, sessionId: string): string {
   return `/api/agents/${encodeURIComponent(agentId)}/chat/sessions/${encodeURIComponent(sessionId)}/messages`;
+}
+
+function normalizeNameSource(value: unknown): SessionNameSource {
+  return value === "custom" ? "custom" : "default";
+}
+
+function normalizeSessions(
+  sessions: ChatSessionSummary[],
+): ChatSessionSummary[] {
+  return sessions.map((session) => ({
+    ...session,
+    nameSource: normalizeNameSource(session.nameSource),
+  }));
+}
+
+function sessionIdentity(agentId: string, sessionId: string): string {
+  return `${agentId}:${sessionId}`;
 }
 
 function isStreamInterruption(error: unknown): boolean {
@@ -69,7 +88,12 @@ export function useChat() {
   let activeStreamView: number | null = null;
   let activeStreamController: AbortController | null = null;
   let streamToken = 0;
+  let renameRevision = 0;
   const retryTextById = new Map<string, string>();
+  const sessionNameOverrides = new Map<
+    string,
+    { name: string; nameSource: SessionNameSource; revision: number }
+  >();
 
   function clearRetryableErrors(): void {
     retryTextById.clear();
@@ -200,6 +224,7 @@ export function useChat() {
 
   async function loadSessions(): Promise<void> {
     const seq = ++sessionsSeq;
+    const requestRevision = renameRevision;
     sessionsStatus.value = "loading";
     sessionsError.value = null;
     try {
@@ -207,7 +232,20 @@ export function useChat() {
         "/api/chat/sessions",
       );
       if (seq !== sessionsSeq) return;
-      sessions.value = response.sessions;
+      sessions.value = normalizeSessions(response.sessions).map((session) => {
+        const key = sessionIdentity(session.agent.id, session.id);
+        const override = sessionNameOverrides.get(key);
+        if (override === undefined) return session;
+        if (override.revision > requestRevision) {
+          return {
+            ...session,
+            name: override.name,
+            nameSource: override.nameSource,
+          };
+        }
+        sessionNameOverrides.delete(key);
+        return session;
+      });
       sessionsStatus.value = "ready";
     } catch (caught) {
       if (seq !== sessionsSeq) return;
@@ -215,6 +253,47 @@ export function useChat() {
       sessionsStatus.value = "error";
       sessionsError.value = describeError(caught, "无法加载会话列表。");
     }
+  }
+
+  async function renameSession(
+    session: ChatSessionSummary,
+    name: string | null,
+  ): Promise<ChatSessionSummary> {
+    const response = await apiRequest<RenameChatSessionResponse>(
+      `/api/agents/${encodeURIComponent(session.agent.id)}/chat/sessions/${encodeURIComponent(session.id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ name }),
+      },
+    );
+    const updated = response.session;
+    const nameSource = normalizeNameSource(updated.nameSource);
+    renameRevision += 1;
+    sessionNameOverrides.set(
+      sessionIdentity(session.agent.id, session.id),
+      { name: updated.name, nameSource, revision: renameRevision },
+    );
+    const index = sessions.value.findIndex(
+      (entry) =>
+        entry.agent.id === session.agent.id && entry.id === session.id,
+    );
+    if (index !== -1) {
+      const current = sessions.value[index]!;
+      const next = [...sessions.value];
+      next[index] = {
+        ...current,
+        name: updated.name,
+        nameSource,
+      };
+      sessions.value = next;
+    }
+    return {
+      ...session,
+      name: updated.name,
+      nameSource,
+      ...(updated.createdAt === undefined ? {} : { createdAt: updated.createdAt }),
+      ...(updated.running === undefined ? {} : { running: updated.running }),
+    };
   }
 
   async function loadHistory(
@@ -661,6 +740,7 @@ export function useChat() {
     currentSessionId,
     retryableErrorIds,
     loadSessions,
+    renameSession,
     loadHistory,
     loadEarlier,
     clearHistory,

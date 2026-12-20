@@ -1,8 +1,11 @@
 import type { AgentTarget } from "./types.js";
 
+export type SessionNameSource = "custom" | "default";
+
 export interface ChatSessionSummary {
   id: string;
   name: string;
+  nameSource: SessionNameSource;
   createdAt: string;
   running: boolean;
   agent: AgentTarget;
@@ -10,6 +13,16 @@ export interface ChatSessionSummary {
 
 export interface ChatSessionsResponse {
   sessions: ChatSessionSummary[];
+}
+
+export interface RenameChatSessionResponse {
+  session: {
+    id: string;
+    name: string;
+    nameSource?: string;
+    createdAt?: string;
+    running?: boolean;
+  };
 }
 
 export type DisplayItem =
