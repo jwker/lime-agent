@@ -84,15 +84,13 @@ struct WorkspaceFilesTests {
         ConnectionModel(
             serverAddress: baseAddress,
             token: "secret-token",
-            addressStore: FakeAddressStore(address: baseAddress),
             session: session ?? makeSession(stub)
         )
     }
 
     private func makeApp(_ stub: WorkspaceStub, session: URLSession? = nil) -> AppModel {
         AppModel(
-            tokenStore: FakeTokenStore(stored: "secret-token"),
-            addressStore: FakeAddressStore(address: baseAddress),
+            registry: makeLoggedInRegistry(address: baseAddress),
             session: session ?? makeSession(stub)
         )
     }

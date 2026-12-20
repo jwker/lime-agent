@@ -11,12 +11,18 @@ struct SessionListTests {
 
     private func makeApp(
         server: StubServer,
-        tokenStore: FakeTokenStore = FakeTokenStore(stored: "secret-token"),
-        addressStore: FakeAddressStore? = nil
+        tokenStore: FakeTokenStore? = nil
     ) -> AppModel {
-        AppModel(
-            tokenStore: tokenStore,
-            addressStore: addressStore ?? FakeAddressStore(address: baseAddress),
+        let tokenStore = tokenStore ?? FakeTokenStore(tokens: [baseAddress: "secret-token"])
+        return AppModel(
+            registry: ServerRegistry(
+                tokenStore: tokenStore,
+                listStore: FakeServerListStore(
+                    serverAddresses: [baseAddress],
+                    activeAddress: baseAddress,
+                    lastAddress: baseAddress
+                )
+            ),
             session: server.makeSession()
         )
     }
@@ -239,17 +245,16 @@ struct SessionListTests {
             json: #"{"error":{"code":"UNAUTHORIZED","message":"令牌已失效"}}"#,
             status: 401
         )
-        let tokenStore = FakeTokenStore(stored: "secret-token")
-        let addressStore = FakeAddressStore(address: baseAddress)
-        let app = makeApp(server: server, tokenStore: tokenStore, addressStore: addressStore)
+        let tokenStore = FakeTokenStore(tokens: [baseAddress: "secret-token"])
+        let app = makeApp(server: server, tokenStore: tokenStore)
         let home = try #require(app.home)
 
         await home.sessionList.load()
 
         #expect(app.route == .login)
         #expect(app.home == nil)
-        #expect(tokenStore.stored == nil)
-        #expect(addressStore.address == baseAddress)
+        #expect(tokenStore.tokens[baseAddress] == nil)
+        #expect(app.registry.savedServers == [SavedServer(address: baseAddress, needsRelogin: true)])
         #expect(app.login.noticeMessage == expiredNotice)
     }
 

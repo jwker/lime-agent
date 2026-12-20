@@ -10,90 +10,140 @@ final class AppModel {
     }
 
     private(set) var route: Route
+    let registry: ServerRegistry
     let login: LoginModel
     private(set) var home: HomeModel?
 
-    private let tokenStore: TokenStore
-    private let addressStore: ServerAddressStore
     private let session: URLSession
     private let version: AppVersion
 
     init(
-        tokenStore: TokenStore,
-        addressStore: ServerAddressStore,
+        registry: ServerRegistry,
         session: URLSession = .shared,
         version: AppVersion = .live()
     ) {
-        self.tokenStore = tokenStore
-        self.addressStore = addressStore
+        self.registry = registry
         self.session = session
         self.version = version
 
-        let savedToken: String?
-        do {
-            savedToken = try tokenStore.read()
-        } catch {
-            savedToken = nil
-        }
-        let savedAddress = addressStore.address
         let login = LoginModel(
-            tokenStore: tokenStore,
-            addressStore: addressStore,
-            session: session
+            registry: registry,
+            session: session,
+            showsSavedServers: true
         )
         self.login = login
         self.route = .login
         self.home = nil
 
         login.onAuthenticated = { [weak self] serverAddress, token in
-            self?.enterHome(serverAddress: serverAddress, token: token)
+            self?.switchToServer(address: serverAddress, token: token)
         }
 
-        if let savedToken, !savedToken.isEmpty, let savedAddress, !savedAddress.isEmpty {
-            enterHome(serverAddress: savedAddress, token: savedToken)
+        if let activeServer = registry.activeServer,
+           let token = registry.token(for: activeServer) {
+            enterHome(serverAddress: activeServer, token: token)
+        } else if registry.activeServer != nil {
+            registry.setActive(nil)
         }
     }
 
     var connectedServerAddress: String {
-        home?.connection.serverAddress ?? addressStore.address ?? ""
+        home?.connection.serverAddress ?? registry.activeServer ?? ""
     }
 
     static func live() -> AppModel {
         AppModel(
-            tokenStore: KeychainTokenStore(),
-            addressStore: UserDefaultsServerAddressStore(),
+            registry: .live(),
             session: .shared,
             version: .live()
         )
     }
 
+    private func makeLoginModel(
+        prefillAddress: String,
+        notice: String?
+    ) -> LoginModel {
+        let model = LoginModel(
+            registry: registry,
+            session: session,
+            showsSavedServers: false,
+            initialServerAddress: prefillAddress,
+            initialNotice: notice
+        )
+        model.onAuthenticated = { [weak self] serverAddress, token in
+            self?.switchToServer(address: serverAddress, token: token)
+        }
+        return model
+    }
+
+    private func switchToServer(address: String, token: String) {
+        leaveHome()
+        registry.setActive(address)
+        enterHome(serverAddress: address, token: token)
+    }
+
     private func enterHome(serverAddress: String, token: String) {
+        let session = self.session
+        let registry = self.registry
         let home = HomeModel(
             serverAddress: serverAddress,
             token: token,
-            addressStore: addressStore,
             session: session,
-            version: version
+            version: version,
+            registry: registry,
+            makeLoginModel: { [weak self] prefillAddress, notice in
+                guard let self else {
+                    return LoginModel(
+                        registry: registry,
+                        session: session,
+                        showsSavedServers: false,
+                        initialServerAddress: prefillAddress,
+                        initialNotice: notice
+                    )
+                }
+                return self.makeLoginModel(prefillAddress: prefillAddress, notice: notice)
+            },
+            onExit: { [weak self] reason in
+                self?.handleExit(reason)
+            },
+            onSwitchServer: { [weak self] address, token in
+                self?.switchToServer(address: address, token: token)
+            }
         )
-        home.onLogout = { [weak self] reason in
-            self?.logout(reason: reason)
-        }
         self.home = home
         route = .home
     }
 
-    private func logout(reason: LogoutReason) {
-        let previousAddress = home?.connection.serverAddress
-            ?? addressStore.address
-            ?? login.serverAddress
+    private func handleExit(_ reason: HomeExitReason) {
+        guard let current = home else { return }
+        let serverAddress = current.connection.serverAddress
+        leaveHome()
 
-        home?.cancelAll()
-        home = nil
-        try? tokenStore.delete()
-        login.resetForLogout(
-            serverAddress: previousAddress,
-            notice: reason == .sessionExpired ? "登录已失效，请重新输入访问令牌。" : nil
-        )
+        switch reason {
+        case .logout:
+            registry.removeServer(serverAddress)
+            login.resetForLogout(serverAddress: serverAddress, notice: nil)
+        case .tokenInvalid:
+            registry.clearToken(for: serverAddress)
+            registry.setActive(nil)
+            login.resetForLogout(
+                serverAddress: serverAddress,
+                notice: "登录已失效，请重新输入访问令牌。"
+            )
+        }
         route = .login
+    }
+
+    private func leaveHome() {
+        home?.cancelAll()
+        clearPreviewCookies()
+        home = nil
+    }
+
+    private func clearPreviewCookies() {
+        let storage = session.configuration.httpCookieStorage ?? .shared
+        for cookie in storage.cookies ?? [] where cookie.name == "lime_preview" {
+            storage.deleteCookie(cookie)
+        }
     }
 }

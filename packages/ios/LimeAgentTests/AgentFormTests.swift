@@ -11,7 +11,6 @@ struct AgentFormTests {
         ConnectionModel(
             serverAddress: baseAddress,
             token: "secret-token",
-            addressStore: FakeAddressStore(address: baseAddress),
             session: server.makeSession()
         )
     }
@@ -30,8 +29,7 @@ struct AgentFormTests {
 
     private func makeApp(_ stub: AgentActionStub) -> AppModel {
         AppModel(
-            tokenStore: FakeTokenStore(stored: "secret-token"),
-            addressStore: FakeAddressStore(address: baseAddress),
+            registry: makeLoggedInRegistry(address: baseAddress),
             session: stub.server.makeSession()
         )
     }

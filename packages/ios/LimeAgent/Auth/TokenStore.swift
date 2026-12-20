@@ -1,9 +1,9 @@
 import Foundation
 
 protocol TokenStore {
-    func read() throws -> String?
-    func save(_ token: String) throws
-    func delete() throws
+    func read(for serverAddress: String) throws -> String?
+    func save(_ token: String, for serverAddress: String) throws
+    func delete(for serverAddress: String) throws
 }
 
 struct TokenStoreError: Error, Equatable {

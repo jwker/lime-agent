@@ -15,18 +15,15 @@ final class ConnectionModel {
     var onUnauthorized: (() -> Void)?
 
     private let token: String
-    private let addressStore: ServerAddressStore
     private let session: URLSession
 
     init(
         serverAddress: String,
         token: String,
-        addressStore: ServerAddressStore,
         session: URLSession
     ) {
         self.serverAddress = serverAddress
         self.token = token
-        self.addressStore = addressStore
         self.session = session
     }
 
@@ -60,18 +57,6 @@ final class ConnectionModel {
             state = .unreachable(message: error.userMessage)
             throw error
         }
-    }
-
-    func verifyCandidate(at url: URL) async throws {
-        guard let client = makeClient(baseURL: url, triggersLogout: false) else {
-            throw LimeError.network
-        }
-        try await client.verify()
-    }
-
-    func saveServerAddress(_ normalized: String) {
-        serverAddress = normalized
-        addressStore.address = normalized
     }
 
     func markConnected() {

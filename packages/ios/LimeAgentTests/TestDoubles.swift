@@ -3,30 +3,46 @@ import Testing
 @testable import LimeAgent
 
 final class FakeTokenStore: TokenStore {
-    var stored: String?
+    var tokens: [String: String]
     var saveError: Error?
     private(set) var saveCalls: [String] = []
-    private(set) var deleteCalls = 0
+    private(set) var deleteCalls: [String] = []
 
-    init(stored: String? = nil) {
-        self.stored = stored
+    init(tokens: [String: String] = [:]) {
+        self.tokens = tokens
     }
 
-    func read() throws -> String? {
-        return stored
+    func read(for serverAddress: String) throws -> String? {
+        tokens[serverAddress]
     }
 
-    func save(_ token: String) throws {
+    func save(_ token: String, for serverAddress: String) throws {
         if let saveError {
             throw saveError
         }
         saveCalls.append(token)
-        stored = token
+        tokens[serverAddress] = token
     }
 
-    func delete() throws {
-        deleteCalls += 1
-        stored = nil
+    func delete(for serverAddress: String) throws {
+        deleteCalls.append(serverAddress)
+        tokens[serverAddress] = nil
+    }
+}
+
+final class FakeServerListStore: ServerListStore {
+    var serverAddresses: [String]?
+    var activeAddress: String?
+    var lastAddress: String?
+
+    init(
+        serverAddresses: [String]? = nil,
+        activeAddress: String? = nil,
+        lastAddress: String? = nil
+    ) {
+        self.serverAddresses = serverAddresses
+        self.activeAddress = activeAddress
+        self.lastAddress = lastAddress
     }
 }
 
@@ -36,6 +52,42 @@ final class FakeAddressStore: ServerAddressStore {
     init(address: String? = nil) {
         self.address = address
     }
+}
+
+@MainActor
+func makeRegistry(
+    servers: [String] = [],
+    tokens: [String: String] = [:],
+    active: String? = nil,
+    last: String? = nil
+) -> ServerRegistry {
+    ServerRegistry(
+        tokenStore: FakeTokenStore(tokens: tokens),
+        listStore: FakeServerListStore(
+            serverAddresses: servers,
+            activeAddress: active ?? servers.first,
+            lastAddress: last ?? servers.last
+        )
+    )
+}
+
+@MainActor
+func makeLoggedInRegistry(
+    address: String,
+    token: String? = "secret-token"
+) -> ServerRegistry {
+    var tokens: [String: String] = [:]
+    if let token {
+        tokens[address] = token
+    }
+    return ServerRegistry(
+        tokenStore: FakeTokenStore(tokens: tokens),
+        listStore: FakeServerListStore(
+            serverAddresses: token == nil ? [] : [address],
+            activeAddress: token == nil ? nil : address,
+            lastAddress: address
+        )
+    )
 }
 
 func requestBodyData(of request: URLRequest) -> Data? {

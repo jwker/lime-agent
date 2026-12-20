@@ -151,6 +151,9 @@ struct HomeView: View {
         .sheet(isPresented: $model.isAgentPickerPresented) {
             AgentPickerView(model: model.agentPicker, home: model)
         }
+        .task(id: ObjectIdentifier(model)) {
+            await model.sessionList.loadIfNeeded()
+        }
     }
 
     @ViewBuilder

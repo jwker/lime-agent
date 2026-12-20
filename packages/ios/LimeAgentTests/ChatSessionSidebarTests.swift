@@ -11,15 +11,13 @@ struct ChatSessionSidebarTests {
         ConnectionModel(
             serverAddress: baseAddress,
             token: "secret-token",
-            addressStore: FakeAddressStore(address: baseAddress),
             session: server.makeSession()
         )
     }
 
     private func makeApp(server: StubServer) -> AppModel {
         AppModel(
-            tokenStore: FakeTokenStore(stored: "secret-token"),
-            addressStore: FakeAddressStore(address: baseAddress),
+            registry: makeLoggedInRegistry(address: baseAddress),
             session: server.makeSession()
         )
     }

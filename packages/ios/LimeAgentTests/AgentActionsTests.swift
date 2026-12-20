@@ -50,15 +50,13 @@ struct AgentActionsTests {
         ConnectionModel(
             serverAddress: baseAddress,
             token: "secret-token",
-            addressStore: FakeAddressStore(address: baseAddress),
             session: server.makeSession()
         )
     }
 
     private func makeApp(_ stub: AgentActionStub) -> AppModel {
         AppModel(
-            tokenStore: FakeTokenStore(stored: "secret-token"),
-            addressStore: FakeAddressStore(address: baseAddress),
+            registry: makeLoggedInRegistry(address: baseAddress),
             session: stub.server.makeSession()
         )
     }

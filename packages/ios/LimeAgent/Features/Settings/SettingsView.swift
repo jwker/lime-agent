@@ -9,17 +9,32 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
+            ZStack(alignment: .bottom) {
                 LimeAmbientBackground()
                 Form {
-                    serverAddressSection
                     connectionSection
+                    serversSection
                     resultSection
                     backgroundSection
                     logoutSection
                 }
                 .scrollContentBackground(.hidden)
                 .scrollDismissesKeyboard(.interactively)
+
+                if let status = model.statusMessage {
+                    statusToast(status)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 20)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .accessibilityHidden(true)
+                }
+            }
+            .animation(.snappy(duration: 0.25), value: model.statusMessage)
+            .task(id: model.statusMessage) {
+                guard let status = model.statusMessage else { return }
+                try? await Task.sleep(for: .seconds(1.8))
+                guard !Task.isCancelled else { return }
+                model.clearStatus(status)
             }
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
@@ -36,6 +51,9 @@ struct SettingsView: View {
         .sheet(isPresented: $isBackgroundPickerPresented) {
             BackgroundPickerSheet(selection: $backgroundKey)
         }
+        .sheet(item: $model.loginSheet) { sheet in
+            LoginSheetView(model: sheet.model, title: sheet.title)
+        }
         .onChange(of: model.statusMessage) { _, status in
             if let status, !status.isEmpty {
                 LimeAccessibility.announce(status)
@@ -49,41 +67,33 @@ struct SettingsView: View {
         }
     }
 
-    private var serverAddressSection: some View {
-        Section {
-            TextField("http://192.168.1.20:8787", text: $model.serverAddressDraft)
-                .font(.system(.body, design: .monospaced))
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
-                .submitLabel(.done)
-                .disabled(model.isBusy)
-                .accessibilityLabel("服务器地址")
-
-            if model.hasAddressChanges {
-                Button {
-                    home.launch { await model.saveAddressAndVerify() }
-                } label: {
-                    HStack(spacing: 8) {
-                        if model.isSaving {
-                            ProgressView()
-                                .controlSize(.small)
-                                .accessibilityHidden(true)
-                        }
-                        Text(model.isSaving ? "正在验证…" : "保存并重新验证")
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .disabled(model.isBusy)
-                .accessibilityLabel(model.isSaving ? "正在保存并验证" : "保存并重新验证")
-            }
-        } header: {
-            Text("服务器地址")
+    private func statusToast(_ message: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(LimeTheme.ok)
+                .accessibilityHidden(true)
+            Text(message)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(LimeTheme.ink)
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 11)
+        .glassEffect(.regular, in: Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(message)
     }
 
     private var connectionSection: some View {
         Section {
+            LabeledContent("服务器地址") {
+                Text(model.serverAddress)
+                    .font(.system(.body, design: .monospaced))
+                    .foregroundStyle(LimeTheme.ink)
+                    .multilineTextAlignment(.trailing)
+                    .textSelection(.enabled)
+                    .accessibilityLabel("服务器地址，\(model.serverAddress)")
+            }
+
             Button {
                 home.launch { await model.reverify() }
             } label: {
@@ -120,6 +130,93 @@ struct SettingsView: View {
         }
     }
 
+    private var serversSection: some View {
+        Section {
+            ForEach(model.savedServers) { row in
+                serverRow(row)
+            }
+
+            Button {
+                model.presentAddServer()
+            } label: {
+                Label("添加服务器", systemImage: "plus")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .disabled(model.isBusy)
+            .accessibilityLabel("添加服务器")
+        } header: {
+            Text("服务器")
+        } footer: {
+            Text("点击其他服务器会先验证访问令牌再切换；当前服务器请在下方退出登录。")
+        }
+    }
+
+    private func serverRow(_ row: SettingsModel.SavedServerRow) -> some View {
+        Button {
+            if row.needsRelogin {
+                model.presentRelogin(address: row.address)
+            } else {
+                home.launch { await model.switchToSavedServer(row.address) }
+            }
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.address)
+                        .font(.system(.subheadline, design: .monospaced))
+                        .foregroundStyle(LimeTheme.ink)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if row.needsRelogin {
+                        Text("需要重新登录")
+                            .font(.footnote)
+                            .foregroundStyle(LimeTheme.noticeForeground)
+                    }
+                }
+                Spacer(minLength: 8)
+                if model.switchingAddress == row.address {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityHidden(true)
+                } else if row.isCurrent {
+                    Image(systemName: "checkmark")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(LimeTheme.accent)
+                        .accessibilityHidden(true)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(model.isBusy || row.isCurrent)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if !row.isCurrent {
+                Button(role: .destructive) {
+                    model.removeServer(row.address)
+                } label: {
+                    Text("移除")
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(serverRowLabel(row))
+        .accessibilityHint(
+            row.isCurrent
+                ? "当前服务器"
+                : (row.needsRelogin ? "重新输入访问令牌" : "切换到这台服务器")
+        )
+    }
+
+    private func serverRowLabel(_ row: SettingsModel.SavedServerRow) -> String {
+        var parts = [row.address]
+        if row.isCurrent {
+            parts.append("当前")
+        }
+        if row.needsRelogin {
+            parts.append("需要重新登录")
+        }
+        return parts.joined(separator: "，")
+    }
+
     private var connectionStatus: some View {
         HStack(alignment: .top, spacing: 10) {
             Circle()
@@ -144,41 +241,31 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var resultSection: some View {
-        if model.statusMessage != nil || model.errorMessage != nil {
+        if let errorMessage = model.errorMessage {
             Section {
-                if let status = model.statusMessage {
-                    Label(status, systemImage: "checkmark.circle.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(LimeTheme.ok)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel(status)
-                }
-
-                if let errorMessage = model.errorMessage {
-                    let combinedLabel = [errorMessage, model.errorHint]
-                        .compactMap { $0 }
-                        .filter { !$0.isEmpty }
-                        .joined(separator: "，")
-                    VStack(alignment: .leading, spacing: 4) {
-                        Label {
-                            Text(errorMessage)
-                                .fixedSize(horizontal: false, vertical: true)
-                        } icon: {
-                            Image(systemName: "exclamationmark.circle.fill")
-                        }
-                        .font(.subheadline)
-                        .foregroundStyle(LimeTheme.danger)
-
-                        if let hint = model.errorHint, !hint.isEmpty {
-                            Text(hint)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
+                let combinedLabel = [errorMessage, model.errorHint]
+                    .compactMap { $0 }
+                    .filter { !$0.isEmpty }
+                    .joined(separator: "，")
+                VStack(alignment: .leading, spacing: 4) {
+                    Label {
+                        Text(errorMessage)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        Image(systemName: "exclamationmark.circle.fill")
                     }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel(combinedLabel)
+                    .font(.subheadline)
+                    .foregroundStyle(LimeTheme.danger)
+
+                    if let hint = model.errorHint, !hint.isEmpty {
+                        Text(hint)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(combinedLabel)
             }
         }
     }

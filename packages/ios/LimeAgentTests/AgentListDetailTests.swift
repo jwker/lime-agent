@@ -8,14 +8,9 @@ struct AgentListDetailTests {
     private let baseAddress = "http://192.168.1.20:8787"
     private let networkMessage = "无法连接服务器，请确认 lime serve 正在运行。"
 
-    private func makeApp(
-        server: StubServer,
-        tokenStore: FakeTokenStore = FakeTokenStore(stored: "secret-token"),
-        addressStore: FakeAddressStore = FakeAddressStore(address: "http://192.168.1.20:8787")
-    ) -> AppModel {
+    private func makeApp(server: StubServer) -> AppModel {
         AppModel(
-            tokenStore: tokenStore,
-            addressStore: addressStore,
+            registry: makeLoggedInRegistry(address: baseAddress),
             session: server.makeSession()
         )
     }

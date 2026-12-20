@@ -12,18 +12,24 @@ struct ChatHistoryTests {
         ConnectionModel(
             serverAddress: baseAddress,
             token: "secret-token",
-            addressStore: FakeAddressStore(address: baseAddress),
             session: server.makeSession()
         )
     }
 
     private func makeApp(
         server: StubServer,
-        tokenStore: FakeTokenStore = FakeTokenStore(stored: "secret-token")
+        tokenStore: FakeTokenStore? = nil
     ) -> AppModel {
-        AppModel(
-            tokenStore: tokenStore,
-            addressStore: FakeAddressStore(address: baseAddress),
+        let tokenStore = tokenStore ?? FakeTokenStore(tokens: [baseAddress: "secret-token"])
+        return AppModel(
+            registry: ServerRegistry(
+                tokenStore: tokenStore,
+                listStore: FakeServerListStore(
+                    serverAddresses: [baseAddress],
+                    activeAddress: baseAddress,
+                    lastAddress: baseAddress
+                )
+            ),
             session: server.makeSession()
         )
     }
@@ -384,7 +390,7 @@ struct ChatHistoryTests {
             json: #"{"error":{"code":"UNAUTHORIZED","message":"令牌已失效"}}"#,
             status: 401
         )
-        let tokenStore = FakeTokenStore(stored: "secret-token")
+        let tokenStore = FakeTokenStore(tokens: [baseAddress: "secret-token"])
         let app = makeApp(server: server, tokenStore: tokenStore)
         let home = try #require(app.home)
         let model = ChatModel(
@@ -397,7 +403,8 @@ struct ChatHistoryTests {
         await waitUntil { app.route == .login }
 
         #expect(app.home == nil)
-        #expect(tokenStore.stored == nil)
+        #expect(tokenStore.tokens[baseAddress] == nil)
+        #expect(app.registry.savedServers == [SavedServer(address: baseAddress, needsRelogin: true)])
         #expect(model.historyState == .loading)
     }
 }

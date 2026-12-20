@@ -2,9 +2,9 @@ import Foundation
 import Observation
 import SwiftUI
 
-enum LogoutReason: Equatable, Sendable {
-    case userInitiated
-    case sessionExpired
+enum HomeExitReason: Equatable, Sendable {
+    case logout
+    case tokenInvalid
 }
 
 @MainActor
@@ -28,30 +28,39 @@ final class HomeModel {
     let agentPicker: AgentPickerModel
     let agentsList: AgentsListModel
 
-    var onLogout: ((LogoutReason) -> Void)?
-
+    private let onExit: (HomeExitReason) -> Void
     private let tasks = TaskScope()
 
     init(
         serverAddress: String,
         token: String,
-        addressStore: ServerAddressStore,
         session: URLSession,
-        version: AppVersion = .live()
+        version: AppVersion = .live(),
+        registry: ServerRegistry,
+        makeLoginModel: @escaping (_ prefillAddress: String, _ notice: String?) -> LoginModel,
+        onExit: @escaping (HomeExitReason) -> Void,
+        onSwitchServer: @escaping (_ address: String, _ token: String) -> Void
     ) {
         let connection = ConnectionModel(
             serverAddress: serverAddress,
             token: token,
-            addressStore: addressStore,
             session: session
         )
         self.connection = connection
-        self.settings = SettingsModel(connection: connection, version: version)
+        self.onExit = onExit
+        self.settings = SettingsModel(
+            connection: connection,
+            version: version,
+            registry: registry,
+            verifier: ServerVerifier(session: session),
+            makeLoginModel: makeLoginModel,
+            onSwitchServer: onSwitchServer
+        )
         self.sessionList = SessionListModel(connection: connection)
         self.agentPicker = AgentPickerModel(connection: connection)
         self.agentsList = AgentsListModel(connection: connection)
         connection.onUnauthorized = { [weak self] in
-            self?.onLogout?(.sessionExpired)
+            self?.onExit(.tokenInvalid)
         }
     }
 
@@ -262,12 +271,12 @@ final class HomeModel {
         } catch let error as LimeError where !error.isUnauthorized {
             connection.markUnreachable(error.userMessage)
         } catch {
-            // Network failures update state in ConnectionModel; 401 triggers global logout.
+            // Network failures update state in ConnectionModel; 401 exits via onUnauthorized.
         }
     }
 
     func logout() {
-        onLogout?(.userInitiated)
+        onExit(.logout)
     }
 
     func cancelAll() {

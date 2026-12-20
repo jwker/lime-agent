@@ -10,6 +10,7 @@ struct RootView: View {
         case .home:
             if let home = model.home {
                 HomeView(model: home)
+                    .id(ObjectIdentifier(home))
             } else {
                 LoginView(model: model.login)
             }

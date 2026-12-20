@@ -3,17 +3,19 @@ import Security
 
 final class KeychainTokenStore: TokenStore {
     private let service: String
-    private let account: String
 
-    init(
-        service: String = "com.jiangweiku.lime-agent",
-        account: String = "access-token"
-    ) {
+    init(service: String = "com.jiangweiku.lime-agent") {
         self.service = service
-        self.account = account
     }
 
-    private var baseQuery: [String: Any] {
+    private static let legacyAccount = "access-token"
+    private static let serverAccountPrefix = "server:"
+
+    private func account(for serverAddress: String) -> String {
+        Self.serverAccountPrefix + serverAddress
+    }
+
+    private func baseQuery(account: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -21,8 +23,32 @@ final class KeychainTokenStore: TokenStore {
         ]
     }
 
-    func read() throws -> String? {
-        var query = baseQuery
+    func read(for serverAddress: String) throws -> String? {
+        try read(account: account(for: serverAddress))
+    }
+
+    func save(_ token: String, for serverAddress: String) throws {
+        try save(token, account: account(for: serverAddress))
+    }
+
+    func delete(for serverAddress: String) throws {
+        try delete(account: account(for: serverAddress))
+    }
+
+    func readLegacyToken() throws -> String? {
+        try read(account: Self.legacyAccount)
+    }
+
+    func saveLegacyToken(_ token: String) throws {
+        try save(token, account: Self.legacyAccount)
+    }
+
+    func deleteLegacyToken() throws {
+        try delete(account: Self.legacyAccount)
+    }
+
+    private func read(account: String) throws -> String? {
+        var query = baseQuery(account: account)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
 
@@ -44,10 +70,11 @@ final class KeychainTokenStore: TokenStore {
         return token
     }
 
-    func save(_ token: String) throws {
+    private func save(_ token: String, account: String) throws {
         let data = Data(token.utf8)
+        let query = baseQuery(account: account)
         let updateStatus = SecItemUpdate(
-            baseQuery as CFDictionary,
+            query as CFDictionary,
             [kSecValueData as String: data] as CFDictionary
         )
         if updateStatus == errSecSuccess {
@@ -57,7 +84,7 @@ final class KeychainTokenStore: TokenStore {
             throw TokenStoreError(status: updateStatus)
         }
 
-        var addQuery = baseQuery
+        var addQuery = query
         addQuery[kSecValueData as String] = data
         addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
@@ -66,8 +93,8 @@ final class KeychainTokenStore: TokenStore {
         }
     }
 
-    func delete() throws {
-        let status = SecItemDelete(baseQuery as CFDictionary)
+    private func delete(account: String) throws {
+        let status = SecItemDelete(baseQuery(account: account) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw TokenStoreError(status: status)
         }

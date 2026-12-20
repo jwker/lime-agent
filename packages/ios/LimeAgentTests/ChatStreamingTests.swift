@@ -11,7 +11,6 @@ struct ChatStreamingTests {
         ConnectionModel(
             serverAddress: baseAddress,
             token: "secret-token",
-            addressStore: FakeAddressStore(address: baseAddress),
             session: server.makeSession()
         )
     }
