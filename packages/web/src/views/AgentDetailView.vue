@@ -157,7 +157,6 @@ onUnmounted(() => {
           <div class="detail-heading">
             <h1 class="serif">{{ agent.config.name }}</h1>
             <div class="detail-meta">
-              <span class="mono faint">{{ agent.config.id }}</span>
               <span class="tag tag-outline mono">{{ agent.config.model }}</span>
             </div>
             <p class="detail-desc">{{ agent.config.description }}</p>

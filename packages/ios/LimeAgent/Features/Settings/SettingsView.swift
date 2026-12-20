@@ -5,8 +5,7 @@ struct SettingsView: View {
     let home: HomeModel
     @Environment(\.dismiss) private var dismiss
     @AppStorage(LimeBackground.storageKey) private var backgroundKey = LimeBackground.defaultKey
-
-    private let backgroundColumns = [GridItem(.adaptive(minimum: 62), spacing: 10)]
+    @State private var isBackgroundPickerPresented = false
 
     var body: some View {
         NavigationStack {
@@ -34,6 +33,9 @@ struct SettingsView: View {
         }
         .presentationDragIndicator(.visible)
         .presentationDetents([.fraction(0.72), .large])
+        .sheet(isPresented: $isBackgroundPickerPresented) {
+            BackgroundPickerSheet(selection: $backgroundKey)
+        }
         .onChange(of: model.statusMessage) { _, status in
             if let status, !status.isEmpty {
                 LimeAccessibility.announce(status)
@@ -181,42 +183,128 @@ struct SettingsView: View {
         }
     }
 
+    private var currentBackgroundPreset: LimeBackgroundPreset {
+        LimeBackground.preset(for: backgroundKey)
+    }
+
     private var backgroundSection: some View {
         Section {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("渐变")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                LazyVGrid(columns: backgroundColumns, spacing: 12) {
-                    ForEach(LimeBackground.gradientPresets) { preset in
-                        backgroundSwatch(preset)
-                    }
-                }
-            }
-            .padding(.vertical, 4)
-            .accessibilityElement(children: .contain)
+            Button {
+                isBackgroundPickerPresented = true
+            } label: {
+                HStack(spacing: 12) {
+                    LimeBackgroundLayer(preset: currentBackgroundPreset)
+                        .frame(width: 48, height: 48)
+                        .clipShape(
+                            RoundedRectangle(cornerRadius: LimeRadius.chip, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: LimeRadius.chip, style: .continuous)
+                                .stroke(LimeTheme.glassEdge, lineWidth: 1)
+                        )
+                        .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 10) {
-                Text("纯色")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                LazyVGrid(columns: backgroundColumns, spacing: 12) {
-                    ForEach(LimeBackground.solidPresets) { preset in
-                        backgroundSwatch(preset)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(currentBackgroundPreset.name)
+                            .foregroundStyle(LimeTheme.ink)
+                        Text(currentBackgroundPreset.rule)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
+
+                    Spacer(minLength: 8)
+
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
                 }
+                .contentShape(Rectangle())
             }
-            .padding(.vertical, 4)
-            .accessibilityElement(children: .contain)
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("背景，\(currentBackgroundPreset.name)，\(currentBackgroundPreset.rule)")
+            .accessibilityHint("打开背景选择")
         } header: {
             Text("背景")
         }
     }
 
+    private var logoutSection: some View {
+        Section {
+            Button(role: .destructive) {
+                home.logout()
+            } label: {
+                Text("退出登录")
+                    .frame(maxWidth: .infinity, alignment: .center)
+            }
+            .accessibilityLabel("退出登录")
+        } footer: {
+            Text(model.versionText)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 4)
+        }
+    }
+}
+
+
+private struct BackgroundPickerSheet: View {
+    @Binding var selection: String
+    @Environment(\.dismiss) private var dismiss
+
+    private let columns = [GridItem(.adaptive(minimum: 68), spacing: 10)]
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                LimeAmbientBackground()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        presetGroup(title: "渐变", presets: LimeBackground.gradientPresets)
+                        presetGroup(title: "纯色", presets: LimeBackground.solidPresets)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                }
+            }
+            .navigationTitle("选择背景")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDragIndicator(.visible)
+        .presentationDetents([.medium, .large])
+    }
+
+    private func presetGroup(
+        title: String,
+        presets: [LimeBackgroundPreset]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+            LazyVGrid(columns: columns, spacing: 12) {
+                ForEach(presets) { preset in
+                    backgroundSwatch(preset)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
     private func backgroundSwatch(_ preset: LimeBackgroundPreset) -> some View {
-        let selected = backgroundKey == preset.id
+        let selected = selection == preset.id
         return Button {
-            backgroundKey = preset.id
+            selection = preset.id
             LimeAccessibility.announce("已切换背景：\(preset.name)")
         } label: {
             VStack(spacing: 5) {
@@ -261,24 +349,5 @@ struct SettingsView: View {
         .accessibilityValue(selected ? "已选中" : "")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityHint("切换到\(preset.name)背景")
-    }
-
-    private var logoutSection: some View {
-        Section {
-            Button(role: .destructive) {
-                home.logout()
-            } label: {
-                Text("退出登录")
-                    .frame(maxWidth: .infinity, alignment: .center)
-            }
-            .accessibilityLabel("退出登录")
-        } footer: {
-            Text(model.versionText)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 4)
-        }
     }
 }

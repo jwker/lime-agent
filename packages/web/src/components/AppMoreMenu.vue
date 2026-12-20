@@ -21,8 +21,9 @@ function toggle(): void {
   }
 }
 
-function toggleBackground(): void {
-  backgroundOpen.value = !backgroundOpen.value;
+function openBackgroundPicker(): void {
+  open.value = false;
+  backgroundOpen.value = true;
 }
 
 function onDocumentPointerDown(event: Event): void {
@@ -93,13 +94,10 @@ onUnmounted(() => {
         aria-haspopup="dialog"
         :aria-expanded="backgroundOpen"
         data-background-menu
-        @click="toggleBackground"
+        @click="openBackgroundPicker"
       >
         背景
       </button>
-      <div v-if="backgroundOpen" class="app-more-background-panel">
-        <BackgroundPicker @select="close" />
-      </div>
       <button
         type="button"
         role="menuitem"
@@ -110,5 +108,10 @@ onUnmounted(() => {
         退出登录
       </button>
     </div>
+    <BackgroundPicker
+      v-if="backgroundOpen"
+      @select="close"
+      @close="close"
+    />
   </div>
 </template>

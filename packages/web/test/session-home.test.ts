@@ -233,7 +233,7 @@ describe("会话首页", () => {
     expect(wrapper.find(".list-more-menu").exists()).toBe(false);
   });
 
-  it("更多菜单内的背景选择器保留渐变并提供纯色选项", async () => {
+  it("更多菜单的背景选项以弹层展示并保留渐变与纯色选项", async () => {
     mockFetch({
       "GET /api/chat/sessions": () => jsonResponse({ sessions }),
     });
@@ -247,18 +247,28 @@ describe("会话首页", () => {
     await menu.find("[data-background-menu]").trigger("click");
     await nextTick();
 
-    const dialog = menu.find("[data-background-picker]");
-    expect(dialog.exists()).toBe(true);
-    expect(dialog.classes()).toContain("bg-picker");
-    expect(dialog.findAll(".swatch-item")).toHaveLength(26);
+    expect(wrapper.find(".app-more-menu").exists()).toBe(false);
+    expect(wrapper.find("[data-background-picker]").exists()).toBe(false);
+    const dialog = document.body.querySelector<HTMLElement>(
+      "[data-background-picker]",
+    );
+    expect(dialog).not.toBeNull();
+    expect(dialog?.classList.contains("dialog")).toBe(true);
+    expect(dialog?.classList.contains("is-open")).toBe(true);
+    expect(dialog?.querySelectorAll(".swatch-item")).toHaveLength(26);
+    expect(
+      document.body.querySelector(".bg-picker-overlay.overlay.is-open"),
+    ).not.toBeNull();
 
-    const solid = dialog.find('[aria-label="米白 · 纯色"]');
-    expect(solid.exists()).toBe(true);
-    await solid.trigger("click");
+    const solid = dialog?.querySelector<HTMLButtonElement>(
+      '[aria-label="米白 · 纯色"]',
+    );
+    expect(solid).not.toBeNull();
+    solid?.click();
     await nextTick();
 
     expect(window.localStorage.getItem("lime.background")).toBe("solid-ivory");
-    expect(wrapper.find(".bg-picker").exists()).toBe(false);
+    expect(document.body.querySelector("[data-background-picker]")).toBeNull();
     expect(wrapper.find(".app-more-menu").exists()).toBe(false);
   });
 

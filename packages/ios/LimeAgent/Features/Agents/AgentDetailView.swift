@@ -316,17 +316,8 @@ struct AgentDetailView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 12)
 
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 7) {
-                    metaId(config)
-                    modelChip(config)
-                }
-                VStack(spacing: 6) {
-                    metaId(config)
-                    modelChip(config)
-                }
-            }
-            .padding(.top, 6)
+            modelChip(config)
+                .padding(.top, 6)
 
             if !config.description.isEmpty {
                 Text(config.description)
@@ -342,15 +333,6 @@ struct AgentDetailView: View {
         .padding(.top, 6)
         .padding(.horizontal, 8)
         .padding(.bottom, 8)
-    }
-
-    private func metaId(_ config: AgentConfig) -> some View {
-        Text(config.id)
-            .font(.system(.footnote, design: .monospaced))
-            .foregroundStyle(LimeTheme.ink2)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
     }
 
     private func modelChip(_ config: AgentConfig) -> some View {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { apiRequest } from "../api/client.js";
 import { describeError, type ErrorDescription } from "../api/errors.js";
 import type {
@@ -21,6 +21,11 @@ import {
   DEFAULT_AGENT_ICON,
   validateAgentIconInput,
 } from "../lib/agent-icon.js";
+import {
+  groupModels,
+  parseModelList,
+  type ModelOption,
+} from "../lib/model-list.js";
 
 const props = defineProps<{
   meta: AgentMeta;
@@ -103,9 +108,12 @@ const promptError = ref("");
 const inputSchemaError = ref("");
 const outputSchemaError = ref("");
 
+const modelPickerOpen = ref(false);
 const modelListLoading = ref(false);
-const modelListOutput = ref("");
+const modelList = ref<ModelOption[]>([]);
 const modelListError = ref<ErrorDescription | null>(null);
+const modelQuery = ref("");
+const modelSearchInput = ref<HTMLInputElement | null>(null);
 
 function selectIconPreset(emoji: string): void {
   icon.value = emoji;
@@ -145,18 +153,19 @@ function commitCustomIcon(): void {
   }
 }
 
-async function loadModels(): Promise<void> {
+async function fetchModels(): Promise<void> {
   if (modelListLoading.value) return;
-  const keyword = model.value.trim();
   modelListLoading.value = true;
   modelListError.value = null;
-  modelListOutput.value = "";
+  modelList.value = [];
   try {
-    const result = await apiRequest<ModelListResult>(
-      `/api/models?keyword=${encodeURIComponent(keyword)}`,
-    );
+    const result = await apiRequest<ModelListResult>("/api/models");
     if (result.ok) {
-      modelListOutput.value = result.output;
+      const output = result.output ?? "";
+      modelList.value = parseModelList(output);
+      if (modelList.value.length === 0 && output.trim().length > 0) {
+        modelListError.value = { message: "无法解析模型列表输出。" };
+      }
     } else {
       modelListError.value = { message: result.message };
     }
@@ -166,6 +175,55 @@ async function loadModels(): Promise<void> {
     modelListLoading.value = false;
   }
 }
+
+async function openModelPicker(): Promise<void> {
+  modelQuery.value = "";
+  modelListError.value = null;
+  modelList.value = [];
+  modelPickerOpen.value = true;
+  void fetchModels();
+  await nextTick();
+  modelSearchInput.value?.focus();
+}
+
+function closeModelPicker(): void {
+  modelPickerOpen.value = false;
+}
+
+function selectModel(option: ModelOption): void {
+  model.value = option.id;
+  modelError.value = "";
+  closeModelPicker();
+}
+
+function handleModelPickerKeydown(event: KeyboardEvent): void {
+  if (event.key === "Escape" && modelPickerOpen.value) {
+    closeModelPicker();
+  }
+}
+
+onMounted(() => {
+  window.addEventListener("keydown", handleModelPickerKeydown);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", handleModelPickerKeydown);
+});
+
+const selectedModelId = computed(() => model.value.trim());
+
+const filteredModelGroups = computed(() => {
+  const query = modelQuery.value.trim().toLowerCase();
+  const matched =
+    query.length === 0
+      ? modelList.value
+      : modelList.value.filter(
+          (option) =>
+            option.provider.toLowerCase().includes(query) ||
+            option.model.toLowerCase().includes(query),
+        );
+  return groupModels(matched);
+});
 
 const customTools = computed(() =>
   selectedTools.value.filter(
@@ -489,43 +547,35 @@ function handleSubmit(): void {
               @input="modelError = ''"
             />
             <button
-              class="btn btn-sm"
+              class="btn model-picker-trigger"
               type="button"
               data-list-models
-              :disabled="modelListLoading"
-              @click="loadModels"
+              aria-label="选择模型"
+              title="选择模型"
+              aria-haspopup="dialog"
+              :aria-expanded="modelPickerOpen ? 'true' : 'false'"
+              @click="openModelPicker"
             >
-              {{ modelListLoading ? "正在加载…" : "列出模型" }}
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <path d="M8 6h12M8 12h12M8 18h12" />
+                <circle cx="4" cy="6" r="1" fill="currentColor" stroke="none" />
+                <circle cx="4" cy="12" r="1" fill="currentColor" stroke="none" />
+                <circle cx="4" cy="18" r="1" fill="currentColor" stroke="none" />
+              </svg>
             </button>
           </div>
           <div class="hint" :class="{ 'is-error': modelError.length > 0 }">
             {{ modelError }}
           </div>
-          <div
-            v-if="modelListLoading"
-            class="hint model-list-status"
-            role="status"
-          >
-            正在加载模型列表…
-          </div>
-          <div
-            v-else-if="modelListError"
-            class="hint is-error model-list-error"
-            role="alert"
-          >
-            <div>{{ modelListError.message }}</div>
-            <div v-if="modelListError.hint" class="page-hint">
-              {{ modelListError.hint }}
-            </div>
-          </div>
-          <details
-            v-if="modelListOutput.length > 0"
-            class="model-output"
-            open
-          >
-            <summary>模型列表</summary>
-            <pre class="code model-output-text">{{ modelListOutput }}</pre>
-          </details>
         </div>
       </div>
       <div class="field">
@@ -798,5 +848,131 @@ function handleSubmit(): void {
         }}
       </button>
     </div>
+
+    <template v-if="modelPickerOpen">
+      <div
+        class="overlay is-open model-picker-overlay"
+        @click.self="closeModelPicker"
+      ></div>
+      <div
+        class="dialog is-open model-picker-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="model-picker-title"
+        data-model-picker
+      >
+        <div class="dialog-head">
+          <h2 id="model-picker-title">选择模型</h2>
+          <button
+            class="btn btn-sm btn-ghost dialog-close"
+            type="button"
+            aria-label="关闭"
+            @click="closeModelPicker"
+          >
+            ×
+          </button>
+        </div>
+        <div class="model-picker-search">
+          <input
+            ref="modelSearchInput"
+            v-model="modelQuery"
+            class="input"
+            type="search"
+            name="model-search"
+            autocomplete="off"
+            autocapitalize="off"
+            placeholder="搜索模型或 Provider"
+            aria-label="搜索模型或 Provider"
+            data-model-search
+            @keydown.enter.prevent
+          />
+        </div>
+        <div class="model-picker-body">
+          <div
+            v-if="modelListLoading"
+            class="hint model-picker-status"
+            role="status"
+          >
+            正在加载模型列表…
+          </div>
+          <div
+            v-else-if="modelListError"
+            class="model-picker-error"
+            role="alert"
+          >
+            <div>{{ modelListError.message }}</div>
+            <div v-if="modelListError.hint" class="page-hint">
+              {{ modelListError.hint }}
+            </div>
+            <button
+              class="btn btn-sm"
+              type="button"
+              data-retry-models
+              :disabled="modelListLoading"
+              @click="fetchModels"
+            >
+              重试
+            </button>
+          </div>
+          <div
+            v-else-if="modelList.length === 0"
+            class="hint model-picker-status"
+          >
+            没有可用模型。
+          </div>
+          <div
+            v-else-if="filteredModelGroups.length === 0"
+            class="hint model-picker-status"
+          >
+            没有匹配的模型。
+          </div>
+          <template v-else>
+            <section
+              v-for="group in filteredModelGroups"
+              :key="group.provider"
+              class="model-picker-group"
+            >
+              <div class="model-picker-group-head">
+                <span>{{ group.provider }}</span>
+                <span class="model-picker-count">{{ group.options.length }}</span>
+              </div>
+              <button
+                v-for="option in group.options"
+                :key="option.id"
+                class="model-picker-option"
+                :class="{ 'is-selected': option.id === selectedModelId }"
+                type="button"
+                :data-model-option="option.id"
+                @click="selectModel(option)"
+              >
+                <span class="model-picker-option-main">
+                  <span class="model-picker-option-name mono">
+                    {{ option.model }}
+                  </span>
+                  <span class="model-picker-option-meta">
+                    上下文 {{ option.context }} · 最大输出 {{ option.maxOut }}
+                  </span>
+                </span>
+                <span class="model-picker-option-tags">
+                  <span v-if="option.supportsThinking" class="model-picker-tag">
+                    思考
+                  </span>
+                  <span v-if="option.supportsImages" class="model-picker-tag">
+                    图像
+                  </span>
+                  <span
+                    v-if="option.id === selectedModelId"
+                    class="model-picker-check"
+                    aria-hidden="true"
+                  >
+                    ✓
+                  </span>
+                </span>
+              </button>
+            </section>
+          </template>
+        </div>
+      </div>
+    </template>
   </form>
 </template>
