@@ -14,12 +14,64 @@ struct AgentTarget: Decodable, Equatable, Sendable {
     var icon: String? = nil
 }
 
+enum SessionNameSource: String, Decodable, Equatable, Sendable {
+    case custom
+    case `default`
+}
+
 struct ChatSessionSummary: Decodable, Equatable, Identifiable, Sendable {
     let id: String
     let name: String
     let createdAt: String
     let running: Bool
     let agent: AgentTarget
+    let nameSource: SessionNameSource
+
+    init(
+        id: String,
+        name: String,
+        createdAt: String,
+        running: Bool,
+        agent: AgentTarget,
+        nameSource: SessionNameSource = .default
+    ) {
+        self.id = id
+        self.name = name
+        self.createdAt = createdAt
+        self.running = running
+        self.agent = agent
+        self.nameSource = nameSource
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case createdAt
+        case running
+        case agent
+        case nameSource
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        createdAt = try container.decode(String.self, forKey: .createdAt)
+        running = try container.decode(Bool.self, forKey: .running)
+        agent = try container.decode(AgentTarget.self, forKey: .agent)
+        nameSource = try container.decodeIfPresent(SessionNameSource.self, forKey: .nameSource) ?? .default
+    }
+
+    func withName(_ name: String, nameSource: SessionNameSource) -> ChatSessionSummary {
+        ChatSessionSummary(
+            id: id,
+            name: name,
+            createdAt: createdAt,
+            running: running,
+            agent: agent,
+            nameSource: nameSource
+        )
+    }
 }
 
 struct AgentListResponse: Decodable, Sendable {

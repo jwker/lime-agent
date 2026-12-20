@@ -42,7 +42,10 @@ struct ChatView: View {
         ))
         _sessionsModel = State(initialValue: SessionListModel(
             connection: connection,
-            agentId: agentId
+            agentId: agentId,
+            onSessionRenamed: { updated in
+                sessionList?.applyRenamedSession(updated)
+            }
         ))
     }
 

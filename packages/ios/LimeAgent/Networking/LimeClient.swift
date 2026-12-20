@@ -43,9 +43,41 @@ struct LimeClient: Sendable {
                     name: session.name,
                     createdAt: session.createdAt,
                     running: session.running,
-                    agent: session.agent ?? AgentTarget(id: agentId, name: agentId)
+                    agent: session.agent ?? AgentTarget(id: agentId, name: agentId),
+                    nameSource: session.nameSource ?? .default
                 )
             }
+        } catch {
+            throw LimeError.invalidResponse
+        }
+    }
+
+    func renameChatSession(
+        agentId: String,
+        sessionId: String,
+        name: String?
+    ) async throws -> ChatSessionSummary {
+        let body: Data
+        do {
+            body = try JSONEncoder().encode(RenameChatSessionBody(name: name))
+        } catch {
+            throw LimeError.invalidResponse
+        }
+        let data = try await sendData(
+            method: "PATCH",
+            path: "api/agents/\(agentId)/chat/sessions/\(sessionId)",
+            body: body
+        )
+        do {
+            let session = try JSONDecoder().decode(RenameChatSessionResponse.self, from: data).session
+            return ChatSessionSummary(
+                id: session.id,
+                name: session.name,
+                createdAt: session.createdAt,
+                running: session.running,
+                agent: AgentTarget(id: agentId, name: agentId),
+                nameSource: session.nameSource
+            )
         } catch {
             throw LimeError.invalidResponse
         }
@@ -58,9 +90,22 @@ struct LimeClient: Sendable {
             let createdAt: String
             let running: Bool
             let agent: AgentTarget?
+            let nameSource: SessionNameSource?
         }
 
         let sessions: [Session]
+    }
+
+    private struct RenameChatSessionResponse: Decodable {
+        struct Session: Decodable {
+            let id: String
+            let name: String
+            let nameSource: SessionNameSource
+            let createdAt: String
+            let running: Bool
+        }
+
+        let session: Session
     }
 
     private static func decodeChatSessions(from data: Data) throws -> [ChatSessionSummary] {
@@ -671,6 +716,23 @@ private struct SendChatMessageBody: Encodable {
 private struct CopyAgentBody: Encodable {
     let targetId: String
     let name: String?
+}
+
+private struct RenameChatSessionBody: Encodable {
+    let name: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case name
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        if let name {
+            try container.encode(name, forKey: .name)
+        } else {
+            try container.encodeNil(forKey: .name)
+        }
+    }
 }
 
 struct SseLineBuffer {

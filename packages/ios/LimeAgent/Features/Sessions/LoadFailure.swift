@@ -12,4 +12,11 @@ struct LoadFailure: Equatable, Sendable {
     init(_ error: LimeError) {
         self.init(message: error.userMessage, hint: error.hint)
     }
+
+    var displayText: String {
+        [message, hint]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+    }
 }

@@ -381,3 +381,219 @@ struct SessionListTests {
         #expect(home.selectedTab == .agents)
     }
 }
+
+@MainActor
+@Suite("Session rename")
+struct SessionRenameTests {
+    private let baseAddress = "http://192.168.1.20:8787"
+
+    private func makeConnection(server: StubServer) -> ConnectionModel {
+        ConnectionModel(
+            serverAddress: baseAddress,
+            token: "secret-token",
+            session: server.makeSession()
+        )
+    }
+
+    private func sessionsBody(_ rows: String) -> String {
+        "{\"sessions\":[\(rows)]}"
+    }
+
+    private func renameResponseJSON(
+        id: String,
+        name: String,
+        nameSource: String = "custom",
+        running: Bool = false
+    ) -> String {
+        """
+        {"session":{"id":"\(id)","name":"\(name)","nameSource":"\(nameSource)","createdAt":"2026-12-16T10:00:00.000Z","running":\(running)}}
+        """
+    }
+
+    private let initialRows = """
+    {"id":"s1","name":"第一个会话","nameSource":"custom","createdAt":"2026-12-16T10:00:00.000Z","running":false,"agent":{"id":"coder","name":"代码助手"}},
+    {"id":"s2","name":"第二个会话","nameSource":"default","createdAt":"2026-12-15T10:00:00.000Z","running":false,"agent":{"id":"coder","name":"代码助手"}},
+    {"id":"s3","name":"旧版会话","createdAt":"2026-12-14T10:00:00.000Z","running":false,"agent":{"id":"coder","name":"代码助手"}}
+    """
+
+    @Test func decodesNameSourceCustomDefaultAndMissing() async throws {
+        let server = StubServer(json: sessionsBody(initialRows))
+        let model = SessionListModel(connection: makeConnection(server: server))
+
+        await model.load()
+
+        guard case .loaded(let sessions) = model.state else {
+            Issue.record("Expected loaded sessions")
+            return
+        }
+        #expect(sessions.map(\.nameSource) == [.custom, .default, .default])
+    }
+
+    @Test func renameSendsPatchWithNormalizedNameAndUpdatesListInPlace() async throws {
+        let server = StubServer(json: sessionsBody(initialRows))
+        let model = SessionListModel(
+            connection: makeConnection(server: server),
+            agentId: "coder"
+        )
+        await model.load()
+        guard case .loaded(let before) = model.state else {
+            Issue.record("Expected loaded sessions")
+            return
+        }
+        let target = try #require(before.first { $0.id == "s2" })
+
+        server.setOutcome(.json(renameResponseJSON(
+            id: "s2",
+            name: "新名称",
+            nameSource: "custom"
+        )))
+        let succeeded = await model.renameSession(target, to: "  新   名称  ")
+
+        #expect(succeeded)
+        #expect(model.renameError == nil)
+        #expect(server.requests.count == 2)
+        let request = server.requests[1]
+        #expect(request.httpMethod == "PATCH")
+        #expect(request.url?.path == "/api/agents/coder/chat/sessions/s2")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer secret-token")
+        let body = try requestBodyJSON(request)
+        #expect(body["name"] as? String == "新 名称")
+
+        guard case .loaded(let after) = model.state else {
+            Issue.record("Expected loaded sessions")
+            return
+        }
+        #expect(after.map(\.id) == ["s1", "s2", "s3"])
+        #expect(after.map(\.name) == ["第一个会话", "新名称", "旧版会话"])
+        #expect(after.map(\.nameSource) == [.custom, .custom, .default])
+        #expect(after[1].createdAt == target.createdAt)
+        #expect(after[1].agent == target.agent)
+    }
+
+    @Test func unchangedAndInvalidNamesDoNotSendRequest() async throws {
+        let server = StubServer(json: sessionsBody(initialRows))
+        let model = SessionListModel(
+            connection: makeConnection(server: server),
+            agentId: "coder"
+        )
+        await model.load()
+        guard case .loaded(let initial) = model.state else {
+            Issue.record("Expected loaded sessions")
+            return
+        }
+        let target = try #require(initial.first { $0.id == "s2" })
+
+        let unchanged = await model.renameSession(target, to: "  第二个会话  ")
+        #expect(unchanged)
+        #expect(server.requests.count == 1)
+        #expect(model.renameError == nil)
+
+        let empty = await model.renameSession(target, to: "  \n\t ")
+        #expect(!empty)
+        #expect(server.requests.count == 1)
+        #expect(model.renameError?.message == "会话名称不能为空。")
+
+        let tooLong = await model.renameSession(target, to: String(repeating: "字", count: 81))
+        #expect(!tooLong)
+        #expect(server.requests.count == 1)
+        #expect(model.renameError?.message == "会话名称不能超过 80 个字符。")
+        #expect(model.state == .loaded(initial))
+    }
+
+    @Test func renameFailureKeepsOldValueAndExposesError() async throws {
+        let server = StubServer(json: sessionsBody(initialRows))
+        let model = SessionListModel(
+            connection: makeConnection(server: server),
+            agentId: "coder"
+        )
+        await model.load()
+        guard case .loaded(let initial) = model.state else {
+            Issue.record("Expected loaded sessions")
+            return
+        }
+        let target = try #require(initial.first { $0.id == "s2" })
+
+        server.setOutcome(.json(
+            #"{"error":{"code":"INTERNAL","message":"保存会话名称失败","hint":"请稍后重试"}}"#,
+            status: 500
+        ))
+        let succeeded = await model.renameSession(target, to: "失败的新名称")
+
+        #expect(!succeeded)
+        #expect(model.state == .loaded(initial))
+        #expect(model.renameError == LoadFailure(message: "保存会话名称失败", hint: "请稍后重试"))
+    }
+
+    @Test func restoreDefaultSendsNullAndUpdatesNameSource() async throws {
+        let server = StubServer(json: sessionsBody(initialRows))
+        let model = SessionListModel(
+            connection: makeConnection(server: server),
+            agentId: "coder"
+        )
+        await model.load()
+        guard case .loaded(let before) = model.state else {
+            Issue.record("Expected loaded sessions")
+            return
+        }
+        let target = try #require(before.first { $0.id == "s1" })
+
+        server.setOutcome(.json(renameResponseJSON(
+            id: "s1",
+            name: "默认名称",
+            nameSource: "default"
+        )))
+        let succeeded = await model.renameSession(target, to: nil)
+
+        #expect(succeeded)
+        let request = try #require(server.requests.last)
+        #expect(request.httpMethod == "PATCH")
+        #expect(request.url?.path == "/api/agents/coder/chat/sessions/s1")
+        let body = try requestBodyJSON(request)
+        #expect(body.keys.contains("name"))
+        #expect(body["name"] is NSNull)
+
+        guard case .loaded(let after) = model.state else {
+            Issue.record("Expected loaded sessions")
+            return
+        }
+        #expect(after.map(\.id) == ["s1", "s2", "s3"])
+        #expect(after[0].name == "默认名称")
+        #expect(after[0].nameSource == .default)
+    }
+
+    @Test func renameInSidebarSyncsSharedHomeListKeepingOrder() async throws {
+        let server = StubServer(json: sessionsBody(initialRows))
+        let connection = makeConnection(server: server)
+        let home = SessionListModel(connection: connection)
+        await home.load()
+        let sidebar = SessionListModel(
+            connection: connection,
+            agentId: "coder",
+            onSessionRenamed: { updated in
+                home.applyRenamedSession(updated)
+            }
+        )
+        await sidebar.load()
+        guard case .loaded(let sidebarSessions) = sidebar.state else {
+            Issue.record("Expected loaded sidebar sessions")
+            return
+        }
+        let target = try #require(sidebarSessions.first { $0.id == "s2" })
+
+        server.setOutcome(.json(renameResponseJSON(
+            id: "s2",
+            name: "共享新名称",
+            nameSource: "custom"
+        )))
+        let succeeded = await sidebar.renameSession(target, to: "共享新名称")
+
+        #expect(succeeded)
+        guard case .loaded(let homeSessions) = home.state else {
+            Issue.record("Expected loaded home sessions")
+            return
+        }
+        #expect(homeSessions.map(\.id) == ["s1", "s2", "s3"])
+        #expect(homeSessions[1].name == "共享新名称")
+        #expect(homeSessions[1].nameSource == .custom)
+    }
+}

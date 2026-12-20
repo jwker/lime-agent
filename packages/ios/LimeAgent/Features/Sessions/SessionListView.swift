@@ -4,9 +4,22 @@ struct SessionListView: View {
     let model: SessionListModel
     let home: HomeModel
 
+    @State private var renameTarget: ChatSessionSummary?
+    @State private var renameDraft = ""
+
     var body: some View {
         content
             .task { await model.loadIfNeeded() }
+            .sessionRenamePrompt(
+                model: model,
+                target: $renameTarget,
+                draft: $renameDraft
+            )
+    }
+
+    private func beginRename(_ session: ChatSessionSummary) {
+        renameDraft = session.name
+        renameTarget = session
     }
 
     @ViewBuilder
@@ -34,12 +47,7 @@ struct SessionListView: View {
         ContentUnavailableView {
             Label("无法加载会话", systemImage: "exclamationmark.triangle")
         } description: {
-            Text(
-                [failure.message, failure.hint]
-                    .compactMap { $0 }
-                    .filter { !$0.isEmpty }
-                    .joined(separator: "\n")
-            )
+            Text(failure.displayText)
         } actions: {
             Button("重试") {
                 home.launch { await model.load() }
@@ -77,6 +85,17 @@ struct SessionListView: View {
                     ForEach(group.sessions) { session in
                         SessionRow(session: session) {
                             home.openSession(session)
+                        }
+                        .contextMenu {
+                            SessionRenameCommand(session: session) {
+                                beginRename(session)
+                            }
+                        }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            SessionRenameCommand(session: session) {
+                                beginRename(session)
+                            }
+                            .tint(LimeTheme.accent)
                         }
                     }
                 } header: {
@@ -179,5 +198,157 @@ private struct SessionRow: View {
 
     private var accessibilityLabel: String {
         "\(session.name)，Agent \(session.agent.name)，\(RelativeTime.format(session.createdAt))"
+    }
+}
+
+
+
+struct SessionRenameCommand: View {
+    let session: ChatSessionSummary
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label("重命名", systemImage: "pencil")
+        }
+        .accessibilityLabel("重命名会话：\(session.name)")
+        .accessibilityHint("打开重命名弹窗")
+    }
+}
+
+struct SessionRenamePromptModifier: ViewModifier {
+    let model: SessionListModel
+    @Binding var target: ChatSessionSummary?
+    @Binding var draft: String
+    @State private var alert: PresentedAlert?
+
+    private enum PresentedAlert: Identifiable {
+        case edit(ChatSessionSummary)
+        case failure(LoadFailure)
+
+        var id: String {
+            switch self {
+            case .edit(let session):
+                return "edit-\(session.agent.id):\(session.id)"
+            case .failure(let failure):
+                return "failure-\(failure.message):\(failure.hint ?? "")"
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .edit:
+                return "重命名会话"
+            case .failure:
+                return "重命名失败"
+            }
+        }
+    }
+
+    private var isPresented: Binding<Bool> {
+        Binding(
+            get: { alert != nil },
+            set: { newValue in
+                if !newValue {
+                    dismissAlert()
+                }
+            }
+        )
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                if let target, alert == nil {
+                    alert = .edit(target)
+                }
+            }
+            .onChange(of: target) { _, newValue in
+                if let newValue {
+                    alert = .edit(newValue)
+                } else if case .edit = alert {
+                    alert = nil
+                }
+            }
+            .alert(
+                alert?.title ?? "",
+                isPresented: isPresented,
+                presenting: alert
+            ) { presented in
+                switch presented {
+                case .edit(let session):
+                    TextField("会话名称", text: $draft)
+                        .accessibilityLabel("会话名称")
+                        .accessibilityHint("输入新的会话名称，最多 80 个字符")
+                    Button("保存") {
+                        submit(session: session, name: draft)
+                    }
+                    .accessibilityLabel("保存会话名称")
+                    .accessibilityHint("保存并关闭重命名弹窗")
+                    if session.nameSource == .custom {
+                        Button("恢复默认名称", role: .destructive) {
+                            submit(session: session, name: nil)
+                        }
+                        .accessibilityLabel("恢复默认会话名称")
+                        .accessibilityHint("清除自定义名称并使用默认会话名称")
+                    }
+                    Button("取消", role: .cancel) {
+                        dismissAlert()
+                    }
+                    .accessibilityLabel("取消重命名")
+                    .accessibilityHint("关闭弹窗且不修改名称")
+                case .failure:
+                    Button("好", role: .cancel) {
+                        dismissAlert()
+                    }
+                    .accessibilityLabel("关闭重命名错误提示")
+                    .accessibilityHint("关闭错误提示")
+                }
+            } message: { presented in
+                switch presented {
+                case .edit(let session):
+                    Text(
+                        session.nameSource == .custom
+                            ? "输入新的会话名称，最多 \(SessionListModel.sessionNameMaxLength) 个字符；也可以恢复默认名称。"
+                            : "输入新的会话名称，最多 \(SessionListModel.sessionNameMaxLength) 个字符。"
+                    )
+                case .failure(let failure):
+                    Text(failure.displayText)
+                }
+            }
+    }
+
+    private func dismissAlert() {
+        if case .edit = alert {
+            target = nil
+        }
+        alert = nil
+        model.clearRenameError()
+    }
+
+    private func submit(session: ChatSessionSummary, name: String?) {
+        target = nil
+        alert = nil
+        Task { @MainActor in
+            let succeeded = await model.renameSession(session, to: name)
+            guard !succeeded, let failure = model.renameError else { return }
+            // 等待系统重命名弹窗完成收起后再展示错误弹窗，避免被正在关闭的弹窗吞掉。
+            try? await Task.sleep(for: .milliseconds(300))
+            alert = .failure(failure)
+        }
+    }
+}
+
+extension View {
+    func sessionRenamePrompt(
+        model: SessionListModel,
+        target: Binding<ChatSessionSummary?>,
+        draft: Binding<String>
+    ) -> some View {
+        modifier(SessionRenamePromptModifier(
+            model: model,
+            target: target,
+            draft: draft
+        ))
     }
 }

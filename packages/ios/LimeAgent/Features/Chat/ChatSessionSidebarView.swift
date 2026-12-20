@@ -6,6 +6,9 @@ struct ChatSessionSidebarView: View {
     let onNewSession: () -> Void
     let onSelectSession: (String) -> Void
 
+    @State private var renameTarget: ChatSessionSummary?
+    @State private var renameDraft = ""
+
     var body: some View {
         NavigationStack {
             ZStack {
@@ -27,6 +30,16 @@ struct ChatSessionSidebarView: View {
         }
         .task { await model.load() }
         .presentationDragIndicator(.visible)
+        .sessionRenamePrompt(
+            model: model,
+            target: $renameTarget,
+            draft: $renameDraft
+        )
+    }
+
+    private func beginRename(_ session: ChatSessionSummary) {
+        renameDraft = session.name
+        renameTarget = session
     }
 
     @ViewBuilder
@@ -54,12 +67,7 @@ struct ChatSessionSidebarView: View {
         ContentUnavailableView {
             Label("无法加载会话", systemImage: "exclamationmark.triangle")
         } description: {
-            Text(
-                [failure.message, failure.hint]
-                    .compactMap { $0 }
-                    .filter { !$0.isEmpty }
-                    .joined(separator: "\n")
-            )
+            Text(failure.displayText)
         } actions: {
             Button("重试") {
                 Task { await model.load() }
@@ -106,6 +114,11 @@ struct ChatSessionSidebarView: View {
                 .accessibilityValue(session.running ? "运行中" : (session.id == currentSessionId ? "当前会话" : ""))
                 .accessibilityHint("切换到该会话")
                 .accessibilityAddTraits(session.id == currentSessionId ? .isSelected : [])
+                .contextMenu {
+                    SessionRenameCommand(session: session) {
+                        beginRename(session)
+                    }
+                }
             }
         }
         .listStyle(.insetGrouped)
