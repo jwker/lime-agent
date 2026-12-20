@@ -313,58 +313,62 @@ function handleInputKeydown(event: KeyboardEvent): void {
             </div>
 
             <template v-else>
-              <button
+              <div
                 class="chat-session-item"
                 :class="{
                   'is-active':
                     session.agent.id === currentAgentId &&
                     session.id === currentSessionId,
                 }"
-                type="button"
                 :data-session-id="session.id"
                 :data-session-agent-id="session.agent.id"
                 @click="$emit('select', session)"
               >
-                <span class="chat-session-name">{{ session.name }}</span>
-                <span class="chat-session-meta">
-                  <span class="chat-session-agent">{{ session.agent.name }}</span>
-                  <span
-                    v-if="session.running"
-                    class="chat-session-running"
-                    data-session-running
-                  >
-                    <span
-                      class="chat-session-running-dot"
-                      aria-hidden="true"
-                    ></span>
-                    运行中
-                  </span>
-                </span>
-              </button>
-              <button
-                v-if="session.id.length > 0"
-                class="chat-session-rename"
-                type="button"
-                :aria-label="`重命名会话：${session.name}`"
-                title="重命名会话"
-                :disabled="saving"
-                data-rename-session
-                @click="startEdit(session)"
-              >
-                <svg
-                  viewBox="0 0 16 16"
-                  width="14"
-                  height="14"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.5"
-                  stroke-linecap="square"
-                  aria-hidden="true"
+                <button
+                  class="chat-session-select"
+                  type="button"
                 >
-                  <path d="M10.5 2.5l3 3-7.5 7.5H3v-3z" />
-                  <path d="M9 4l3 3" />
-                </svg>
-              </button>
+                  <span class="chat-session-name">{{ session.name }}</span>
+                  <span class="chat-session-meta">
+                    <span class="chat-session-agent">{{ session.agent.name }}</span>
+                    <span
+                      v-if="session.running"
+                      class="chat-session-running"
+                      data-session-running
+                    >
+                      <span
+                        class="chat-session-running-dot"
+                        aria-hidden="true"
+                      ></span>
+                      运行中
+                    </span>
+                  </span>
+                </button>
+                <button
+                  v-if="session.id.length > 0"
+                  class="chat-session-rename"
+                  type="button"
+                  :aria-label="`重命名会话：${session.name}`"
+                  title="重命名会话"
+                  :disabled="saving"
+                  data-rename-session
+                  @click.stop="startEdit(session)"
+                >
+                  <svg
+                    viewBox="0 0 16 16"
+                    width="14"
+                    height="14"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linecap="square"
+                    aria-hidden="true"
+                  >
+                    <path d="M10.5 2.5l3 3-7.5 7.5H3v-3z" />
+                    <path d="M9 4l3 3" />
+                  </svg>
+                </button>
+              </div>
             </template>
           </li>
         </ul>

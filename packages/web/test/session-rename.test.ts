@@ -199,7 +199,7 @@ afterEach(() => {
 });
 
 describe("Web 端会话重命名", () => {
-  it("首页与会话页侧栏行都在末尾显示可聚焦的重命名按钮且不嵌套交互元素", async () => {
+  it("首页与会话页侧栏行的重命名按钮内嵌在会话项内且不嵌套原生交互元素", async () => {
     const sessions = sessionsFixture();
     mockFetch({
       "GET /api/chat/sessions": () => jsonResponse({ sessions }),
@@ -217,7 +217,8 @@ describe("Web 端会话重命名", () => {
       const rename = row.find("[data-rename-session]");
       expect(select.exists()).toBe(true);
       expect(rename.exists()).toBe(true);
-      expect(select.find("[data-rename-session]").exists()).toBe(false);
+      expect(select.find("[data-rename-session]").exists()).toBe(true);
+      expect(row.findAll("button button")).toHaveLength(0);
       expect(rename.attributes("aria-label")).toContain("重命名");
       expect(rename.attributes("type")).toBe("button");
       (rename.element as HTMLButtonElement).focus();
@@ -226,6 +227,10 @@ describe("Web 端会话重命名", () => {
     expect(homeRows[0]!.find("[data-rename-session]").attributes("aria-label")).toBe(
       "重命名会话：写作会话",
     );
+    await homeRows[0]!.find("[data-rename-session]").trigger("click");
+    await nextTick();
+    expect(editor(home.wrapper).exists()).toBe(true);
+    expect(home.router.currentRoute.value.path).toBe("/");
     home.wrapper.unmount();
     wrappers.pop();
 
@@ -233,12 +238,12 @@ describe("Web 端会话重命名", () => {
     const chatRows = rows(chat.wrapper);
     expect(chatRows).toHaveLength(2);
     for (const row of chatRows) {
-      expect(row.find(".chat-session-item").exists()).toBe(true);
+      const select = row.find(".chat-session-item");
+      expect(select.exists()).toBe(true);
       const rename = row.find("[data-rename-session]");
       expect(rename.exists()).toBe(true);
-      expect(row.find(".chat-session-item [data-rename-session]").exists()).toBe(
-        false,
-      );
+      expect(select.find("[data-rename-session]").exists()).toBe(true);
+      expect(row.findAll("button button")).toHaveLength(0);
     }
   });
 
