@@ -21,6 +21,7 @@ import type {
 
 export interface DirectTurnHandleInput {
   sessionPath: string;
+  sessionId: string;
   runId: string;
   userMessage: string;
   model: DirectModelDescriptor;
@@ -240,6 +241,7 @@ export function createDirectTurnHandle(
             model: input.model,
             messages: input.messages,
             signal: controller.signal,
+            sessionId: input.sessionId,
             ...(input.env === undefined ? {} : { env: input.env }),
             ...(input.userConfigDir === undefined
               ? {}

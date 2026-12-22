@@ -594,6 +594,7 @@ export class ChatService {
       this.notifyReservationWaiters(currentKey);
       const handle = createDirectTurnHandle({
         sessionPath,
+        sessionId: currentSessionId,
         runId,
         userMessage: input.message,
         model,

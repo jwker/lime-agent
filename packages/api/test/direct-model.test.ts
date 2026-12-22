@@ -1746,6 +1746,7 @@ describe("内置直连模型 Agent", () => {
     const ctx = await tempContext();
     const env = await setupEnv(ctx);
     const capturedContexts: Array<Record<string, unknown>> = [];
+    const capturedStreamOptions: Array<Record<string, unknown>> = [];
     const streamEvents: unknown[][] = [
       [
         { type: "start", partial: { role: "assistant", content: [] } },
@@ -1856,8 +1857,10 @@ describe("内置直连模型 Agent", () => {
           streamSimple: (
             _model: unknown,
             context: Record<string, unknown>,
+            options: Record<string, unknown>,
           ) => {
             capturedContexts.push(context);
+            capturedStreamOptions.push(options);
             const events = streamEvents.shift() ?? [];
             return (async function* () {
               for (const event of events) yield event;
@@ -1939,6 +1942,9 @@ describe("内置直连模型 Agent", () => {
     expect(q(secondEvents)).toBe("仅最终文本");
 
     expect(capturedContexts).toHaveLength(2);
+    expect(capturedStreamOptions).toHaveLength(2);
+    expect(capturedStreamOptions[0]!.sessionId).toBe(sessionId);
+    expect(capturedStreamOptions[1]!.sessionId).toBe(sessionId);
     const secondContext = capturedContexts[1]!;
     expect(Object.keys(secondContext)).toEqual(["messages"]);
     const contextMessages = secondContext.messages as Array<

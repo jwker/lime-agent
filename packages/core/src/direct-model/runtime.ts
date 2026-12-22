@@ -30,6 +30,7 @@ export interface DirectModelStreamRequest {
   model: DirectModelDescriptor;
   messages: readonly DirectModelContextMessage[];
   signal: AbortSignal;
+  sessionId: string;
   env?: NodeJS.ProcessEnv;
   userConfigDir?: string;
 }
@@ -177,6 +178,7 @@ export class PiDirectModelRuntime implements DirectModelRuntime {
     const providerEnv = toProviderEnv(request.env ?? process.env);
     const streamOptions: SdkStreamOptions = {
       signal: request.signal,
+      sessionId: request.sessionId,
       ...(providerEnv === undefined ? {} : { env: providerEnv }),
     };
 
