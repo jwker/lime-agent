@@ -353,13 +353,16 @@ export async function readDirectCompletedMessages(
   const messages: DirectModelContextMessage[] = [];
   for (const runId of order) {
     const group = groups.get(runId);
-    if (group === undefined || group.status !== "completed") continue;
-    if (group.user !== undefined) {
-      messages.push({ role: "user", content: group.user });
+    if (
+      group === undefined ||
+      group.status !== "completed" ||
+      group.user === undefined ||
+      group.assistant === undefined
+    ) {
+      continue;
     }
-    if (group.assistant !== undefined) {
-      messages.push({ role: "assistant", content: group.assistant });
-    }
+    messages.push({ role: "user", content: group.user });
+    messages.push({ role: "assistant", content: group.assistant });
   }
   return messages;
 }

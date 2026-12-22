@@ -486,6 +486,32 @@ describe("直连模型：对话页", () => {
       },
     });
     stream!.enqueue({
+      type: "item_start",
+      item: { type: "assistant_message", id: "r1:assistant:0", text: "" },
+    });
+    stream!.enqueue({
+      type: "item_delta",
+      itemId: "r1:assistant:0",
+      delta: "部分回复",
+    });
+    stream!.enqueue({
+      type: "item_end",
+      item: {
+        type: "assistant_message",
+        id: "r1:assistant:0",
+        text: "部分回复",
+      },
+    });
+    stream!.enqueue({
+      type: "error",
+      item: {
+        type: "error",
+        id: "r1:error:0",
+        message: "回合已取消。",
+        code: "CHAT_TURN_CANCELLED",
+      },
+    });
+    stream!.enqueue({
       type: "turn_end",
       runId: "r1",
       status: "cancelled",
@@ -495,6 +521,14 @@ describe("直连模型：对话页", () => {
     await nextTick();
 
     expect(wrapper.find("[data-stop-turn]").exists()).toBe(false);
+    expect(wrapper.text()).toContain("部分回复");
+    expect(wrapper.text()).toContain("回合已取消。");
+    const cancelledError = wrapper.find('[data-item-type="error"]');
+    expect(cancelledError.exists()).toBe(true);
+    expect(cancelledError.find(".error-title").text()).toBe("回合已取消");
+    expect(cancelledError.find("[data-retry-error]").exists()).toBe(false);
+    expect(wrapper.find('[data-item-type="thinking"]').exists()).toBe(false);
+    expect(wrapper.find('[data-item-type="tool_call"]').exists()).toBe(false);
     const postCall = fetchMock.mock.calls.find(
       ([inputArg, init]) =>
         String(inputArg) === "/api/agents/direct-model/chat/messages" &&
@@ -504,6 +538,371 @@ describe("直连模型：对话页", () => {
       sessionId: "d1",
       message: "请停止",
     });
+  });
+
+  it("刷新后展示失败与取消轮次的部分回复和错误，并可在完整轮次后继续对话", async () => {
+    let stream: ReturnType<typeof sseResponse> | undefined;
+    const fetchMock = mockFetch({
+      "GET /api/chat/sessions": () =>
+        jsonResponse({ sessions: [directSession] }),
+      "GET /api/agents/direct-model/chat/sessions/d1/messages": () =>
+        jsonResponse({
+          items: [
+            {
+              type: "user_message",
+              id: "u1",
+              text: "完成问题",
+              createdAt: "2026-12-20T10:00:00",
+            },
+            {
+              type: "assistant_message",
+              id: "a1",
+              text: "完成回答",
+            },
+            {
+              type: "user_message",
+              id: "u2",
+              text: "失败问题",
+              createdAt: "2026-12-20T10:01:00",
+            },
+            {
+              type: "assistant_message",
+              id: "a2",
+              text: "失败部分回答",
+            },
+            {
+              type: "error",
+              id: "e2",
+              message: "模型暂时不可用",
+              code: "MODEL_ERROR",
+            },
+            {
+              type: "user_message",
+              id: "u3",
+              text: "取消问题",
+              createdAt: "2026-12-20T10:02:00",
+            },
+            {
+              type: "assistant_message",
+              id: "a3",
+              text: "取消部分回答",
+            },
+            {
+              type: "error",
+              id: "e3",
+              message: "回合已取消。",
+              code: "CHAT_TURN_CANCELLED",
+            },
+            {
+              type: "thinking",
+              id: "t1",
+              text: "不可见思考",
+            },
+            {
+              type: "tool_call",
+              id: "c1",
+              name: "read",
+              status: "completed",
+            },
+          ],
+          running: false,
+          model: "anthropic/claude-sonnet-5",
+          modelAvailable: true,
+        }),
+      "POST /api/agents/direct-model/chat/messages": () => {
+        stream = sseResponse();
+        return stream.response;
+      },
+    });
+    const { wrapper } = await mountApp("/agents/direct-model/chat/d1");
+
+    for (const text of [
+      "完成问题",
+      "完成回答",
+      "失败问题",
+      "失败部分回答",
+      "模型暂时不可用",
+      "取消问题",
+      "取消部分回答",
+      "回合已取消。",
+    ]) {
+      expect(wrapper.text()).toContain(text);
+    }
+    expect(wrapper.findAll('[data-item-type="assistant_message"]')).toHaveLength(3);
+    const errorRows = wrapper.findAll('[data-item-type="error"]');
+    expect(errorRows).toHaveLength(2);
+    expect(errorRows[0]!.find(".error-title").text()).toBe("本回合运行失败");
+    expect(errorRows[1]!.find(".error-title").text()).toBe("回合已取消");
+    expect(wrapper.find("[data-retry-error]").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("不可见思考");
+    expect(wrapper.find('[data-item-type="thinking"]').exists()).toBe(false);
+    expect(wrapper.find('[data-item-type="tool_call"]').exists()).toBe(false);
+    expect(wrapper.find(".process-item").exists()).toBe(false);
+    expect(wrapper.find('input[type="file"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("附件");
+    expect(wrapper.find("[data-files-link]").exists()).toBe(false);
+    expect(
+      calledUrls(fetchMock).some((url) => url.includes("/workspace/")),
+    ).toBe(false);
+
+    await wrapper.find(".chat-composer textarea").setValue("继续问题");
+    await wrapper.find("[data-send-message]").trigger("click");
+    await flushPromises();
+
+    const postCall = fetchMock.mock.calls.find(
+      ([inputArg, init]) =>
+        String(inputArg) === "/api/agents/direct-model/chat/messages" &&
+        (init as RequestInit | undefined)?.method === "POST",
+    );
+    expect(JSON.parse(String((postCall![1] as RequestInit).body))).toEqual({
+      sessionId: "d1",
+      message: "继续问题",
+    });
+
+    stream!.enqueue({
+      type: "turn_start",
+      runId: "r2",
+      sessionId: "d1",
+      userItem: {
+        type: "user_message",
+        id: "r2:user",
+        text: "继续问题",
+        createdAt: "2026-12-20T10:03:00",
+      },
+    });
+    stream!.enqueue({
+      type: "item_start",
+      item: { type: "assistant_message", id: "r2:assistant:0", text: "" },
+    });
+    stream!.enqueue({
+      type: "item_delta",
+      itemId: "r2:assistant:0",
+      delta: "继续回答",
+    });
+    stream!.enqueue({
+      type: "item_end",
+      item: {
+        type: "assistant_message",
+        id: "r2:assistant:0",
+        text: "继续回答",
+      },
+    });
+    stream!.enqueue({
+      type: "turn_end",
+      runId: "r2",
+      status: "completed",
+    });
+    stream!.close();
+    await flushPromises();
+    await nextTick();
+
+    expect(wrapper.text()).toContain("继续回答");
+    expect(wrapper.text()).toContain("失败部分回答");
+    expect(wrapper.text()).toContain("取消部分回答");
+  });
+
+  it("直连历史支持加载更早分页并继续过滤非直连 item", async () => {
+    const fetchMock = mockFetch({
+      "GET /api/chat/sessions": () =>
+        jsonResponse({ sessions: [directSession] }),
+      "GET /api/agents/direct-model/chat/sessions/d1/messages": () =>
+        jsonResponse({
+          items: [
+            {
+              type: "user_message",
+              id: "u3",
+              text: "最新问题",
+              createdAt: "2026-12-20T10:02:00",
+            },
+            {
+              type: "assistant_message",
+              id: "a3",
+              text: "最新回答",
+            },
+          ],
+          nextCursor: "cursor-1",
+          running: false,
+          model: "anthropic/claude-sonnet-5",
+          modelAvailable: true,
+        }),
+      "GET /api/agents/direct-model/chat/sessions/d1/messages?before=cursor-1":
+        () =>
+          jsonResponse({
+            items: [
+              {
+                type: "user_message",
+                id: "u1",
+                text: "最早问题",
+                createdAt: "2026-12-20T10:00:00",
+              },
+              {
+                type: "thinking",
+                id: "t1",
+                text: "更早思考",
+              },
+              {
+                type: "tool_call",
+                id: "c1",
+                name: "read",
+                status: "completed",
+              },
+              {
+                type: "assistant_message",
+                id: "a1",
+                text: "最早回答",
+              },
+              {
+                type: "error",
+                id: "e1",
+                message: "更早错误",
+                code: "MODEL_ERROR",
+              },
+            ],
+            running: false,
+          }),
+    });
+    const { wrapper } = await mountApp("/agents/direct-model/chat/d1");
+
+    expect(wrapper.text()).toContain("最新问题");
+    expect(wrapper.text()).not.toContain("最早问题");
+    const loadEarlier = wrapper.find("[data-load-earlier]");
+    expect(loadEarlier.exists()).toBe(true);
+    await loadEarlier.trigger("click");
+    await flushPromises();
+    await nextTick();
+
+    expect(
+      fetchMock.mock.calls.some(
+        ([input]) =>
+          String(input) ===
+          "/api/agents/direct-model/chat/sessions/d1/messages?before=cursor-1",
+      ),
+    ).toBe(true);
+    expect(wrapper.text()).toContain("最早问题");
+    expect(wrapper.text()).toContain("最早回答");
+    expect(wrapper.text()).toContain("更早错误");
+    expect(wrapper.text()).toContain("最新问题");
+    expect(wrapper.text()).not.toContain("更早思考");
+    expect(wrapper.find('[data-item-type="thinking"]').exists()).toBe(false);
+    expect(wrapper.find('[data-item-type="tool_call"]').exists()).toBe(false);
+    const text = wrapper.find(".chat-message-stack").text();
+    expect(text.indexOf("最早问题")).toBeLessThan(text.indexOf("最新问题"));
+    expect(wrapper.find("[data-load-earlier]").exists()).toBe(false);
+    expect(currentModelText(wrapper)).toBe("anthropic/claude-sonnet-5");
+  });
+
+  it("直连运行中显示提示并支持重命名与恢复默认名称，不中断当前轮次", async () => {
+    const runningDirectSession = {
+      ...directSession,
+      name: "原直连会话",
+      nameSource: "custom",
+      running: true,
+    };
+    const patchBodies: unknown[] = [];
+    const fetchMock = mockFetch({
+      "GET /api/chat/sessions": () =>
+        jsonResponse({ sessions: [runningDirectSession] }),
+      "GET /api/agents/direct-model/chat/sessions/d1/messages": () =>
+        jsonResponse({
+          items: [
+            {
+              type: "user_message",
+              id: "u1",
+              text: "运行中问题",
+              createdAt: "2026-12-20T10:00:00",
+            },
+            {
+              type: "assistant_message",
+              id: "a1",
+              text: "运行中部分回复",
+            },
+            {
+              type: "error",
+              id: "e1",
+              message: "上一次失败",
+              code: "MODEL_ERROR",
+            },
+          ],
+          running: true,
+          model: "anthropic/claude-sonnet-5",
+          modelAvailable: true,
+        }),
+      "PATCH /api/agents/direct-model/chat/sessions/d1": (
+        _url,
+        _method,
+        init,
+      ) => {
+        const body = JSON.parse(String(init?.body)) as { name: string | null };
+        patchBodies.push(body);
+        return jsonResponse({
+          session:
+            body.name === null
+              ? {
+                  id: "d1",
+                  name: "运行中问题",
+                  nameSource: "default",
+                  createdAt: "2026-12-20T10:00:00",
+                  running: true,
+                }
+              : {
+                  id: "d1",
+                  name: body.name,
+                  nameSource: "custom",
+                  createdAt: "2026-12-20T10:00:00",
+                  running: true,
+                },
+        });
+      },
+    });
+    const { wrapper } = await mountApp("/agents/direct-model/chat/d1");
+
+    expect(wrapper.find("[data-running-notice]").text()).toContain(
+      "回合运行中",
+    );
+    expect(wrapper.find("[data-session-running]").exists()).toBe(true);
+    expect(wrapper.find("[data-stop-turn]").exists()).toBe(true);
+    expect(
+      wrapper.find(".chat-composer textarea").attributes("disabled"),
+    ).toBeDefined();
+    expect(wrapper.text()).toContain("运行中部分回复");
+    expect(wrapper.text()).toContain("上一次失败");
+
+    await wrapper.find("[data-rename-session]").trigger("click");
+    await nextTick();
+    const input = wrapper.find<HTMLInputElement>("[data-session-name-input]");
+    await input.setValue("运行中改名");
+    await flushPromises();
+    await wrapper.find("[data-save-session-name]").trigger("click");
+    await flushPromises();
+    await nextTick();
+
+    expect(patchBodies[0]).toEqual({ name: "运行中改名" });
+    expect(wrapper.find(".chat-session-name").text()).toBe("运行中改名");
+    expect(wrapper.find("[data-running-notice]").exists()).toBe(true);
+    expect(wrapper.find("[data-session-running]").exists()).toBe(true);
+
+    await wrapper.find("[data-rename-session]").trigger("click");
+    await nextTick();
+    await wrapper.find("[data-restore-session-name]").trigger("click");
+    await flushPromises();
+    await nextTick();
+
+    expect(patchBodies[1]).toEqual({ name: null });
+    expect(wrapper.find(".chat-session-name").text()).toBe("运行中问题");
+    expect(wrapper.find("[data-running-notice]").exists()).toBe(true);
+    expect(wrapper.find("[data-session-running]").exists()).toBe(true);
+    expect(wrapper.find("[data-stop-turn]").exists()).toBe(true);
+    expect(
+      wrapper.findAll('[data-item-type="error"]'),
+    ).toHaveLength(1);
+    expect(
+      fetchMock.mock.calls.some(
+        ([input, init]) =>
+          String(input) ===
+            "/api/agents/direct-model/chat/sessions/d1/cancel" &&
+          (init as RequestInit | undefined)?.method === "POST",
+      ),
+    ).toBe(false);
   });
 });
 

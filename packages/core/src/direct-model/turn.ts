@@ -104,6 +104,11 @@ export function createDirectTurnHandle(
       text = finalText;
     }
 
+    let effectiveStatus = status;
+    let errorMessageValue = details.errorMessage;
+    let errorCodeValue = details.errorCode;
+
+    let persistError: string | undefined;
     try {
       if (finalText.length > 0) {
         await appendDirectAssistantMessage(input.sessionPath, {
@@ -112,53 +117,41 @@ export function createDirectTurnHandle(
           timestamp: input.now(),
         });
       }
-    } catch {
-      // 持久化失败不阻止回合结束事件。
+    } catch (error) {
+      persistError = `保存助手消息失败：${errorMessage(error)}`;
     }
 
-    if (status === "failed") {
+    if (effectiveStatus === "completed") {
+      if (finalText.length === 0) {
+        effectiveStatus = "failed";
+        errorMessageValue = "模型未返回助手回复。";
+        errorCodeValue = "MODEL_EMPTY_RESPONSE";
+      } else if (persistError !== undefined) {
+        effectiveStatus = "failed";
+        errorMessageValue = persistError;
+        errorCodeValue = "DIRECT_SESSION_PERSIST_FAILED";
+      }
+    }
+
+    if (effectiveStatus === "failed") {
       const rawMessage =
-        details.result?.errorMessage ??
-        details.errorMessage ??
-        "模型调用失败。";
-      const message = sanitizeChatErrorMessage(
-        rawMessage,
-        input.sanitizeOptions,
+        details.result?.errorMessage ?? errorMessageValue ?? "模型调用失败。";
+      await finishWithError(
+        "failed",
+        sanitizeChatErrorMessage(rawMessage, input.sanitizeOptions),
+        details.result?.errorCode ?? errorCodeValue ?? "MODEL_ERROR",
+        finalText,
       );
-      const code =
-        details.result?.errorCode ?? details.errorCode ?? "MODEL_ERROR";
-      try {
-        await appendDirectError(input.sessionPath, {
-          runId: input.runId,
-          message,
-          code,
-        });
-      } catch {
-        // 持久化失败不阻止回合结束事件。
-      }
-      await recordTurnEnd("failed");
-      if (assistantStarted) {
-        emit({ type: "item_end", item: assistantItem(finalText) });
-      }
-      emit({
-        type: "error",
-        item: {
-          type: "error",
-          id: `${input.runId}:error:0`,
-          message,
-          code,
-        },
-      });
-      emit({ type: "turn_end", runId: input.runId, status: "failed" });
       return;
     }
 
-    if (status === "cancelled") {
-      await recordTurnEnd("cancelled");
-      if (assistantStarted) {
-        emit({ type: "item_end", item: assistantItem(finalText) });
-      }
-      emit({ type: "turn_end", runId: input.runId, status: "cancelled" });
+    if (effectiveStatus === "cancelled") {
+      await finishWithError(
+        "cancelled",
+        "回合已取消。",
+        "CHAT_TURN_CANCELLED",
+        finalText,
+      );
       return;
     }
 
@@ -174,6 +167,37 @@ export function createDirectTurnHandle(
       emit({ type: "item_end", item: assistantItem(finalText) });
     }
     emit({ type: "turn_end", runId: input.runId, status: "completed" });
+  };
+
+  const finishWithError = async (
+    status: "failed" | "cancelled",
+    message: string,
+    code: string,
+    finalText: string,
+  ): Promise<void> => {
+    try {
+      await appendDirectError(input.sessionPath, {
+        runId: input.runId,
+        message,
+        code,
+      });
+    } catch {
+      // 持久化失败不阻止回合结束事件。
+    }
+    await recordTurnEnd(status);
+    if (assistantStarted) {
+      emit({ type: "item_end", item: assistantItem(finalText) });
+    }
+    emit({
+      type: "error",
+      item: {
+        type: "error",
+        id: `${input.runId}:error:0`,
+        message,
+        code,
+      },
+    });
+    emit({ type: "turn_end", runId: input.runId, status });
   };
 
   const recordTurnEnd = async (

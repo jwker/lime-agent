@@ -33,6 +33,12 @@ function isRetryableError(itemId: string): boolean {
   return props.retryableErrorIds.includes(itemId);
 }
 
+function errorTitle(item: Extract<DisplayItem, { type: "error" }>): string {
+  return item.code === "CHAT_TURN_CANCELLED"
+    ? "回合已取消"
+    : "本回合运行失败";
+}
+
 const scroller = ref<HTMLElement | null>(null);
 
 let lastScrollTop = 0;
@@ -240,7 +246,7 @@ function handleScroll(): void {
               />
             </svg>
             <div class="error-content">
-              <div class="error-title">本回合运行失败</div>
+              <div class="error-title">{{ errorTitle(item) }}</div>
               <div class="error-message">{{ item.message }}</div>
               <div
                 v-if="item.code || isRetryableError(item.id)"

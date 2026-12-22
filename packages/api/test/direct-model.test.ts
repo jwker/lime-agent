@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { onTestFinished, describe, expect, it } from "vitest";
 import {
   LimeError,
+  PiDirectModelRuntime,
   createAgent,
   splitModel,
   type ChatEvent,
@@ -13,6 +14,7 @@ import {
   type DirectModelRuntime,
   type DirectModelStreamRequest,
   type DirectModelStreamResult,
+  type PiSdkModule,
 } from "@lime/core";
 import { createApiApp } from "../src/app.js";
 
@@ -738,14 +740,33 @@ describe("内置直连模型 Agent", () => {
     expect(historyBody.items.map((item) => item.type)).toEqual([
       "user_message",
       "assistant_message",
+      "error",
     ]);
     expect(historyBody.items[1]!.text).toBe("部分回答");
+    expect(historyBody.items[2]).toMatchObject({
+      message: "回合已取消。",
+      code: "CHAT_TURN_CANCELLED",
+    });
 
     const again = await app.request(
       `/api/agents/direct-model/chat/sessions/${sessionId}/cancel`,
       { method: "POST", headers: authHeaders() },
     );
     expect(await again.json()).toEqual({ cancelled: false });
+
+    runtime.enqueue(async () => ({ status: "completed", text: "取消后回答" }));
+    const next = await sendMessage(app, {
+      message: "取消后的新问题",
+      sessionId,
+    });
+    expect(next.status).toBe(200);
+    expect(parseSse(await next.text()).at(-1)!.data).toMatchObject({
+      type: "turn_end",
+      status: "completed",
+    });
+    expect(runtime.streamCalls[1]!.request.messages).toEqual([
+      { role: "user", content: "取消后的新问题" },
+    ]);
   });
 
   it("默认模型按上次成功直连模型优先，失败/取消不更新，不可用时回退系统默认", async () => {
@@ -1158,7 +1179,7 @@ describe("内置直连模型 Agent", () => {
     });
   });
 
-  it("直连请求体严格校验 model 字段，普通 Agent 继续拒绝 model", async () => {
+  it("直连请求体严格校验纯文本字段，普通 Agent 继续拒绝 model", async () => {
     const ctx = await tempContext();
     const env = await setupEnv(ctx);
     const runtime = new FakeDirectRuntime();
@@ -1186,6 +1207,27 @@ describe("内置直连模型 Agent", () => {
     expect(await nonStringModel.json()).toMatchObject({
       error: { code: "INVALID_REQUEST_BODY" },
     });
+
+    for (const invalid of [
+      { message: "你好", image: "data:image/png;base64,AAAA" },
+      { message: "你好", images: [{ url: "https://example.test/a.png" }] },
+      { message: "你好", attachments: [{ name: "a.txt" }] },
+      { message: "你好", attachmentIds: ["a1"] },
+      { message: "你好", fileRef: "notes.md" },
+      { message: "你好", files: [{ path: "notes.md" }] },
+      { message: { type: "text", text: "你好" } },
+      { message: ["你好"] },
+      { message: null },
+    ]) {
+      const rejected = await sendMessage(app, invalid);
+      expect(rejected.status).toBe(400);
+      expect(await rejected.json()).toMatchObject({
+        error: { code: "INVALID_REQUEST_BODY" },
+      });
+    }
+    expect(runtime.resolveCalls).toEqual([]);
+    expect(runtime.streamCalls).toEqual([]);
+    await expect(access(join(ctx.root, "direct-model"))).rejects.toThrow();
 
     const normal = await app.request("/api/agents/writer/chat/messages", {
       method: "POST",
@@ -1222,6 +1264,894 @@ describe("内置直连模型 Agent", () => {
         data: { model },
       }),
     );
+  });
+
+  it("失败、取消、异常轮次持久化展示并在重启后仍排除于上下文，完整轮次继续生效", async () => {
+    const ctx = await tempContext();
+    const env = await setupEnv(ctx);
+    const runtime = new FakeDirectRuntime();
+    runtime.enqueue(
+      async (_request, onDelta) => {
+        onDelta("回答一");
+        return { status: "completed", text: "回答一" };
+      },
+      async (_request, onDelta) => {
+        onDelta("失败部分");
+        return {
+          status: "failed",
+          text: "失败部分",
+          errorMessage: "模型暂时不可用",
+          errorCode: "MODEL_ERROR",
+        };
+      },
+      async (request, onDelta) => {
+        onDelta("取消部分");
+        return await new Promise<DirectModelStreamResult>((resolve) => {
+          request.signal.addEventListener(
+            "abort",
+            () => resolve({ status: "aborted", text: "取消部分" }),
+            { once: true },
+          );
+        });
+      },
+      async (_request, onDelta) => {
+        onDelta("异常部分");
+        throw new Error("连接中断");
+      },
+      async (_request, onDelta) => {
+        onDelta("回答五");
+        return { status: "completed", text: "回答五" };
+      },
+    );
+    const app = createApiApp({
+      ctx,
+      token: TOKEN,
+      env,
+      directModelRuntime: runtime,
+    });
+
+    const first = await sendMessage(app, { message: "问题一" });
+    const firstEvents = parseSse(await first.text());
+    const firstStart = firstEvents.find(
+      (entry) => entry.event === "turn_start",
+    );
+    if (firstStart?.data.type !== "turn_start") throw new Error("无会话");
+    const sessionId = firstStart.data.sessionId;
+
+    const failed = await sendMessage(app, {
+      message: "问题二",
+      sessionId,
+    });
+    const failedEvents = parseSse(await failed.text());
+    expect(failedEvents.map((entry) => entry.event)).toEqual([
+      "turn_start",
+      "item_start",
+      "item_delta",
+      "item_end",
+      "error",
+      "turn_end",
+    ]);
+    expect(failedEvents.at(-1)!.data).toMatchObject({
+      type: "turn_end",
+      status: "failed",
+    });
+    expect(
+      failedEvents.find((entry) => entry.event === "error")!.data,
+    ).toMatchObject({
+      type: "error",
+      item: { message: "模型暂时不可用", code: "MODEL_ERROR" },
+    });
+
+    const cancelledResponse = await sendMessage(app, {
+      message: "问题三",
+      sessionId,
+    });
+    await waitFor(() => runtime.streamCalls.length === 3);
+    const cancelResponse = await app.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}/cancel`,
+      { method: "POST", headers: authHeaders() },
+    );
+    expect(cancelResponse.status).toBe(200);
+    const cancelledEvents = parseSse(await cancelledResponse.text());
+    expect(cancelledEvents.map((entry) => entry.event)).toEqual([
+      "turn_start",
+      "item_start",
+      "item_delta",
+      "item_end",
+      "error",
+      "turn_end",
+    ]);
+    expect(cancelledEvents.at(-1)!.data).toMatchObject({
+      type: "turn_end",
+      status: "cancelled",
+    });
+    expect(
+      cancelledEvents.find((entry) => entry.event === "error")!.data,
+    ).toMatchObject({
+      type: "error",
+      item: { message: "回合已取消。", code: "CHAT_TURN_CANCELLED" },
+    });
+
+    const thrown = await sendMessage(app, {
+      message: "问题四",
+      sessionId,
+    });
+    const thrownEvents = parseSse(await thrown.text());
+    expect(thrownEvents.map((entry) => entry.event)).toEqual([
+      "turn_start",
+      "item_start",
+      "item_delta",
+      "item_end",
+      "error",
+      "turn_end",
+    ]);
+    expect(thrownEvents.at(-1)!.data).toMatchObject({
+      type: "turn_end",
+      status: "failed",
+    });
+    expect(
+      thrownEvents.find((entry) => entry.event === "error")!.data,
+    ).toMatchObject({
+      type: "error",
+      item: { message: "连接中断", code: "MODEL_ERROR" },
+    });
+
+    const fifth = await sendMessage(app, {
+      message: "问题五",
+      sessionId,
+    });
+    expect(fifth.status).toBe(200);
+    expect(parseSse(await fifth.text()).at(-1)!.data).toMatchObject({
+      type: "turn_end",
+      status: "completed",
+    });
+
+    for (const events of [failedEvents, cancelledEvents, thrownEvents]) {
+      const itemTypes = events
+        .filter((entry) => entry.event === "item_start")
+        .map((entry) =>
+          entry.data.type === "item_start" ? entry.data.item.type : "",
+        );
+      expect(itemTypes).toEqual(["assistant_message"]);
+    }
+    expect(runtime.streamCalls[4]!.request.messages).toEqual([
+      { role: "user", content: "问题一" },
+      { role: "assistant", content: "回答一" },
+      { role: "user", content: "问题五" },
+    ]);
+    const fifthContext = JSON.stringify(
+      runtime.streamCalls[4]!.request.messages,
+    );
+    expect(fifthContext).not.toContain("失败部分");
+    expect(fifthContext).not.toContain("取消部分");
+    expect(fifthContext).not.toContain("异常部分");
+    expect(fifthContext).not.toContain(DEFAULT_MODEL);
+
+    const history = await app.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}/messages`,
+      { headers: authHeaders() },
+    );
+    const historyBody = (await history.json()) as {
+      items: Array<{ type: string; text?: string; message?: string; code?: string }>;
+      running: boolean;
+    };
+    expect(historyBody.running).toBe(false);
+    expect(historyBody.items.map((item) => item.type)).toEqual([
+      "user_message",
+      "assistant_message",
+      "user_message",
+      "assistant_message",
+      "error",
+      "user_message",
+      "assistant_message",
+      "error",
+      "user_message",
+      "assistant_message",
+      "error",
+      "user_message",
+      "assistant_message",
+    ]);
+    expect(
+      historyBody.items
+        .filter((item) => item.type === "assistant_message")
+        .map((item) => item.text),
+    ).toEqual([
+      "回答一",
+      "失败部分",
+      "取消部分",
+      "异常部分",
+      "回答五",
+    ]);
+    expect(
+      historyBody.items
+        .filter((item) => item.type === "error")
+        .map((item) => [item.message, item.code]),
+    ).toEqual([
+      ["模型暂时不可用", "MODEL_ERROR"],
+      ["回合已取消。", "CHAT_TURN_CANCELLED"],
+      ["连接中断", "MODEL_ERROR"],
+    ]);
+
+    // 服务重启后仅凭持久化文件仍保持相同历史与上下文过滤。
+    const restartedRuntime = new FakeDirectRuntime();
+    restartedRuntime.enqueue(async (_request, onDelta) => {
+      onDelta("回答六");
+      return { status: "completed", text: "回答六" };
+    });
+    const restarted = createApiApp({
+      ctx,
+      token: TOKEN,
+      env,
+      directModelRuntime: restartedRuntime,
+    });
+    const restartedHistory = await restarted.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}/messages`,
+      { headers: authHeaders() },
+    );
+    const restartedHistoryBody = (await restartedHistory.json()) as {
+      items: Array<{ type: string; text?: string; message?: string }>;
+    };
+    expect(restartedHistoryBody.items.map((item) => item.type)).toEqual(
+      historyBody.items.map((item) => item.type),
+    );
+    expect(
+      restartedHistoryBody.items
+        .filter((item) => item.type === "assistant_message")
+        .map((item) => item.text),
+    ).toEqual([
+      "回答一",
+      "失败部分",
+      "取消部分",
+      "异常部分",
+      "回答五",
+    ]);
+
+    const sixth = await sendMessage(restarted, {
+      message: "问题六",
+      sessionId,
+    });
+    expect(sixth.status).toBe(200);
+    expect(parseSse(await sixth.text()).at(-1)!.data).toMatchObject({
+      type: "turn_end",
+      status: "completed",
+    });
+    expect(restartedRuntime.streamCalls[0]!.request.messages).toEqual([
+      { role: "user", content: "问题一" },
+      { role: "assistant", content: "回答一" },
+      { role: "user", content: "问题五" },
+      { role: "assistant", content: "回答五" },
+      { role: "user", content: "问题六" },
+    ]);
+  });
+
+  it("运行中可查询状态、重命名与恢复默认名称且不中断当前轮次", async () => {
+    const ctx = await tempContext();
+    const env = await setupEnv(ctx);
+    const runtime = new FakeDirectRuntime();
+    let release!: () => void;
+    let released = false;
+    runtime.enqueue(async (_request, onDelta) => {
+      onDelta("部分");
+      await new Promise<void>((resolve) => {
+        release = () => {
+          released = true;
+          resolve();
+        };
+      });
+      onDelta("完成");
+      return { status: "completed", text: "部分完成" };
+    });
+    const app = createApiApp({
+      ctx,
+      token: TOKEN,
+      env,
+      directModelRuntime: runtime,
+    });
+
+    const response = await sendMessage(app, {
+      message: "运行中的第一条消息",
+    });
+    expect(response.status).toBe(200);
+    await waitFor(() => runtime.streamCalls.length === 1 && release !== undefined);
+    const sessionId = await onlyDirectSessionId(ctx);
+
+    const runningHistory = await app.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}/messages`,
+      { headers: authHeaders() },
+    );
+    expect(await runningHistory.json()).toMatchObject({ running: true });
+    const runningSessions = await app.request(
+      "/api/agents/direct-model/chat/sessions",
+      { headers: authHeaders() },
+    );
+    expect(await runningSessions.json()).toMatchObject({
+      sessions: [
+        {
+          id: sessionId,
+          running: true,
+          name: "运行中的第一条消息",
+          nameSource: "default",
+        },
+      ],
+    });
+
+    const rename = await app.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}`,
+      {
+        method: "PATCH",
+        headers: authHeaders(true),
+        body: JSON.stringify({ name: "运行中改名" }),
+      },
+    );
+    expect(rename.status).toBe(200);
+    expect(await rename.json()).toMatchObject({
+      session: {
+        id: sessionId,
+        name: "运行中改名",
+        nameSource: "custom",
+        running: true,
+      },
+    });
+    expect(released).toBe(false);
+    expect(runtime.streamCalls[0]!.request.signal.aborted).toBe(false);
+
+    const restore = await app.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}`,
+      {
+        method: "PATCH",
+        headers: authHeaders(true),
+        body: JSON.stringify({ name: null }),
+      },
+    );
+    expect(restore.status).toBe(200);
+    expect(await restore.json()).toMatchObject({
+      session: {
+        id: sessionId,
+        name: "运行中的第一条消息",
+        nameSource: "default",
+        running: true,
+      },
+    });
+    expect(released).toBe(false);
+    expect(runtime.streamCalls[0]!.request.signal.aborted).toBe(false);
+
+    release();
+    const events = parseSse(await response.text());
+    expect(events.at(-1)!.data).toMatchObject({
+      type: "turn_end",
+      status: "completed",
+    });
+    expect(q(events)).toBe("部分完成");
+
+    const finalHistory = await app.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}/messages`,
+      { headers: authHeaders() },
+    );
+    const finalHistoryBody = (await finalHistory.json()) as {
+      items: Array<{ type: string; text?: string }>;
+      running: boolean;
+    };
+    expect(finalHistoryBody.running).toBe(false);
+    expect(finalHistoryBody.items.map((item) => item.type)).toEqual([
+      "user_message",
+      "assistant_message",
+    ]);
+    expect(finalHistoryBody.items[1]!.text).toBe("部分完成");
+
+    const finalSessions = await app.request(
+      "/api/agents/direct-model/chat/sessions",
+      { headers: authHeaders() },
+    );
+    expect(await finalSessions.json()).toMatchObject({
+      sessions: [
+        {
+          id: sessionId,
+          running: false,
+          name: "运行中的第一条消息",
+          nameSource: "default",
+        },
+      ],
+    });
+  });
+
+  it("切换模型不修改历史，下一轮将此前完整轮次发送给新模型且不携带模型元信息", async () => {
+    const ctx = await tempContext();
+    const env = await setupEnv(ctx);
+    const runtime = new FakeDirectRuntime();
+    runtime.enqueue(
+      async (_request, onDelta) => {
+        onDelta("回答一");
+        return { status: "completed", text: "回答一" };
+      },
+      async (_request, onDelta) => {
+        onDelta("回答二");
+        return { status: "completed", text: "回答二" };
+      },
+    );
+    const app = createApiApp({
+      ctx,
+      token: TOKEN,
+      env,
+      directModelRuntime: runtime,
+    });
+
+    const first = await sendMessage(app, { message: "问题一" });
+    const firstEvents = parseSse(await first.text());
+    const firstStart = firstEvents.find(
+      (entry) => entry.event === "turn_start",
+    );
+    if (firstStart?.data.type !== "turn_start") throw new Error("无会话");
+    const sessionId = firstStart.data.sessionId;
+
+    const historyBefore = await app.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}/messages`,
+      { headers: authHeaders() },
+    );
+    const beforeItems = (
+      (await historyBefore.json()) as { items: unknown[] }
+    ).items;
+
+    const modelB = "openai/gpt-5.1";
+    const update = await app.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}/model`,
+      {
+        method: "PUT",
+        headers: authHeaders(true),
+        body: JSON.stringify({ model: modelB }),
+      },
+    );
+    expect(update.status).toBe(200);
+    expect(await update.json()).toEqual({
+      model: modelB,
+      modelAvailable: true,
+    });
+
+    const historyAfter = await app.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}/messages`,
+      { headers: authHeaders() },
+    );
+    const afterBody = (await historyAfter.json()) as {
+      items: unknown[];
+      model?: string;
+      modelAvailable?: boolean;
+    };
+    expect(afterBody.items).toEqual(beforeItems);
+    expect(afterBody.model).toBe(modelB);
+    expect(afterBody.modelAvailable).toBe(true);
+
+    const second = await sendMessage(app, {
+      message: "问题二",
+      sessionId,
+    });
+    expect(second.status).toBe(200);
+    expect(parseSse(await second.text()).at(-1)!.data).toMatchObject({
+      type: "turn_end",
+      status: "completed",
+    });
+    expect(runtime.streamCalls[1]!.request.model.reference).toBe(modelB);
+    expect(runtime.streamCalls[1]!.request.messages).toEqual([
+      { role: "user", content: "问题一" },
+      { role: "assistant", content: "回答一" },
+      { role: "user", content: "问题二" },
+    ]);
+    const serializedContext = JSON.stringify(
+      runtime.streamCalls[1]!.request.messages,
+    );
+    expect(serializedContext).not.toContain(DEFAULT_MODEL);
+    expect(serializedContext).not.toContain(modelB);
+    expect(serializedContext).not.toContain("lime.direct.model");
+  });
+
+  it("模型流中的 thinking 与工具调用被抑制，不进入 SSE、历史、持久化或后续上下文", async () => {
+    const ctx = await tempContext();
+    const env = await setupEnv(ctx);
+    const capturedContexts: Array<Record<string, unknown>> = [];
+    const streamEvents: unknown[][] = [
+      [
+        { type: "start", partial: { role: "assistant", content: [] } },
+        {
+          type: "thinking_start",
+          contentIndex: 0,
+          partial: { role: "assistant", content: [] },
+        },
+        {
+          type: "thinking_delta",
+          contentIndex: 0,
+          delta: "隐藏推理一",
+          partial: { role: "assistant", content: [] },
+        },
+        {
+          type: "thinking_end",
+          contentIndex: 0,
+          content: "隐藏推理一",
+          partial: { role: "assistant", content: [] },
+        },
+        {
+          type: "toolcall_start",
+          contentIndex: 1,
+          partial: { role: "assistant", content: [] },
+        },
+        {
+          type: "toolcall_delta",
+          contentIndex: 1,
+          delta: '{"path":"secret"}',
+          partial: { role: "assistant", content: [] },
+        },
+        {
+          type: "toolcall_end",
+          contentIndex: 1,
+          toolCall: { id: "t1", name: "read", arguments: {} },
+          partial: { role: "assistant", content: [] },
+        },
+        {
+          type: "text_start",
+          contentIndex: 2,
+          partial: { role: "assistant", content: [] },
+        },
+        {
+          type: "text_delta",
+          contentIndex: 2,
+          delta: "可见",
+          partial: { role: "assistant", content: [] },
+        },
+        {
+          type: "text_delta",
+          contentIndex: 2,
+          delta: "回答",
+          partial: { role: "assistant", content: [] },
+        },
+        {
+          type: "text_end",
+          contentIndex: 2,
+          content: "可见回答",
+          partial: { role: "assistant", content: [] },
+        },
+        {
+          type: "done",
+          reason: "stop",
+          message: {
+            role: "assistant",
+            content: [
+              { type: "thinking", thinking: "隐藏推理一" },
+              { type: "toolCall", id: "t1", name: "read", arguments: {} },
+              { type: "text", text: "可见回答" },
+            ],
+          },
+        },
+      ],
+      [
+        { type: "start", partial: { role: "assistant", content: [] } },
+        {
+          type: "thinking_delta",
+          contentIndex: 0,
+          delta: "隐藏推理二",
+          partial: { role: "assistant", content: [] },
+        },
+        {
+          type: "done",
+          reason: "stop",
+          message: {
+            role: "assistant",
+            content: [
+              { type: "thinking", thinking: "隐藏推理二" },
+              { type: "text", text: "仅最终文本" },
+            ],
+          },
+        },
+      ],
+    ];
+    const fakeModel = {
+      id: "claude-sonnet-5",
+      provider: "anthropic",
+      api: "anthropic-messages",
+    };
+    const fakeSdk = {
+      ModelRuntime: {
+        create: async () => ({
+          getModel: (provider: string, modelId: string) =>
+            provider === "anthropic" && modelId === "claude-sonnet-5"
+              ? fakeModel
+              : undefined,
+          getAuth: async () => ({ apiKey: "test" }),
+          streamSimple: (
+            _model: unknown,
+            context: Record<string, unknown>,
+          ) => {
+            capturedContexts.push(context);
+            const events = streamEvents.shift() ?? [];
+            return (async function* () {
+              for (const event of events) yield event;
+            })();
+          },
+        }),
+      },
+    } as unknown as PiSdkModule;
+    const runtime = new PiDirectModelRuntime({
+      loadSdk: async () => fakeSdk,
+    });
+    const app = createApiApp({
+      ctx,
+      token: TOKEN,
+      env,
+      directModelRuntime: runtime,
+    });
+
+    const first = await sendMessage(app, { message: "首轮问题" });
+    const firstRaw = await first.text();
+    const firstEvents = parseSse(firstRaw);
+    const firstStart = firstEvents.find(
+      (entry) => entry.event === "turn_start",
+    );
+    if (firstStart?.data.type !== "turn_start") throw new Error("无会话");
+    const sessionId = firstStart.data.sessionId;
+
+    expect(firstRaw).not.toContain("隐藏推理一");
+    expect(firstRaw).not.toContain("tool_call");
+    expect(firstRaw).not.toContain("secret");
+    expect(firstEvents.map((entry) => entry.event)).toEqual([
+      "turn_start",
+      "item_start",
+      "item_delta",
+      "item_delta",
+      "item_end",
+      "turn_end",
+    ]);
+    expect(
+      firstEvents
+        .filter((entry) => entry.event === "item_start")
+        .map((entry) =>
+          entry.data.type === "item_start" ? entry.data.item.type : "",
+        ),
+    ).toEqual(["assistant_message"]);
+    expect(q(firstEvents)).toBe("可见回答");
+
+    const historyAfterFirst = await app.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}/messages`,
+      { headers: authHeaders() },
+    );
+    const historyFirstBody = (await historyAfterFirst.json()) as {
+      items: Array<{ type: string; text?: string }>;
+    };
+    expect(historyFirstBody.items.map((item) => item.type)).toEqual([
+      "user_message",
+      "assistant_message",
+    ]);
+    expect(historyFirstBody.items[1]!.text).toBe("可见回答");
+
+    const sessionPath = join(
+      ctx.root,
+      "direct-model",
+      "sessions",
+      `${sessionId}.jsonl`,
+    );
+    const persisted = await readFile(sessionPath, "utf8");
+    expect(persisted).not.toContain("隐藏推理");
+    expect(persisted).not.toContain("toolCall");
+    expect(persisted).not.toContain("secret");
+
+    const second = await sendMessage(app, {
+      message: "第二轮问题",
+      sessionId,
+    });
+    const secondRaw = await second.text();
+    const secondEvents = parseSse(secondRaw);
+    expect(secondRaw).not.toContain("隐藏推理二");
+    expect(q(secondEvents)).toBe("仅最终文本");
+
+    expect(capturedContexts).toHaveLength(2);
+    const secondContext = capturedContexts[1]!;
+    expect(Object.keys(secondContext)).toEqual(["messages"]);
+    const contextMessages = secondContext.messages as Array<
+      Record<string, unknown>
+    >;
+    expect(contextMessages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+    ]);
+    expect(contextMessages[0]).toMatchObject({
+      role: "user",
+      content: "首轮问题",
+    });
+    expect(contextMessages[1]).toMatchObject({
+      role: "assistant",
+      content: [{ type: "text", text: "可见回答" }],
+    });
+    expect(contextMessages[2]).toMatchObject({
+      role: "user",
+      content: "第二轮问题",
+    });
+    expect(JSON.stringify(secondContext)).not.toContain("隐藏推理");
+    expect(JSON.stringify(secondContext)).not.toContain("toolCall");
+  });
+
+  it("模型完成但未返回助手文本时按非完整轮次处理并排除于后续上下文", async () => {
+    const ctx = await tempContext();
+    const env = await setupEnv(ctx);
+    const runtime = new FakeDirectRuntime();
+    runtime.enqueue(
+      async () => ({ status: "completed", text: "" }),
+      async () => ({ status: "completed", text: "正常回答" }),
+    );
+    const app = createApiApp({
+      ctx,
+      token: TOKEN,
+      env,
+      directModelRuntime: runtime,
+    });
+
+    const first = await sendMessage(app, { message: "空回复问题" });
+    const firstEvents = parseSse(await first.text());
+    expect(firstEvents.at(-1)!.data).toMatchObject({
+      type: "turn_end",
+      status: "failed",
+    });
+    expect(
+      firstEvents
+        .filter((entry) => entry.data.type === "error")
+        .map((entry) =>
+          entry.data.type === "error"
+            ? { message: entry.data.item.message, code: entry.data.item.code }
+            : undefined,
+        ),
+    ).toEqual([
+      { message: "模型未返回助手回复。", code: "MODEL_EMPTY_RESPONSE" },
+    ]);
+
+    const sessionId = await onlyDirectSessionId(ctx);
+    const history = await app.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}/messages`,
+      { headers: authHeaders() },
+    );
+    const historyBody = (await history.json()) as {
+      items: Array<{ type: string; message?: string; code?: string }>;
+    };
+    expect(historyBody.items.map((item) => item.type)).toEqual([
+      "user_message",
+      "error",
+    ]);
+    expect(historyBody.items[1]).toMatchObject({
+      message: "模型未返回助手回复。",
+      code: "MODEL_EMPTY_RESPONSE",
+    });
+
+    const second = await sendMessage(app, {
+      message: "下一轮问题",
+      sessionId,
+    });
+    expect(parseSse(await second.text()).at(-1)!.data).toMatchObject({
+      type: "turn_end",
+      status: "completed",
+    });
+    expect(runtime.streamCalls[1]!.request.messages).toEqual([
+      { role: "user", content: "下一轮问题" },
+    ]);
+  });
+
+  it("模型供应商侧中止错误不会被当作用户取消", async () => {
+    const ctx = await tempContext();
+    const env = await setupEnv(ctx);
+    const fakeModel = {
+      id: "claude-sonnet-5",
+      provider: "anthropic",
+      api: "anthropic-messages",
+    };
+    const fakeSdk = {
+      ModelRuntime: {
+        create: async () => ({
+          getModel: (provider: string, modelId: string) =>
+            provider === "anthropic" && modelId === "claude-sonnet-5"
+              ? fakeModel
+              : undefined,
+          getAuth: async () => ({ apiKey: "test" }),
+          streamSimple: () =>
+            (async function* () {
+              yield {
+                type: "error",
+                reason: "aborted",
+                error: { errorMessage: "上游调用超时中止" },
+              };
+            })(),
+        }),
+      },
+    } as unknown as PiSdkModule;
+    const runtime = new PiDirectModelRuntime({
+      loadSdk: async () => fakeSdk,
+    });
+    const app = createApiApp({
+      ctx,
+      token: TOKEN,
+      env,
+      directModelRuntime: runtime,
+    });
+
+    const response = await sendMessage(app, { message: "触发中止错误" });
+    const events = parseSse(await response.text());
+    expect(events.at(-1)!.data).toMatchObject({
+      type: "turn_end",
+      status: "failed",
+    });
+    const errorEvents = events.filter(
+      (entry) => entry.data.type === "error",
+    );
+    expect(errorEvents).toHaveLength(1);
+    expect(errorEvents[0]!.data).toMatchObject({
+      type: "error",
+      item: {
+        message: "上游调用超时中止",
+        code: "MODEL_ERROR",
+      },
+    });
+
+    const sessionId = await onlyDirectSessionId(ctx);
+    const history = await app.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}/messages`,
+      { headers: authHeaders() },
+    );
+    const historyBody = (await history.json()) as {
+      items: Array<{ type: string; message?: string; code?: string }>;
+    };
+    expect(historyBody.items.map((item) => item.type)).toEqual([
+      "user_message",
+      "error",
+    ]);
+    expect(historyBody.items[1]).toMatchObject({
+      message: "上游调用超时中止",
+      code: "MODEL_ERROR",
+    });
+  });
+
+  it("直连会话不创建或依赖 workspace，workspace 文件与预览接口拒绝直连模型", async () => {
+    const ctx = await tempContext();
+    const env = await setupEnv(ctx);
+    const runtime = new FakeDirectRuntime();
+    runtime.enqueue(async (_request, onDelta) => {
+      onDelta("回答");
+      return { status: "completed", text: "回答" };
+    });
+    const app = createApiApp({
+      ctx,
+      token: TOKEN,
+      env,
+      directModelRuntime: runtime,
+    });
+
+    const response = await sendMessage(app, { message: "你好" });
+    expect(response.status).toBe(200);
+    await response.text();
+    const sessionId = await onlyDirectSessionId(ctx);
+
+    for (const path of [
+      "/api/agents/direct-model/workspace/tree",
+      "/api/agents/direct-model/workspace/file?path=agent.json",
+    ]) {
+      const rejected = await app.request(path, { headers: authHeaders() });
+      expect(rejected.status).toBe(403);
+      expect(await rejected.json()).toMatchObject({
+        error: { code: "BUILTIN_AGENT_NO_CONFIG" },
+      });
+    }
+    const previewTicket = await app.request(
+      "/api/agents/direct-model/workspace/preview-ticket",
+      { method: "POST", headers: authHeaders() },
+    );
+    expect(previewTicket.status).toBe(403);
+    expect(await previewTicket.json()).toMatchObject({
+      error: { code: "BUILTIN_AGENT_NO_CONFIG" },
+    });
+
+    await expect(access(join(ctx.root, "agents"))).rejects.toThrow();
+    const directEntries = await readdir(join(ctx.root, "direct-model"));
+    expect(directEntries).not.toContain("workspace");
+    const sessionEntries = await readdir(
+      join(ctx.root, "direct-model", "sessions"),
+    );
+    expect(sessionEntries).toEqual([`${sessionId}.jsonl`]);
+    const history = await app.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}/messages`,
+      { headers: authHeaders() },
+    );
+    expect(history.status).toBe(200);
   });
 });
 

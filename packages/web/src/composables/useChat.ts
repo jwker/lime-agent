@@ -528,7 +528,10 @@ export function useChat() {
         break;
       case "error":
         upsertItem(event.item);
-        if (context.retryMessage !== undefined) {
+        if (
+          context.retryMessage !== undefined &&
+          event.item.code !== "CHAT_TURN_CANCELLED"
+        ) {
           registerRetryText(event.item.id, context.retryMessage);
         }
         break;

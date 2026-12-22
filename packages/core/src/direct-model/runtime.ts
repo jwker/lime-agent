@@ -3,7 +3,7 @@ import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { splitModel } from "../config.js";
 import { LimeError, errorMessage, isLimeError } from "../errors.js";
 import { resolveUserPiDir } from "../runtime/launch-config.js";
-import { loadPiSdk } from "../chat/pi-sdk.js";
+import { loadPiSdk, type PiSdkModule } from "../chat/pi-sdk.js";
 
 type SdkModel = NonNullable<ReturnType<ModelRuntime["getModel"]>>;
 type SdkContext = Parameters<ModelRuntime["streamSimple"]>[1];
@@ -57,8 +57,17 @@ interface PreparedModel {
   model: SdkModel;
 }
 
+export interface PiDirectModelRuntimeOptions {
+  loadSdk?: () => Promise<PiSdkModule>;
+}
+
 export class PiDirectModelRuntime implements DirectModelRuntime {
   private readonly prepared = new WeakMap<DirectModelDescriptor, PreparedModel>();
+  private readonly loadSdk: () => Promise<PiSdkModule>;
+
+  constructor(options: PiDirectModelRuntimeOptions = {}) {
+    this.loadSdk = options.loadSdk ?? loadPiSdk;
+  }
 
   async resolveModel(
     reference: string,
@@ -70,7 +79,7 @@ export class PiDirectModelRuntime implements DirectModelRuntime {
 
     let runtime: ModelRuntime;
     try {
-      const sdk = await loadPiSdk();
+      const sdk = await this.loadSdk();
       runtime = await sdk.ModelRuntime.create({
         authPath: join(userConfigDir, "auth.json"),
         modelsPath: join(userConfigDir, "models.json"),
@@ -184,18 +193,24 @@ export class PiDirectModelRuntime implements DirectModelRuntime {
           continue;
         }
         if (event.type === "error") {
-          if (event.reason === "aborted" || request.signal.aborted) {
+          if (request.signal.aborted) {
             return { status: "aborted", text };
           }
           return {
             status: "failed",
             text,
             errorMessage:
-              assistantErrorMessage(event.error) ?? "模型调用失败。",
+              assistantErrorMessage(event.error) ??
+              (event.reason === "aborted"
+                ? "模型调用已中止。"
+                : "模型调用失败。"),
             errorCode: "MODEL_ERROR",
           };
         }
         if (event.type === "done") {
+          if (request.signal.aborted) {
+            return { status: "aborted", text };
+          }
           if (text.length === 0) {
             const finalText = assistantText(event.message.content);
             if (finalText.length > 0) {
@@ -211,7 +226,7 @@ export class PiDirectModelRuntime implements DirectModelRuntime {
       }
       return { status: "completed", text };
     } catch (error) {
-      if (request.signal.aborted || isAbortError(error)) {
+      if (request.signal.aborted) {
         return { status: "aborted", text };
       }
       return {
@@ -272,19 +287,4 @@ function toProviderEnv(
     (entry): entry is [string, string] => typeof entry[1] === "string",
   );
   return entries.length === 0 ? undefined : Object.fromEntries(entries);
-}
-
-function isAbortError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    ("name" in error
-      ? (error as { name?: unknown }).name === "AbortError"
-      : false)
-  ) || (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: unknown }).code === "ABORT_ERR"
-  );
 }
