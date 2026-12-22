@@ -79,14 +79,16 @@ final class HomeModel {
 
     func selectAgent(_ agent: AgentSummary) {
         isAgentPickerPresented = false
-        sessionsPath.append(.chat(agentId: agent.id, agentName: agent.name, sessionId: nil))
+        selectedTab = .sessions
+        sessionsPath.append(chatRoute(agentId: agent.id, agentName: agent.name, sessionId: nil, agent: agent))
     }
 
     func openSession(_ session: ChatSessionSummary) {
-        sessionsPath.append(.chat(
+        sessionsPath.append(chatRoute(
             agentId: session.agent.id,
             agentName: session.agent.name,
-            sessionId: session.id
+            sessionId: session.id,
+            agent: session.agent
         ))
     }
 
@@ -96,10 +98,21 @@ final class HomeModel {
     }
 
     func openAgentDetail(_ agent: AgentSummary) {
+        guard agent.opensAgentDetail else {
+            isAgentPickerPresented = false
+            selectedTab = .sessions
+            sessionsPath.append(chatRoute(agentId: agent.id, agentName: agent.name, sessionId: nil, agent: agent))
+            return
+        }
         agentsPath.append(.detail(agentId: agent.id, agentName: agent.name))
     }
 
     func showAgentDetail(agentId: String, agentName: String) {
+        if case .chat(let currentAgentId, _, _, let isDirectModel, _) = sessionsPath.last,
+           currentAgentId == agentId,
+           isDirectModel {
+            return
+        }
         selectedTab = .sessions
         sessionsPath.append(.detail(agentId: agentId, agentName: agentName))
     }
@@ -112,9 +125,14 @@ final class HomeModel {
         }
     }
 
-    func startSession(agentId: String, agentName: String) {
+    func startSession(_ agent: AgentSummary) {
         selectedTab = .sessions
-        sessionsPath = [.chat(agentId: agentId, agentName: agentName, sessionId: nil)]
+        sessionsPath = [chatRoute(
+            agentId: agent.id,
+            agentName: agent.name,
+            sessionId: nil,
+            agent: agent
+        )]
     }
 
     func showCopiedAgent(agentId: String, agentName: String) {
@@ -165,6 +183,11 @@ final class HomeModel {
     }
 
     func openSessionFiles(agentId: String, agentName: String) {
+        if case .chat(let currentAgentId, _, _, let isDirectModel, _) = sessionsPath.last,
+           currentAgentId == agentId,
+           isDirectModel {
+            return
+        }
         selectedTab = .sessions
         sessionsPath.append(.files(agentId: agentId, agentName: agentName))
     }
@@ -233,6 +256,36 @@ final class HomeModel {
         launch { [agentsList] in
             await agentsList.refresh()
         }
+    }
+
+    private func chatRoute(
+        agentId: String,
+        agentName: String,
+        sessionId: String?,
+        agent: AgentSummary
+    ) -> SessionsRoute {
+        .chat(
+            agentId: agentId,
+            agentName: agentName,
+            sessionId: sessionId,
+            isDirectModel: agent.isDirectModel,
+            agentIcon: agent.icon
+        )
+    }
+
+    private func chatRoute(
+        agentId: String,
+        agentName: String,
+        sessionId: String?,
+        agent: AgentTarget
+    ) -> SessionsRoute {
+        .chat(
+            agentId: agentId,
+            agentName: agentName,
+            sessionId: sessionId,
+            isDirectModel: agent.isDirectModel,
+            agentIcon: agent.icon
+        )
     }
 
     func makeAgentDetailModel(agentId: String) -> AgentDetailModel {

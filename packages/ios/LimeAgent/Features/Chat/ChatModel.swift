@@ -13,10 +13,18 @@ enum EarlierHistoryState: Equatable, Sendable {
     case failed(LoadFailure)
 }
 
+struct ChatVisibility: Equatable, Sendable {
+    let showsAgentDetail: Bool
+    let showsFiles: Bool
+    let showsProcessItems: Bool
+    let allowsAttachments: Bool
+}
+
 @MainActor
 @Observable
 final class ChatModel {
     let agentId: String
+    let isDirectModel: Bool
     private(set) var sessionId: String?
     private(set) var historyState: ChatHistoryState
     private(set) var earlierState: EarlierHistoryState = .idle
@@ -58,6 +66,7 @@ final class ChatModel {
         connection: ConnectionModel,
         agentId: String,
         sessionId: String?,
+        isDirectModel: Bool = false,
         pageLimit: Int = 50,
         sessionList: SessionListModel? = nil,
         pollInterval: Duration = .seconds(1),
@@ -66,11 +75,21 @@ final class ChatModel {
         self.connection = connection
         self.agentId = agentId
         self.sessionId = sessionId
+        self.isDirectModel = isDirectModel
         self.pageLimit = pageLimit
         self.sessionList = sessionList
         self.pollInterval = pollInterval
         self.pollClock = pollClock
         self.historyState = sessionId == nil ? .loaded : .loading
+    }
+
+    var visibility: ChatVisibility {
+        ChatVisibility(
+            showsAgentDetail: !isDirectModel,
+            showsFiles: !isDirectModel,
+            showsProcessItems: !isDirectModel,
+            allowsAttachments: false
+        )
     }
 
     func load() {
@@ -280,7 +299,9 @@ final class ChatModel {
             appendDelta(itemId: itemId, delta: delta)
         case .error(let item):
             upsert(.error(item))
-            registerRetry(errorId: item.id, action: .resendMessage(message))
+            if !item.isCancellation {
+                registerRetry(errorId: item.id, action: .resendMessage(message))
+            }
         case .turnEnd(let runId, _):
             if let activeRunId, activeRunId != runId {
                 return false
@@ -292,11 +313,26 @@ final class ChatModel {
     }
 
     private func upsert(_ item: DisplayItem) {
+        guard !isHiddenInDirectMode(item) else { return }
         if let index = items.firstIndex(where: { $0.id == item.id }) {
             items[index] = item
         } else {
             items.append(item)
         }
+    }
+
+    private func isHiddenInDirectMode(_ item: DisplayItem) -> Bool {
+        guard !visibility.showsProcessItems else { return false }
+        switch item {
+        case .thinking, .toolCall:
+            return true
+        case .userMessage, .assistantMessage, .error:
+            return false
+        }
+    }
+
+    private func displayableItems(_ incoming: [DisplayItem]) -> [DisplayItem] {
+        incoming.filter { !isHiddenInDirectMode($0) }
     }
 
     private func appendDelta(itemId: String, delta: String) {
@@ -601,7 +637,7 @@ final class ChatModel {
     }
 
     private func applyMergedHistory(_ response: ChatHistoryResponse) {
-        items = mergeHistoryItems(response.items)
+        items = mergeHistoryItems(displayableItems(response.items))
         nextCursor = response.nextCursor
         historyState = .loaded
     }
@@ -695,7 +731,7 @@ final class ChatModel {
 
             var seen = Set(items.map(\.id))
             var earlier: [DisplayItem] = []
-            for item in response.items where seen.insert(item.id).inserted {
+            for item in displayableItems(response.items) where seen.insert(item.id).inserted {
                 earlier.append(item)
             }
             items = earlier + items

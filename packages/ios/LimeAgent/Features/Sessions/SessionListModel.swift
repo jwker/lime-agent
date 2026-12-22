@@ -39,6 +39,7 @@ final class SessionListModel {
 
     private let connection: ConnectionModel
     private let agentId: String?
+    private let fallbackAgent: AgentTarget?
     private let onSessionRenamed: (@MainActor (ChatSessionSummary) -> Void)?
     private var didAutoLoad = false
     private var renameRevision = 0
@@ -58,10 +59,12 @@ final class SessionListModel {
     init(
         connection: ConnectionModel,
         agentId: String? = nil,
+        fallbackAgent: AgentTarget? = nil,
         onSessionRenamed: (@MainActor (ChatSessionSummary) -> Void)? = nil
     ) {
         self.connection = connection
         self.agentId = agentId
+        self.fallbackAgent = fallbackAgent
         self.onSessionRenamed = onSessionRenamed
     }
 
@@ -225,7 +228,10 @@ final class SessionListModel {
             }
             let sessions: [ChatSessionSummary]
             if let agentId {
-                sessions = try await client.fetchChatSessions(agentId: agentId)
+                sessions = try await client.fetchChatSessions(
+                    agentId: agentId,
+                    fallbackAgent: fallbackAgent
+                )
             } else {
                 sessions = try await client.fetchChatSessions()
             }

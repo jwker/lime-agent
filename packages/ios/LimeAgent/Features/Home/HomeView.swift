@@ -23,18 +23,28 @@ struct HomeView: View {
                     .navigationDestination(for: SessionsRoute.self) { route in
                         Group {
                             switch route {
-                            case .chat(let agentId, let agentName, let sessionId):
+                            case .chat(
+                                let agentId,
+                                let agentName,
+                                let sessionId,
+                                let isDirectModel,
+                                let agentIcon
+                            ):
                                 ChatView(
                                     agentId: agentId,
                                     agentName: agentName,
                                     sessionId: sessionId,
                                     connection: model.connection,
                                     sessionList: model.sessionList,
+                                    isDirectModel: isDirectModel,
+                                    agentIcon: agentIcon,
                                     onSelectSession: { targetSessionId in
                                         model.switchChatSession(to: .chat(
                                             agentId: agentId,
                                             agentName: agentName,
-                                            sessionId: targetSessionId
+                                            sessionId: targetSessionId,
+                                            isDirectModel: isDirectModel,
+                                            agentIcon: agentIcon
                                         ))
                                     },
                                     onOpenAgentDetail: {

@@ -374,7 +374,13 @@ struct AgentDetailView: View {
 
     private func startSessionButton(_ config: AgentConfig) -> some View {
         Button {
-            home.startSession(agentId: config.id, agentName: config.name)
+            home.startSession(AgentSummary(
+                id: config.id,
+                name: config.name,
+                description: config.description,
+                model: config.model,
+                icon: config.icon
+            ))
         } label: {
             actionLabel("开始会话", systemImage: "play.fill", height: 46)
                 .foregroundStyle(LimeTheme.accentForeground)

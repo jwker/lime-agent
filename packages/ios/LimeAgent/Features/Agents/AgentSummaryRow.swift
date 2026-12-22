@@ -31,16 +31,30 @@ struct AgentSummaryRow: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
-        .accessibilityHint("查看 Agent 详情")
+        .accessibilityHint(agent.actionHint)
     }
 
     private func textStack(expanded: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(agent.name)
-                .limeFont(15, weight: .semibold)
-                .foregroundStyle(LimeTheme.ink)
-                .lineLimit(expanded ? nil : 1)
-                .fixedSize(horizontal: false, vertical: expanded)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(agent.name)
+                    .limeFont(15, weight: .semibold)
+                    .foregroundStyle(LimeTheme.ink)
+                    .lineLimit(expanded ? nil : 1)
+                    .fixedSize(horizontal: false, vertical: expanded)
+                if let status = agent.readOnlyStatusText {
+                    Text(status)
+                        .limeFont(10.5, weight: .semibold)
+                        .foregroundStyle(LimeTheme.ink2)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            Capsule()
+                                .fill(LimeTheme.chipBackground)
+                        )
+                        .accessibilityHidden(true)
+                }
+            }
             if !agent.description.isEmpty {
                 Text(agent.description)
                     .limeFont(12.5)
@@ -60,6 +74,9 @@ struct AgentSummaryRow: View {
 
     private var accessibilityLabel: String {
         var parts = [agent.name]
+        if let status = agent.readOnlyStatusText {
+            parts.append(status)
+        }
         if !agent.description.isEmpty {
             parts.append(agent.description)
         }

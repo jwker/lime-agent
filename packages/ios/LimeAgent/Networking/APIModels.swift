@@ -1,17 +1,66 @@
 import Foundation
 
+enum BuiltInAgentFeature: String, Equatable, Sendable {
+    case directModel = "direct-model"
+}
+
 struct AgentSummary: Decodable, Equatable, Identifiable, Sendable {
     let id: String
     let name: String
     let description: String
-    let model: String
+    let model: String?
     var icon: String? = nil
+    var builtIn: Bool? = nil
+    var readOnly: Bool? = nil
+    var feature: String? = nil
+
+    var isBuiltIn: Bool {
+        builtIn == true
+    }
+
+    var isReadOnly: Bool {
+        readOnly == true || isBuiltIn
+    }
+
+    var isDirectModel: Bool {
+        feature == BuiltInAgentFeature.directModel.rawValue
+    }
+
+    var opensAgentDetail: Bool {
+        !isReadOnly && !isDirectModel
+    }
+
+    var readOnlyStatusText: String? {
+        isReadOnly || isDirectModel ? "只读" : nil
+    }
+
+    var actionHint: String {
+        if isDirectModel {
+            return "开始直连对话"
+        }
+        if isReadOnly {
+            return "开始会话"
+        }
+        return "查看 Agent 详情"
+    }
 }
 
 struct AgentTarget: Decodable, Equatable, Sendable {
     let id: String
     let name: String
     var icon: String? = nil
+    var builtIn: Bool? = nil
+    var readOnly: Bool? = nil
+    var feature: String? = nil
+
+    var isDirectModel: Bool {
+        if let feature {
+            return feature == BuiltInAgentFeature.directModel.rawValue
+        }
+        // 会话摘要中的 agent 仅包含 id/name/icon，缺少功能标识时
+        // 用服务端固定的直连模型 id 兼容旧响应。
+        return id == "direct-model"
+    }
 }
 
 enum SessionNameSource: String, Decodable, Equatable, Sendable {

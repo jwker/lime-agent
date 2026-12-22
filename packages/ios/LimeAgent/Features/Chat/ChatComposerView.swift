@@ -45,6 +45,9 @@ struct ChatComposerView: View {
                         .padding(.vertical, 12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityLabel("消息输入")
+                        .accessibilityValue(
+                            model.visibility.allowsAttachments ? "支持附件" : "仅支持文本输入"
+                        )
                         .accessibilityIdentifier("chat-composer-input")
 
                     Button {

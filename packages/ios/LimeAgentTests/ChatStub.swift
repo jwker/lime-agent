@@ -22,6 +22,7 @@ final class ChatStub: @unchecked Sendable {
     }
 
     let server: StubServer
+    let agentId: String
     private let replies: LockedBox<[MessageReply]>
     private let cancelResponse: LockedBox<StubOutcome>
     private let historyResponse: LockedBox<String>
@@ -30,7 +31,8 @@ final class ChatStub: @unchecked Sendable {
     private let agentSessionsResponse: LockedBox<String>
     private let agentSessionsOutcomes: LockedBox<[StubOutcome]>
 
-    init() {
+    init(agentId: String = "coder") {
+        self.agentId = agentId
         let replies = LockedBox<[MessageReply]>([])
         let cancelResponse = LockedBox<StubOutcome>(.json(#"{"cancelled":true}"#))
         let historyResponse = LockedBox<String>(#"{"items":[],"running":false}"#)
@@ -42,7 +44,7 @@ final class ChatStub: @unchecked Sendable {
         let server = StubServer(responder: { request in
             let method = request.httpMethod ?? "GET"
             let path = request.url?.path ?? ""
-            if method == "POST", path == "/api/agents/coder/chat/messages" {
+            if method == "POST", path == "/api/agents/\(agentId)/chat/messages" {
                 return replies.withLock { list -> StubOutcome in
                     guard !list.isEmpty else {
                         return .failure(URLError(.cannotConnectToHost))
@@ -62,7 +64,7 @@ final class ChatStub: @unchecked Sendable {
                 let body = sessionsResponse.withLock { $0 }
                 return .json(body)
             }
-            if method == "GET", path == "/api/agents/coder/chat/sessions" {
+            if method == "GET", path == "/api/agents/\(agentId)/chat/sessions" {
                 let queued = agentSessionsOutcomes.withLock { queue -> StubOutcome? in
                     guard !queue.isEmpty else { return nil }
                     return queue.removeFirst()
@@ -133,7 +135,7 @@ final class ChatStub: @unchecked Sendable {
 
     var messageRequests: [URLRequest] {
         server.requests.filter {
-            $0.httpMethod == "POST" && $0.url?.path == "/api/agents/coder/chat/messages"
+            $0.httpMethod == "POST" && $0.url?.path == "/api/agents/\(agentId)/chat/messages"
         }
     }
 
@@ -151,7 +153,7 @@ final class ChatStub: @unchecked Sendable {
 
     var agentSessionRequests: [URLRequest] {
         server.requests.filter {
-            $0.httpMethod == "GET" && $0.url?.path == "/api/agents/coder/chat/sessions"
+            $0.httpMethod == "GET" && $0.url?.path == "/api/agents/\(agentId)/chat/sessions"
         }
     }
 

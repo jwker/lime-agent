@@ -4,6 +4,7 @@ struct ChatView: View {
     let agentId: String
     let agentName: String
     let sessionId: String?
+    let agentIcon: String?
     let onSelectSession: (String?) -> Void
     let onOpenAgentDetail: () -> Void
     let onOpenFiles: () -> Void
@@ -24,6 +25,8 @@ struct ChatView: View {
         sessionId: String?,
         connection: ConnectionModel,
         sessionList: SessionListModel? = nil,
+        isDirectModel: Bool = false,
+        agentIcon: String? = nil,
         onSelectSession: @escaping (String?) -> Void,
         onOpenAgentDetail: @escaping () -> Void,
         onOpenFiles: @escaping () -> Void
@@ -31,6 +34,7 @@ struct ChatView: View {
         self.agentId = agentId
         self.agentName = agentName
         self.sessionId = sessionId
+        self.agentIcon = agentIcon
         self.onSelectSession = onSelectSession
         self.onOpenAgentDetail = onOpenAgentDetail
         self.onOpenFiles = onOpenFiles
@@ -38,11 +42,20 @@ struct ChatView: View {
             connection: connection,
             agentId: agentId,
             sessionId: sessionId,
+            isDirectModel: isDirectModel,
             sessionList: sessionList
         ))
         _sessionsModel = State(initialValue: SessionListModel(
             connection: connection,
             agentId: agentId,
+            fallbackAgent: AgentTarget(
+                id: agentId,
+                name: agentName,
+                icon: agentIcon,
+                builtIn: isDirectModel ? true : nil,
+                readOnly: isDirectModel ? true : nil,
+                feature: isDirectModel ? BuiltInAgentFeature.directModel.rawValue : nil
+            ),
             onSessionRenamed: { updated in
                 sessionList?.applyRenamedSession(updated)
             }
@@ -76,22 +89,28 @@ struct ChatView: View {
                 }
                 .accessibilityLabel("会话列表")
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button {
-                        onOpenAgentDetail()
+            if model.visibility.showsAgentDetail || model.visibility.showsFiles {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        if model.visibility.showsAgentDetail {
+                            Button {
+                                onOpenAgentDetail()
+                            } label: {
+                                Label("Agent 详情", systemImage: "info.circle")
+                            }
+                        }
+                        if model.visibility.showsFiles {
+                            Button {
+                                onOpenFiles()
+                            } label: {
+                                Label("文件", systemImage: "folder")
+                            }
+                        }
                     } label: {
-                        Label("Agent 详情", systemImage: "info.circle")
+                        Image(systemName: "ellipsis")
                     }
-                    Button {
-                        onOpenFiles()
-                    } label: {
-                        Label("文件", systemImage: "folder")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
+                    .accessibilityLabel("更多")
                 }
-                .accessibilityLabel("更多")
             }
         }
         .sheet(isPresented: $isSessionSidebarPresented) {
@@ -629,7 +648,7 @@ private struct ChatErrorCard: View {
                         .padding(.top, 1)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("本回合运行失败")
+                        Text(item.displayTitle)
                             .limeFont(13, weight: .semibold)
                             .foregroundStyle(LimeTheme.ink)
                         Text(item.message)

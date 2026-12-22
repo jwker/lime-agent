@@ -37,6 +37,14 @@ struct ChatErrorItem: Decodable, Equatable, Sendable {
     let id: String
     let message: String
     let code: String?
+
+    var isCancellation: Bool {
+        code == "CHAT_TURN_CANCELLED"
+    }
+
+    var displayTitle: String {
+        isCancellation ? "回合已取消" : "本回合运行失败"
+    }
 }
 
 enum DisplayItem: Decodable, Equatable, Sendable, Identifiable {

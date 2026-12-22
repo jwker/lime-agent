@@ -110,7 +110,11 @@ struct ChatSessionSidebarView: View {
                     )
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(session.name)，\(RelativeTime.format(session.createdAt))")
+                .accessibilityLabel(
+                    session.agent.isDirectModel
+                        ? "\(session.agent.name)，\(session.name)，\(RelativeTime.format(session.createdAt))"
+                        : "\(session.name)，\(RelativeTime.format(session.createdAt))"
+                )
                 .accessibilityValue(session.running ? "运行中" : (session.id == currentSessionId ? "当前会话" : ""))
                 .accessibilityHint("切换到该会话")
                 .accessibilityAddTraits(session.id == currentSessionId ? .isSelected : [])
@@ -131,8 +135,20 @@ private struct ChatSessionSidebarRow: View {
     let session: ChatSessionSummary
     let isCurrent: Bool
 
+    private var isDirectModel: Bool {
+        session.agent.isDirectModel
+    }
+
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
+            if isDirectModel {
+                AgentAvatarView(
+                    agentId: session.agent.id,
+                    icon: session.agent.icon,
+                    size: 32
+                )
+            }
+
             VStack(alignment: .leading, spacing: 5) {
                 Text(session.name)
                     .limeFont(15, weight: .semibold)
@@ -141,6 +157,15 @@ private struct ChatSessionSidebarRow: View {
                     .multilineTextAlignment(.leading)
 
                 HStack(spacing: 7) {
+                    if isDirectModel {
+                        Text(session.agent.name)
+                            .limeFont(12.5, weight: .medium)
+                            .foregroundStyle(LimeTheme.ink2)
+                        Text("·")
+                            .limeFont(12.5)
+                            .foregroundStyle(LimeTheme.ink3)
+                    }
+
                     Text(RelativeTime.format(session.createdAt))
                         .limeFont(12.5)
                         .foregroundStyle(LimeTheme.ink2)
@@ -169,7 +194,17 @@ private struct ChatSessionSidebarRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(session.name)，\(RelativeTime.format(session.createdAt))")
+        .accessibilityLabel(accessibilityLabel)
         .accessibilityValue(session.running ? "运行中" : (isCurrent ? "当前会话" : ""))
+    }
+
+    private var accessibilityLabel: String {
+        var parts: [String] = []
+        if isDirectModel {
+            parts.append(session.agent.name)
+        }
+        parts.append(session.name)
+        parts.append(RelativeTime.format(session.createdAt))
+        return parts.joined(separator: "，")
     }
 }

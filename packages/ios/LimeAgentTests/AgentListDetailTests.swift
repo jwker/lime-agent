@@ -572,7 +572,12 @@ struct AgentListDetailTests {
             .detail(agentId: "writer", agentName: "文档编辑"),
         ])
 
-        home.startSession(agentId: "writer", agentName: "文档编辑")
+        home.startSession(AgentSummary(
+            id: "writer",
+            name: "文档编辑",
+            description: "润色与结构化中文长文",
+            model: "haiku"
+        ))
 
         #expect(home.selectedTab == .sessions)
         #expect(home.sessionsPath == [
