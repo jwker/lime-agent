@@ -1,0 +1,1309 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "atx-setext-headings",
+      "name": "ATX 与 Setext 标题",
+      "markdown": "# 一级\n## 二级\n### 三级\n#### 四级\n##### 五级\n###### 六级\n\n####### 七级\n\n# 带闭合 ###\n\nSetext 一级\n===\n\nSetext 二级\n---",
+      "blocks": [
+        {
+          "type": "heading",
+          "level": 1,
+          "content": [
+            {
+              "type": "text",
+              "text": "一级"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "level": 2,
+          "content": [
+            {
+              "type": "text",
+              "text": "二级"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "level": 3,
+          "content": [
+            {
+              "type": "text",
+              "text": "三级"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "level": 4,
+          "content": [
+            {
+              "type": "text",
+              "text": "四级"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "level": 5,
+          "content": [
+            {
+              "type": "text",
+              "text": "五级"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "level": 6,
+          "content": [
+            {
+              "type": "text",
+              "text": "六级"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "####### 七级"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "level": 1,
+          "content": [
+            {
+              "type": "text",
+              "text": "带闭合"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "level": 1,
+          "content": [
+            {
+              "type": "text",
+              "text": "Setext 一级"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "level": 2,
+          "content": [
+            {
+              "type": "text",
+              "text": "Setext 二级"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "paragraph-soft-hard-breaks",
+      "name": "段落软换行与硬换行",
+      "markdown": "第一行\n第二行  \n第三行\\\n第四行",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "第一行"
+            },
+            {
+              "type": "softBreak"
+            },
+            {
+              "type": "text",
+              "text": "第二行"
+            },
+            {
+              "type": "hardBreak"
+            },
+            {
+              "type": "text",
+              "text": "第三行"
+            },
+            {
+              "type": "hardBreak"
+            },
+            {
+              "type": "text",
+              "text": "第四行"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "nested-lists-and-start",
+      "name": "嵌套无序/有序列表与起始编号",
+      "markdown": "- 父项\n  - 子项一\n  - 子项二\n\n3. 第三\n4. 第四\n   - 说明\n   - 备注",
+      "blocks": [
+        {
+          "type": "list",
+          "kind": "unordered",
+          "items": [
+            {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "父项"
+                }
+              ],
+              "children": [
+                {
+                  "type": "list",
+                  "kind": "unordered",
+                  "items": [
+                    {
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "子项一"
+                        }
+                      ],
+                      "children": []
+                    },
+                    {
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "子项二"
+                        }
+                      ],
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "kind": "ordered",
+          "start": 3,
+          "items": [
+            {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "第三"
+                }
+              ],
+              "children": []
+            },
+            {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "第四"
+                }
+              ],
+              "children": [
+                {
+                  "type": "list",
+                  "kind": "unordered",
+                  "items": [
+                    {
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "说明"
+                        }
+                      ],
+                      "children": []
+                    },
+                    {
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "备注"
+                        }
+                      ],
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ordered-list-default-start",
+      "name": "有序列表默认起始编号",
+      "markdown": "1. 第一\n2. 第二",
+      "blocks": [
+        {
+          "type": "list",
+          "kind": "ordered",
+          "start": 1,
+          "items": [
+            {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "第一"
+                }
+              ],
+              "children": []
+            },
+            {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "第二"
+                }
+              ],
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "loose-list-multi-paragraph",
+      "name": "松散列表与多段落列表项",
+      "markdown": "- 第一段\n\n  第二段\n\n- 下一项",
+      "blocks": [
+        {
+          "type": "list",
+          "kind": "unordered",
+          "items": [
+            {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "第一段"
+                }
+              ],
+              "children": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "第二段"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "下一项"
+                }
+              ],
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "nested-blockquotes",
+      "name": "嵌套引用块",
+      "markdown": "> 外层\n>\n> > 内层\n>\n> 回到外层",
+      "blocks": [
+        {
+          "type": "blockquote",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "外层"
+                }
+              ]
+            },
+            {
+              "type": "blockquote",
+              "blocks": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "内层"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "回到外层"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fenced-code-variants",
+      "name": "fenced 代码块变体与语言标签",
+      "markdown": "```swift\nlet value = 1\n```\n\n~~~markdown\n```js\nconst x = 2\n```\n~~~\n\n```python extra tokens\nprint(\"hi\")\n```",
+      "blocks": [
+        {
+          "type": "codeBlock",
+          "language": "swift",
+          "code": "let value = 1"
+        },
+        {
+          "type": "codeBlock",
+          "language": "markdown",
+          "code": "```js\nconst x = 2\n```"
+        },
+        {
+          "type": "codeBlock",
+          "language": "python",
+          "code": "print(\"hi\")"
+        }
+      ]
+    },
+    {
+      "id": "unclosed-fence-streaming",
+      "name": "未闭合 fenced 代码块按代码块渲染",
+      "markdown": "## 更新\n\n```ts\nconst value = 1",
+      "blocks": [
+        {
+          "type": "heading",
+          "level": 2,
+          "content": [
+            {
+              "type": "text",
+              "text": "更新"
+            }
+          ]
+        },
+        {
+          "type": "codeBlock",
+          "language": "ts",
+          "code": "const value = 1"
+        }
+      ]
+    },
+    {
+      "id": "indented-code-block",
+      "name": "缩进代码块",
+      "markdown": "前言\n\n    let indented = true\n    第二行\n\n后记",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "前言"
+            }
+          ]
+        },
+        {
+          "type": "codeBlock",
+          "language": null,
+          "code": "let indented = true\n第二行"
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "后记"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "thematic-breaks",
+      "name": "分隔线",
+      "markdown": "***\n\n---\n\n___",
+      "blocks": [
+        {
+          "type": "thematicBreak"
+        },
+        {
+          "type": "thematicBreak"
+        },
+        {
+          "type": "thematicBreak"
+        }
+      ]
+    },
+    {
+      "id": "inline-emphasis",
+      "name": "加粗、斜体、删除线与行内代码",
+      "markdown": "**加粗** *斜体* _下划线_ ~~删除~~ `行内代码` `**原样**` ***粗斜*** 和 **粗 *斜* 体**",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "strong",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "加粗"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": " "
+            },
+            {
+              "type": "emphasis",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "斜体"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": " "
+            },
+            {
+              "type": "emphasis",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "下划线"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": " "
+            },
+            {
+              "type": "strikethrough",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "删除"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": " "
+            },
+            {
+              "type": "code",
+              "text": "行内代码"
+            },
+            {
+              "type": "text",
+              "text": " "
+            },
+            {
+              "type": "code",
+              "text": "**原样**"
+            },
+            {
+              "type": "text",
+              "text": " "
+            },
+            {
+              "type": "emphasis",
+              "content": [
+                {
+                  "type": "strong",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "粗斜"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": " 和 "
+            },
+            {
+              "type": "strong",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "粗 "
+                },
+                {
+                  "type": "emphasis",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "斜"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": " 体"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "inline-code-spans",
+      "name": "行内代码多反引号与空白裁剪",
+      "markdown": "`a` ``code ` span`` ``  padded  ``",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "code",
+              "text": "a"
+            },
+            {
+              "type": "text",
+              "text": " "
+            },
+            {
+              "type": "code",
+              "text": "code ` span"
+            },
+            {
+              "type": "text",
+              "text": " "
+            },
+            {
+              "type": "code",
+              "text": " padded "
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "links-images-titles",
+      "name": "行内链接与图片及标题",
+      "markdown": "[链接](https://example.com/a?x=1&y=2 \"标题\") 和 [**强调** *文字*](https://example.com/format) 和 ![示意图](https://example.com/a.png \"图题\")",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "link",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "链接"
+                }
+              ],
+              "destination": "https://example.com/a?x=1&y=2",
+              "title": "标题"
+            },
+            {
+              "type": "text",
+              "text": " 和 "
+            },
+            {
+              "type": "link",
+              "content": [
+                {
+                  "type": "strong",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "强调"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": " "
+                },
+                {
+                  "type": "emphasis",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "文字"
+                    }
+                  ]
+                }
+              ],
+              "destination": "https://example.com/format"
+            },
+            {
+              "type": "text",
+              "text": " 和 "
+            },
+            {
+              "type": "image",
+              "alt": [
+                {
+                  "type": "text",
+                  "text": "示意图"
+                }
+              ],
+              "source": "https://example.com/a.png",
+              "title": "图题"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "nested-images",
+      "name": "嵌套在链接与强调中的图片",
+      "markdown": "[![徽章](https://example.com/badge.svg \"徽章图\")](https://example.com) 和 **![*嵌套*](https://example.com/nested.png)**",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "link",
+              "content": [
+                {
+                  "type": "image",
+                  "alt": [
+                    {
+                      "type": "text",
+                      "text": "徽章"
+                    }
+                  ],
+                  "source": "https://example.com/badge.svg",
+                  "title": "徽章图"
+                }
+              ],
+              "destination": "https://example.com"
+            },
+            {
+              "type": "text",
+              "text": " 和 "
+            },
+            {
+              "type": "strong",
+              "content": [
+                {
+                  "type": "image",
+                  "alt": [
+                    {
+                      "type": "emphasis",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "嵌套"
+                        }
+                      ]
+                    }
+                  ],
+                  "source": "https://example.com/nested.png"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reference-links",
+      "name": "完整、省略与折叠引用式链接",
+      "markdown": "[完整][ref] [省略][] [折叠]\n\n[ref]: https://example.com \"标题\"\n[省略]: https://example.com/omit\n[折叠]: https://example.com/fold",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "link",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "完整"
+                }
+              ],
+              "destination": "https://example.com",
+              "title": "标题"
+            },
+            {
+              "type": "text",
+              "text": " "
+            },
+            {
+              "type": "link",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "省略"
+                }
+              ],
+              "destination": "https://example.com/omit"
+            },
+            {
+              "type": "text",
+              "text": " "
+            },
+            {
+              "type": "link",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "折叠"
+                }
+              ],
+              "destination": "https://example.com/fold"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "autolinks-and-bare-urls",
+      "name": "自动链接与裸 URL",
+      "markdown": "见 <https://example.com/a?x=1> 和 https://example.com/path?q=1 与 http://example.com。",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "见 "
+            },
+            {
+              "type": "link",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "https://example.com/a?x=1"
+                }
+              ],
+              "destination": "https://example.com/a?x=1"
+            },
+            {
+              "type": "text",
+              "text": " 和 "
+            },
+            {
+              "type": "link",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "https://example.com/path?q=1"
+                }
+              ],
+              "destination": "https://example.com/path?q=1"
+            },
+            {
+              "type": "text",
+              "text": " 与 "
+            },
+            {
+              "type": "link",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "http://example.com"
+                }
+              ],
+              "destination": "http://example.com"
+            },
+            {
+              "type": "text",
+              "text": "。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "html-entities",
+      "name": "命名与数字 HTML 实体解码",
+      "markdown": "A &amp; B &#20013;&#x6587; &copy; &lt;tag&gt;",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "A & B 中文 © <tag>"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gfm-table-alignments",
+      "name": "GFM 表格与列对齐",
+      "markdown": "| 左 | 中 | 右 | 默认 |\n| :--- | :---: | ---: | --- |\n| a | **b** | `c` | d |\n|  |  | x | y |",
+      "blocks": [
+        {
+          "type": "table",
+          "align": [
+            "left",
+            "center",
+            "right",
+            null
+          ],
+          "header": [
+            [
+              {
+                "type": "text",
+                "text": "左"
+              }
+            ],
+            [
+              {
+                "type": "text",
+                "text": "中"
+              }
+            ],
+            [
+              {
+                "type": "text",
+                "text": "右"
+              }
+            ],
+            [
+              {
+                "type": "text",
+                "text": "默认"
+              }
+            ]
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "type": "text",
+                  "text": "a"
+                }
+              ],
+              [
+                {
+                  "type": "strong",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "b"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "type": "code",
+                  "text": "c"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "text": "d"
+                }
+              ]
+            ],
+            [
+              [],
+              [],
+              [
+                {
+                  "type": "text",
+                  "text": "x"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "text": "y"
+                }
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "raw-html-literal",
+      "name": "原始 HTML 按字面文本展示",
+      "markdown": "<div class=\"note\">\n**安全文本**\n<script>alert(\"x\")</script>\n</div>\n\n行内 <span onclick=\"x()\">文本</span> 结束",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "<div class=\"note\">"
+            },
+            {
+              "type": "softBreak"
+            },
+            {
+              "type": "strong",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "安全文本"
+                }
+              ]
+            },
+            {
+              "type": "softBreak"
+            },
+            {
+              "type": "text",
+              "text": "<script>alert(\"x\")</script>"
+            },
+            {
+              "type": "softBreak"
+            },
+            {
+              "type": "text",
+              "text": "</div>"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "行内 <span onclick=\"x()\">文本</span> 结束"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "task-list-degradation",
+      "name": "任务列表复选框保持普通列表文本",
+      "markdown": "- [ ] 未完成\n- [x] 已完成",
+      "blocks": [
+        {
+          "type": "list",
+          "kind": "unordered",
+          "items": [
+            {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "[ ] 未完成"
+                }
+              ],
+              "children": []
+            },
+            {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "[x] 已完成"
+                }
+              ],
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "footnote-degradation",
+      "name": "脚注保持可读文本",
+      "markdown": "脚注[^1]\n\n[^1]: 说明文字\n\n> [^2]: 引用中的脚注\n\n- [^3]: 列表中的脚注",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "脚注[^1]"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "[^1]: 说明文字"
+            }
+          ]
+        },
+        {
+          "type": "blockquote",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "[^2]: 引用中的脚注"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "list",
+          "kind": "unordered",
+          "items": [
+            {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "[^3]: 列表中的脚注"
+                }
+              ],
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "escapes",
+      "name": "反斜杠转义",
+      "markdown": "\\*字面\\* 和 \\\\ 和 \\[方括号\\] 和 \\# 不是标题",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "*字面* 和 \\ 和 [方括号] 和 # 不是标题"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "unsupported-syntax-readable",
+      "name": "不支持语法降级为可读文本",
+      "markdown": "$E = mc^2$\n\n:::note\n自定义块\n:::",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "$E = mc^2$"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": ":::note"
+            },
+            {
+              "type": "softBreak"
+            },
+            {
+              "type": "text",
+              "text": "自定义块"
+            },
+            {
+              "type": "softBreak"
+            },
+            {
+              "type": "text",
+              "text": ":::"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "crlf-and-blank-lines",
+      "name": "CRLF 与空行归一化",
+      "markdown": "\r\n\r\n# 标题\r\n\r\n\r\n段落一\r\n\r\n段落二\r\n\r\n",
+      "blocks": [
+        {
+          "type": "heading",
+          "level": 1,
+          "content": [
+            {
+              "type": "text",
+              "text": "标题"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "段落一"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "段落二"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "empty-input",
+      "name": "空白输入不产生块",
+      "markdown": " \n\t\n",
+      "blocks": []
+    },
+    {
+      "id": "deep-nested-lists",
+      "name": "深层嵌套列表保持结构",
+      "markdown": "- 第 1 层\n  - 第 2 层\n    - 第 3 层\n      - 第 4 层\n        - 第 5 层\n          - 第 6 层\n            - 第 7 层\n              - 第 8 层",
+      "blocks": [
+        {
+          "type": "list",
+          "kind": "unordered",
+          "items": [
+            {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "第 1 层"
+                }
+              ],
+              "children": [
+                {
+                  "type": "list",
+                  "kind": "unordered",
+                  "items": [
+                    {
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "第 2 层"
+                        }
+                      ],
+                      "children": [
+                        {
+                          "type": "list",
+                          "kind": "unordered",
+                          "items": [
+                            {
+                              "content": [
+                                {
+                                  "type": "text",
+                                  "text": "第 3 层"
+                                }
+                              ],
+                              "children": [
+                                {
+                                  "type": "list",
+                                  "kind": "unordered",
+                                  "items": [
+                                    {
+                                      "content": [
+                                        {
+                                          "type": "text",
+                                          "text": "第 4 层"
+                                        }
+                                      ],
+                                      "children": [
+                                        {
+                                          "type": "list",
+                                          "kind": "unordered",
+                                          "items": [
+                                            {
+                                              "content": [
+                                                {
+                                                  "type": "text",
+                                                  "text": "第 5 层"
+                                                }
+                                              ],
+                                              "children": [
+                                                {
+                                                  "type": "list",
+                                                  "kind": "unordered",
+                                                  "items": [
+                                                    {
+                                                      "content": [
+                                                        {
+                                                          "type": "text",
+                                                          "text": "第 6 层"
+                                                        }
+                                                      ],
+                                                      "children": [
+                                                        {
+                                                          "type": "list",
+                                                          "kind": "unordered",
+                                                          "items": [
+                                                            {
+                                                              "content": [
+                                                                {
+                                                                  "type": "text",
+                                                                  "text": "第 7 层"
+                                                                }
+                                                              ],
+                                                              "children": [
+                                                                {
+                                                                  "type": "list",
+                                                                  "kind": "unordered",
+                                                                  "items": [
+                                                                    {
+                                                                      "content": [
+                                                                        {
+                                                                          "type": "text",
+                                                                          "text": "第 8 层"
+                                                                        }
+                                                                      ],
+                                                                      "children": []
+                                                                    }
+                                                                  ]
+                                                                }
+                                                              ]
+                                                            }
+                                                          ]
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,7 @@
-import MarkdownIt from "markdown-it";
+import MarkdownIt, {
+  type MarkdownItOptions,
+  type Token,
+} from "markdown-it";
 
 export type WorkspaceMarkdownLinkResolution =
   | { kind: "external" | "anchor" | "other"; href?: string }
@@ -14,11 +17,67 @@ interface WorkspaceMarkdownEnv {
   headingSlugs?: Map<string, number>;
 }
 
-const markdown = new MarkdownIt({
+// Shared Markdown subset with iOS: raw HTML stays literal, soft breaks render
+// as line breaks, and bare http/https URLs become links. Footnotes, task list
+// checkboxes, math and syntax highlighting are outside the subset and stay
+// readable text.
+export const markdownOptions = {
   html: false,
   linkify: true,
   breaks: true,
-});
+} as const satisfies MarkdownItOptions;
+
+const markdown = new MarkdownIt(markdownOptions);
+
+const footnoteDefinitionPattern =
+  /^((?: {0,3}(?:>|[-*+]|\d{1,9}[.)])[ \t]*)*(?: {0,3}))\[\^[^\]]+\]:/;
+const fenceOpeningPattern = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const fenceClosingPattern = /^ {0,3}(`{3,}|~{3,})\s*$/;
+
+// markdown-it treats `[^1]: ...` as a link reference definition by default,
+// which swallows footnote text. Escape definition lines outside code fences so
+// footnotes stay literal, readable paragraphs like the shared subset requires.
+function escapeFootnoteDefinitions(source: string): string {
+  let fence: { marker: "`" | "~"; length: number } | null = null;
+  return source
+    .split(/\r\n|\r|\n/)
+    .map((line) => {
+      if (fence !== null) {
+        const closing = fenceClosingPattern.exec(line);
+        if (
+          closing?.[1] !== undefined &&
+          closing[1][0] === fence.marker &&
+          closing[1].length >= fence.length
+        ) {
+          fence = null;
+        }
+        return line;
+      }
+      const opening = fenceOpeningPattern.exec(line);
+      if (opening?.[1] !== undefined) {
+        const marker = opening[1][0];
+        const info = opening[2] ?? "";
+        if (marker === "~" || !info.includes("`")) {
+          fence = {
+            marker: marker === "~" ? "~" : "`",
+            length: opening[1].length,
+          };
+          return line;
+        }
+      }
+      const definition = footnoteDefinitionPattern.exec(line);
+      if (definition?.[1] !== undefined) {
+        const prefix = definition[1];
+        return `${prefix}\\[${line.slice(prefix.length + 1)}`;
+      }
+      return line;
+    })
+    .join("\n");
+}
+
+export function parseMarkdownTokens(text: string): Token[] {
+  return markdown.parse(escapeFootnoteDefinitions(text), {});
+}
 
 function getWorkspaceMarkdownContext(
   env: unknown,
@@ -121,14 +180,14 @@ markdown.renderer.rules.link_open = (tokens, index, options, env, self) => {
 };
 
 export function renderChatMarkdown(text: string): string {
-  return markdown.render(text);
+  return markdown.render(escapeFootnoteDefinitions(text));
 }
 
 export function renderWorkspaceMarkdown(
   text: string,
   context: WorkspaceMarkdownContext,
 ): string {
-  return markdown.render(text, {
+  return markdown.render(escapeFootnoteDefinitions(text), {
     workspaceMarkdown: context,
     headingSlugs: new Map<string, number>(),
   });
