@@ -69,6 +69,18 @@ struct ProcessItemPresentationTests {
         ) == "2.0s")
         #expect(ToolCallSummary.durationText(
             startedAt: "2026-12-16T10:00:00.000Z",
+            endedAt: "2026-12-16T10:00:00.150Z"
+        ) == "0.2s")
+        #expect(ToolCallSummary.durationText(
+            startedAt: "2026-12-16T10:00:00.000Z",
+            endedAt: "2026-12-16T10:00:00.250Z"
+        ) == "0.3s")
+        #expect(ToolCallSummary.durationText(
+            startedAt: "2026-12-16T10:00:00.000Z",
+            endedAt: "2026-12-16T10:00:00.450Z"
+        ) == "0.5s")
+        #expect(ToolCallSummary.durationText(
+            startedAt: "2026-12-16T10:00:00.000Z",
             endedAt: "2026-12-16T10:00:00.000Z"
         ) == "0.0s")
         #expect(ToolCallSummary.durationText(
@@ -106,6 +118,7 @@ struct ProcessItemPresentationTests {
         #expect(ToolCallSummary.summarize(
             #"{"other":"value"}"#
         ) == #"{"other":"value"}"#)
+        #expect(ToolCallSummary.summarize(#"{"z":1,"a":2}"#) == #"{"a":2,"z":1}"#)
         #expect(ToolCallSummary.summarize("{\n  \"other\": 1\n}") == #"{"other":1}"#)
         #expect(ToolCallSummary.summarize(#"["a","b"]"#) == #"["a","b"]"#)
         #expect(ToolCallSummary.summarize("42") == "42")

@@ -77,7 +77,8 @@ function durationRange(
 }
 
 function formatDurationMs(durationMs: number): string {
-  return `${(durationMs / 1000).toFixed(1)}s`;
+  const tenths = Math.round(durationMs / 100);
+  return `${Math.floor(tenths / 10)}.${tenths % 10}s`;
 }
 
 export function formatDuration(
@@ -230,11 +231,29 @@ export function summarizeToolInput(input: string | undefined): string {
         return compactLine(value);
       }
     }
-    return compactLine(JSON.stringify(parsed));
+    return compactLine(canonicalJSON(parsed));
   }
-  if (parsed !== undefined && parsed !== null) return compactLine(String(parsed));
+  if (parsed !== undefined && parsed !== null) {
+    return compactLine(
+      Array.isArray(parsed) ? canonicalJSON(parsed) : String(parsed),
+    );
+  }
   if (parsed === null) return "null";
   return compactLine(trimmed);
+}
+
+function canonicalJSON(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((entry) => canonicalJSON(entry)).join(",")}]`;
+  }
+  if (value !== null && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    const entries = Object.keys(record)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${canonicalJSON(record[key])}`);
+    return `{${entries.join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
 }
 
 function compactLine(text: string): string {

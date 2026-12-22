@@ -7957,12 +7957,7 @@ kbd {
   white-space: pre;
 }
 
-.process-item.is-failed .process-body {
-  background: var(--red-bg);
-  color: var(--red-fg);
-}
-
-.process-item.is-failed .process-body pre {
+.process-item.is-failed .process-body pre[data-tool-output] {
   background: rgba(255, 255, 255, 0.5);
   color: var(--red-fg);
 }

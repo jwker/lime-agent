@@ -53,7 +53,7 @@
 
 - 仅 `tool_call` 参与耗时计算；`thinking` 不提供时间戳。
 - 若组内没有 `tool_call`，或任一工具调用处于 `status === "running"`，或任一工具调用缺少 `startedAt`/`endedAt` 或时间戳非法（无法解析、`endedAt < startedAt`），则 `duration` 为 `null`。
-- 否则取组内所有 `tool_call` 中最早 `startedAt` 到最晚 `endedAt` 的跨度，格式化为保留一位小数的秒数文本（例如 `3.4s`）。条目记录顺序与时间戳顺序可以不一致。
+- 否则取组内所有 `tool_call` 中最早 `startedAt` 到最晚 `endedAt` 的跨度，格式化为保留一位小数的秒数文本（例如 `3.4s`）；小数位按毫秒四舍五入（半位进位，例如 `250ms` 为 `0.3s`、`450ms` 为 `0.5s`），两端需使用相同规则。条目记录顺序与时间戳顺序可以不一致。
 
 ### 失败
 
@@ -80,3 +80,4 @@
 - `failed-tool`：失败标记与失败计数来源，耗时跨多个工具。
 - `timestamps-missing-and-out-of-order`：时间戳缺失、倒序与条目记录乱序。
 - `pagination-boundary-merge`：跨分页边界相邻过程项合并与统计更新。
+- `duration-rounding-half-tenths`：耗时为半位毫秒时按半位进位一致舍入（`150ms → 0.2s`、`250ms → 0.3s`、`450ms → 0.5s`）。

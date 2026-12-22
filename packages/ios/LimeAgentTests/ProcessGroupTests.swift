@@ -99,6 +99,7 @@ struct ProcessGroupDerivationTests {
             "failed-tool",
             "timestamps-missing-and-out-of-order",
             "pagination-boundary-merge",
+            "duration-rounding-half-tenths",
         ]))
 
         for testCase in fixture.cases {
@@ -505,5 +506,23 @@ struct ProcessGroupExpansionTests {
         let summary = ProcessGroupSummary(group: group, expanded: false)
         #expect(summary.activeText == "bash 运行中")
         #expect(summary.accessibilityLabel == "展开过程组：过程，工具 ×1，bash 运行中")
+
+        let sortedObject = ProcessGroupDerivation.deriveGroups(
+            from: [
+                tool("tc2", status: .running, name: "bash", input: #"{"z":1,"a":2}"#),
+            ],
+            running: true
+        )[0]
+        #expect(ProcessGroupSummary(group: sortedObject, expanded: false).activeText
+            == #"bash · {"a":2,"z":1} 运行中"#)
+
+        let jsonArray = ProcessGroupDerivation.deriveGroups(
+            from: [
+                tool("tc3", status: .running, name: "bash", input: #"["x","y"]"#),
+            ],
+            running: true
+        )[0]
+        #expect(ProcessGroupSummary(group: jsonArray, expanded: false).activeText
+            == #"bash · ["x","y"] 运行中"#)
     }
 }

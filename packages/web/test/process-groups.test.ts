@@ -7,6 +7,7 @@ import {
   countFailedTools,
   deriveChatRows,
   deriveProcessGroups,
+  formatDuration,
   normalizeProcessGroups,
   processGroupAriaLabel,
   processGroupStatsText,
@@ -87,6 +88,7 @@ describe("共享过程组行为夹具", () => {
         "failed-tool",
         "timestamps-missing-and-out-of-order",
         "pagination-boundary-merge",
+        "duration-rounding-half-tenths",
       ]),
     );
   });
@@ -257,8 +259,36 @@ describe("过程组派生", () => {
     expect(processItemIconKind(running)).toBe("terminal");
     expect(processItemStatusText(running)).toBe("运行中");
     expect(summarizeToolInput('{"unknown":"x"}')).toBe('{"unknown":"x"}');
+    expect(summarizeToolInput('{"z":1,"a":2}')).toBe('{"a":2,"z":1}');
+    expect(summarizeToolInput('["a","b"]')).toBe('["a","b"]');
     expect(summarizeToolInput('plain\ntext')).toBe("plain");
     expect(summarizeToolInput(undefined)).toBe("");
+  });
+
+  it("活跃项参数摘要对未知对象键排序并保留 JSON 数组", () => {
+    expect(summarizeActiveProcessItem(tool("tc1", "running", {
+      name: "bash",
+      input: '{"z":1,"a":2}',
+    }))).toBe('bash · {"a":2,"z":1} 运行中');
+    expect(summarizeActiveProcessItem(tool("tc2", "running", {
+      name: "bash",
+      input: '["x","y"]',
+    }))).toBe('bash · ["x","y"] 运行中');
+  });
+
+  it("耗时保留一位小数时半位四舍五入", () => {
+    expect(formatDuration(
+      "2026-12-16T10:00:00.000Z",
+      "2026-12-16T10:00:00.150Z",
+    )).toBe("0.2s");
+    expect(formatDuration(
+      "2026-12-16T10:00:00.000Z",
+      "2026-12-16T10:00:00.250Z",
+    )).toBe("0.3s");
+    expect(formatDuration(
+      "2026-12-16T10:00:00.000Z",
+      "2026-12-16T10:00:00.450Z",
+    )).toBe("0.5s");
   });
 
   it("思考条目展示辅助函数使用思考标签与思考过程摘要", () => {

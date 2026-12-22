@@ -88,7 +88,10 @@ enum ToolCallSummary {
         if parsed is NSNull {
             return "null"
         }
-        if let data = try? JSONSerialization.data(withJSONObject: parsed, options: [.fragmentsAllowed]),
+        if let data = try? JSONSerialization.data(
+            withJSONObject: parsed,
+            options: [.fragmentsAllowed, .sortedKeys]
+        ),
            let compact = String(data: data, encoding: .utf8) {
             return compactLine(compact)
         }
@@ -107,7 +110,9 @@ enum ToolCallSummary {
     }
 
     static func formatDuration(seconds: TimeInterval) -> String {
-        String(format: "%.1fs", locale: Locale(identifier: "en_US_POSIX"), seconds)
+        let milliseconds = max(0, Int((seconds * 1000).rounded()))
+        let tenths = (milliseconds + 50) / 100
+        return "\(tenths / 10).\(tenths % 10)s"
     }
 
     static func durationText(startedAt: String?, endedAt: String?) -> String? {

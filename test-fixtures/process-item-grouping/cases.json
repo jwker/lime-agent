@@ -475,6 +475,65 @@
           "activeItemId": null
         }
       ]
+    },
+    {
+      "id": "duration-rounding-half-tenths",
+      "name": "耗时保留一位小数时半位进位",
+      "running": false,
+      "items": [
+        {
+          "type": "tool_call",
+          "id": "tc1",
+          "name": "bash",
+          "status": "completed",
+          "startedAt": "2026-12-16T10:00:00.000Z",
+          "endedAt": "2026-12-16T10:00:00.150Z"
+        },
+        { "type": "assistant_message", "id": "a1", "text": "一" },
+        {
+          "type": "tool_call",
+          "id": "tc2",
+          "name": "bash",
+          "status": "completed",
+          "startedAt": "2026-12-16T10:00:01.000Z",
+          "endedAt": "2026-12-16T10:00:01.250Z"
+        },
+        { "type": "assistant_message", "id": "a2", "text": "二" },
+        {
+          "type": "tool_call",
+          "id": "tc3",
+          "name": "bash",
+          "status": "completed",
+          "startedAt": "2026-12-16T10:00:02.000Z",
+          "endedAt": "2026-12-16T10:00:02.450Z"
+        }
+      ],
+      "groups": [
+        {
+          "itemIds": ["tc1"],
+          "thinkingCount": 0,
+          "toolCount": 1,
+          "duration": "0.2s",
+          "hasFailure": false,
+          "activeItemId": null
+        },
+        {
+          "itemIds": ["tc2"],
+          "thinkingCount": 0,
+          "toolCount": 1,
+          "duration": "0.3s",
+          "hasFailure": false,
+          "activeItemId": null
+        },
+        {
+          "itemIds": ["tc3"],
+          "thinkingCount": 0,
+          "toolCount": 1,
+          "duration": "0.5s",
+          "hasFailure": false,
+          "activeItemId": null
+        }
+      ]
     }
   ]
 }
