@@ -150,7 +150,30 @@ async function mountChat(path: string): Promise<{
 
 function standardHandlers(): Record<string, FetchHandler | Response> {
   return {
+    "/api/agents": jsonResponse({
+      agents: [
+        {
+          id: "demo",
+          name: "演示 Agent",
+          description: "演示描述",
+          model: "anthropic/claude-sonnet-5",
+        },
+        {
+          id: "writer",
+          name: "写作助手",
+          description: "写作助手描述",
+          model: "anthropic/claude-sonnet-5",
+        },
+      ],
+    }),
     "/api/agents/demo": jsonResponse(agentDetailResponse),
+    "/api/agents/writer": jsonResponse({
+      agent: {
+        config: { ...agentConfig, id: "writer", name: "写作助手" },
+        unknownFields: {},
+        warnings: [],
+      },
+    }),
     "/api/chat/sessions": jsonResponse({ sessions }),
     "/api/agents/demo/chat/sessions/s1/messages": jsonResponse({
       items: historyItems,
@@ -742,7 +765,7 @@ describe("会话页骨架与会话侧栏", () => {
     ).toBe(1);
   });
 
-  it("新会话地址显示空提示且不自动聚焦输入框，不创建会话或发送请求", async () => {
+  it("点击新建会话始终先弹出 Agent 选择器，选择当前 Agent 后才进入新会话空状态", async () => {
     const fetchMock = mockFetch(standardHandlers());
     const { wrapper, router } = await mountChat("/agents/demo/chat/s1");
     expect(wrapper.find("[data-session-id=\"s1\"]").classes()).toContain(
@@ -751,10 +774,30 @@ describe("会话页骨架与会话侧栏", () => {
 
     await wrapper.find("[data-new-session]").trigger("click");
     await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe("/agents/demo/chat/s1");
+    expect(wrapper.find("[data-agent-picker]").exists()).toBe(true);
+    expect(
+      wrapper.find('[data-pick-agent-id="demo"]').exists(),
+    ).toBe(true);
+    expect(wrapper.find(".chat-session-item").exists()).toBe(false);
+    expect(countCalls(fetchMock, "/api/agents")).toBe(1);
+
+    await wrapper.find("[data-new-session]").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-agent-picker]").exists()).toBe(false);
+    expect(wrapper.find(".chat-session-item").exists()).toBe(true);
+    expect(router.currentRoute.value.path).toBe("/agents/demo/chat/s1");
+
+    await wrapper.find("[data-new-session]").trigger("click");
+    await flushPromises();
+    await wrapper.find('[data-pick-agent-id="demo"]').trigger("click");
+    await flushPromises();
     await nextTick();
 
     expect(router.currentRoute.value.path).toBe("/agents/demo/chat");
     expect(router.currentRoute.value.query.new).toBeUndefined();
+    expect(wrapper.find("[data-agent-picker]").exists()).toBe(false);
     expect(wrapper.find(".chat-titlebar").exists()).toBe(false);
     expect(wrapper.find(".chat-session-item.is-active").exists()).toBe(false);
     expect(wrapper.find("[data-empty-chat]").text()).toContain(
@@ -762,10 +805,45 @@ describe("会话页骨架与会话侧栏", () => {
     );
     expect(wrapper.findAll(".chat-row")).toHaveLength(0);
     expect(document.activeElement).not.toBe(wrapper.find("textarea").element);
-    expect(countCalls(fetchMock, "/api/chat/sessions")).toBe(2);
     for (const [, init] of fetchMock.mock.calls) {
       expect(init?.method ?? "GET").toBe("GET");
     }
+  });
+
+  it("会话页的新建会话选择器可切换到其他 Agent 的新会话", async () => {
+    const fetchMock = mockFetch(standardHandlers());
+    const { wrapper, router } = await mountChat("/agents/demo/chat/s1");
+
+    await wrapper.find("[data-new-session]").trigger("click");
+    await flushPromises();
+    await wrapper.find('[data-pick-agent-id="writer"]').trigger("click");
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe("/agents/writer/chat");
+    expect(wrapper.find("[data-agent-picker]").exists()).toBe(false);
+    expect(wrapper.find("[data-empty-chat]").exists()).toBe(true);
+    expect(wrapper.find(".chat-session-item.is-active").exists()).toBe(false);
+    expect(
+      fetchMock.mock.calls.some(([, init]) => init?.method === "POST"),
+    ).toBe(false);
+  });
+
+  it("在新建会话空状态点击新建会话仍先要求选择 Agent", async () => {
+    mockFetch(standardHandlers());
+    const { wrapper, router } = await mountChat("/agents/demo/chat");
+
+    await wrapper.find("[data-new-session]").trigger("click");
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe("/agents/demo/chat");
+    expect(wrapper.find("[data-agent-picker]").exists()).toBe(true);
+
+    await wrapper.find('[data-pick-agent-id="demo"]').trigger("click");
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe("/agents/demo/chat");
+    expect(wrapper.find("[data-agent-picker]").exists()).toBe(false);
+    expect(wrapper.find("[data-empty-chat]").exists()).toBe(true);
   });
 
   it("会话页不再渲染抽屉、遮罩或汉堡按钮，左上角返回按钮回到会话首页且 Agent 面板保留", async () => {

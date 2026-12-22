@@ -3,7 +3,11 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { apiRequest } from "../api/client.js";
 import { describeError, type ErrorDescription } from "../api/errors.js";
-import type { AgentConfig, AgentDetailResponse } from "../api/types.js";
+import type {
+  AgentConfig,
+  AgentDetailResponse,
+  AgentSummary,
+} from "../api/types.js";
 import type {
   ChatSessionSummary,
   DirectModelDefaultsResponse,
@@ -16,7 +20,9 @@ import ChatMessageList from "../components/ChatMessageList.vue";
 import ChatSessionSidebar from "../components/ChatSessionSidebar.vue";
 import DirectModelPicker from "../components/DirectModelPicker.vue";
 import MobileBackLink from "../components/MobileBackLink.vue";
+import NewSessionAgentPicker from "../components/NewSessionAgentPicker.vue";
 import NoticeWarn from "../components/NoticeWarn.vue";
+import { useAgentPicker } from "../composables/useAgentPicker.js";
 import {
   useChat,
   type SendMessageOptions,
@@ -31,6 +37,15 @@ const agentError = ref<ErrorDescription | null>(null);
 const agentPanelOpen = ref(false);
 const agentPanelRoot = ref<HTMLElement | null>(null);
 let agentSeq = 0;
+const {
+  pickerOpen,
+  agents,
+  agentsStatus,
+  agentsError,
+  loadAgents,
+  closePicker: closeAgentPicker,
+  togglePicker,
+} = useAgentPicker();
 // 新会话发送后路由替换到服务端分配的会话，跳过一次历史重载以免打断当前流。
 let pendingStreamSessionId: string | null = null;
 // 新会话在 turn_start 返回会话 id 前点击停止时，拿到 id 后立即执行取消。
@@ -206,12 +221,13 @@ async function openSession(session: ChatSessionSummary): Promise<void> {
   );
 }
 
-async function startNewSession(): Promise<void> {
-  if (isNewSession.value) {
-    void loadSessions();
-    return;
-  }
-  await router.replace(`/agents/${encodeURIComponent(agentId.value)}/chat`);
+function startNewSession(): void {
+  togglePicker();
+}
+
+async function pickAgent(agent: AgentSummary): Promise<void> {
+  closeAgentPicker();
+  await router.replace(`/agents/${encodeURIComponent(agent.id)}/chat`);
 }
 
 async function retryHistory(): Promise<void> {
@@ -317,6 +333,7 @@ watch(
       void loadAgent(id);
     }
     closeAgentPanel();
+    closeAgentPicker();
     resetDirectModelState();
     if (isDirectModelAgentId(id) && sid === null) {
       void loadDirectDefaults();
@@ -362,11 +379,23 @@ onUnmounted(() => {
           :status="sessionsStatus"
           :error="sessionsError"
           :hide-files="isDirectModel"
+          :picking-agent="pickerOpen"
           :rename-session="renameSession"
           @new-session="startNewSession"
           @select="openSession"
           @retry="loadSessions()"
-        />
+        >
+          <template #agent-picker>
+            <NewSessionAgentPicker
+              :agents="agents"
+              :status="agentsStatus"
+              :error="agentsError"
+              @select="pickAgent"
+              @cancel="closeAgentPicker"
+              @retry="loadAgents"
+            />
+          </template>
+        </ChatSessionSidebar>
       </aside>
 
       <section class="chat-main">
