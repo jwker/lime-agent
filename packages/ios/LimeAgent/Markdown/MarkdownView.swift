@@ -10,29 +10,50 @@ struct MarkdownRenderOptions {
 
 struct MarkdownView: View {
     let text: String
+    let surface: MarkdownSurface
+    let style: MarkdownStyle
+    let palette: MarkdownColorPalette
     let options: MarkdownRenderOptions
 
     @State private var cache = MarkdownParseCache()
-    @ScaledMetric(relativeTo: .body) private var bodyFontSize: CGFloat = 15
+    @ScaledMetric(relativeTo: .body) private var scaledBodyFontSize: CGFloat = 15
 
     init(text: String) {
-        self.text = text
-        self.options = MarkdownRenderOptions()
+        self.init(text: text, surface: .chatAssistant, options: MarkdownRenderOptions())
     }
 
     init(text: String, options: MarkdownRenderOptions) {
+        self.init(text: text, surface: .chatAssistant, options: options)
+    }
+
+    init(
+        text: String,
+        surface: MarkdownSurface,
+        options: MarkdownRenderOptions = MarkdownRenderOptions()
+    ) {
+        let style = surface.style
         self.text = text
+        self.surface = surface
+        self.style = style
+        self.palette = surface.palette
         self.options = options
+        _scaledBodyFontSize = ScaledMetric(
+            wrappedValue: style.bodyFontSize,
+            relativeTo: .body
+        )
     }
 
     var body: some View {
+        let scale = scaledBodyFontSize / style.bodyFontSize
         MarkdownBlocksView(
             blocks: cache.blocks(for: text, parseImages: options.parseImages),
-            options: options
+            options: options,
+            style: style.scaled(by: scale),
+            palette: palette,
+            tones: .standard(palette)
         )
         .frame(maxWidth: .infinity, alignment: .leading)
         .textSelection(.enabled)
-        .environment(\.markdownScale, bodyFontSize / 15)
         .environment(\.openURL, OpenURLAction { url in
             if let onOpenURL = options.onOpenURL {
                 return onOpenURL(url) ? .handled : .discarded
@@ -63,31 +84,49 @@ final class MarkdownParseCache {
     }
 }
 
-private struct MarkdownScaleKey: EnvironmentKey {
-    static let defaultValue: CGFloat = 1
-}
+private struct MarkdownTextTones {
+    let body: Color
+    let heading: Color
+    let strong: Color
+    let secondary: Color
 
-extension EnvironmentValues {
-    var markdownScale: CGFloat {
-        get { self[MarkdownScaleKey.self] }
-        set { self[MarkdownScaleKey.self] = newValue }
+    static func standard(_ palette: MarkdownColorPalette) -> MarkdownTextTones {
+        MarkdownTextTones(
+            body: palette.bodyText,
+            heading: palette.headingText,
+            strong: palette.strongText,
+            secondary: palette.secondaryText
+        )
+    }
+
+    static func uniform(_ color: Color) -> MarkdownTextTones {
+        MarkdownTextTones(
+            body: color,
+            heading: color,
+            strong: color,
+            secondary: color
+        )
     }
 }
 
 private struct MarkdownBlocksView: View {
     let blocks: [MarkdownBlock]
     let options: MarkdownRenderOptions
-    var textColor: Color = LimeTheme.ink
+    let style: MarkdownStyle
+    let palette: MarkdownColorPalette
+    let tones: MarkdownTextTones
 
     var body: some View {
+        let layouts = style.layouts(for: blocks)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
                 MarkdownBlockView(
                     block: block,
-                    textColor: textColor,
                     options: options,
-                    isFirst: index == 0,
-                    isLast: index == blocks.count - 1
+                    style: style,
+                    palette: palette,
+                    tones: tones,
+                    layout: layouts[index]
                 )
             }
         }
@@ -95,17 +134,13 @@ private struct MarkdownBlocksView: View {
     }
 }
 
-private struct MarkdownBlockLayout {
-    let top: CGFloat
-    let bottom: CGFloat
-}
-
 private struct MarkdownBlockView: View {
     let block: MarkdownBlock
-    let textColor: Color
     let options: MarkdownRenderOptions
-    let isFirst: Bool
-    let isLast: Bool
+    let style: MarkdownStyle
+    let palette: MarkdownColorPalette
+    let tones: MarkdownTextTones
+    let layout: MarkdownBlockLayout
 
     var body: some View {
         content
@@ -120,45 +155,50 @@ private struct MarkdownBlockView: View {
             MarkdownHeadingView(
                 level: level,
                 content: inline,
-                textColor: textColor,
-                options: options
+                options: options,
+                style: style,
+                palette: palette,
+                tones: tones
             )
         case .paragraph(let inline):
-            MarkdownParagraphView(content: inline, textColor: textColor, options: options)
+            MarkdownParagraphView(
+                content: inline,
+                options: options,
+                style: style,
+                palette: palette,
+                tones: tones
+            )
         case .list(let list):
-            MarkdownListView(list: list, textColor: textColor, options: options)
+            MarkdownListView(
+                list: list,
+                options: options,
+                style: style,
+                palette: palette,
+                tones: tones
+            )
         case .blockquote(let blocks):
-            MarkdownBlockquoteView(blocks: blocks, textColor: textColor, options: options)
+            MarkdownBlockquoteView(
+                blocks: blocks,
+                options: options,
+                style: style,
+                palette: palette
+            )
         case .codeBlock(let codeBlock):
-            MarkdownCodeBlockView(block: codeBlock)
+            MarkdownCodeBlockView(
+                block: codeBlock,
+                style: style,
+                palette: palette
+            )
         case .thematicBreak:
-            MarkdownThematicBreakView()
+            MarkdownThematicBreakView(palette: palette)
         case .table(let table):
-            MarkdownTableView(table: table, textColor: textColor, options: options)
-        }
-    }
-
-    private var layout: MarkdownBlockLayout {
-        switch block {
-        case .heading(let level, _):
-            let top: CGFloat
-            if isFirst {
-                top = 0
-            } else if level == 2 {
-                top = 6
-            } else if level > 2 {
-                top = 3
-            } else {
-                top = 0
-            }
-            let bottom: CGFloat = isLast ? 0 : (level == 1 ? 8 : 6)
-            return MarkdownBlockLayout(top: top, bottom: bottom)
-        case .codeBlock:
-            return MarkdownBlockLayout(top: isFirst ? 0 : 1, bottom: isLast ? 0 : 9)
-        case .thematicBreak:
-            return MarkdownBlockLayout(top: isFirst ? 0 : 3, bottom: isLast ? 0 : 9)
-        case .paragraph, .list, .blockquote, .table:
-            return MarkdownBlockLayout(top: 0, bottom: isLast ? 0 : 9)
+            MarkdownTableView(
+                table: table,
+                options: options,
+                style: style,
+                palette: palette,
+                tones: tones
+            )
         }
     }
 }
@@ -166,44 +206,46 @@ private struct MarkdownBlockView: View {
 private struct MarkdownHeadingView: View {
     let level: Int
     let content: [MarkdownInline]
-    let textColor: Color
     let options: MarkdownRenderOptions
-
-    private static let styles: [(size: CGFloat, weight: Font.Weight)] = [
-        (22, .bold),
-        (16, .bold),
-        (15, .semibold),
-        (14.5, .semibold),
-        (14, .semibold),
-        (13.5, .semibold),
-    ]
+    let style: MarkdownStyle
+    let palette: MarkdownColorPalette
+    let tones: MarkdownTextTones
 
     var body: some View {
-        let style = Self.styles[min(max(level, 1), 6) - 1]
+        let heading = style.heading(level: level)
+        let color = heading.usesSecondaryColor ? tones.secondary : tones.heading
         MarkdownInlineFlowView(
             content: content,
-            fontSize: style.size,
-            weight: style.weight,
-            textColor: textColor,
-            lineSpacing: 2,
-            options: options
+            fontSize: heading.fontSize,
+            weight: heading.weight,
+            textColor: color,
+            strongColor: color,
+            lineSpacing: style.headingLineSpacing,
+            options: options,
+            style: style,
+            palette: palette
         )
     }
 }
 
 private struct MarkdownParagraphView: View {
     let content: [MarkdownInline]
-    let textColor: Color
     let options: MarkdownRenderOptions
+    let style: MarkdownStyle
+    let palette: MarkdownColorPalette
+    let tones: MarkdownTextTones
 
     var body: some View {
         MarkdownInlineFlowView(
             content: content,
-            fontSize: MarkdownInlineRenderer.Style.bodyFontSize,
+            fontSize: style.bodyFontSize,
             weight: .regular,
-            textColor: textColor,
-            lineSpacing: 5,
-            options: options
+            textColor: tones.body,
+            strongColor: tones.strong,
+            lineSpacing: style.lineSpacing,
+            options: options,
+            style: style,
+            palette: palette
         )
     }
 }
@@ -218,13 +260,14 @@ private struct MarkdownInlineFlowView: View {
     let fontSize: CGFloat
     let weight: Font.Weight
     let textColor: Color
+    let strongColor: Color
     let lineSpacing: CGFloat
     let options: MarkdownRenderOptions
-
-    @Environment(\.markdownScale) private var scale
+    let style: MarkdownStyle
+    let palette: MarkdownColorPalette
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: style.blockSpacing / 2) {
             ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
                 segmentView(segment)
             }
@@ -274,8 +317,12 @@ private struct MarkdownInlineFlowView: View {
                     fontSize: fontSize,
                     weight: weight,
                     color: textColor,
-                    resolveLink: options.resolveLink,
-                    scale: scale
+                    strongColor: strongColor,
+                    linkColor: palette.link,
+                    codeFontSize: style.codeFontSize,
+                    codeForeground: palette.inlineCodeText,
+                    codeBackground: palette.inlineCodeBackground,
+                    resolveLink: options.resolveLink
                 )
             )
         )
@@ -286,28 +333,31 @@ private struct MarkdownInlineFlowView: View {
 
 private struct MarkdownListView: View {
     let list: MarkdownList
-    let textColor: Color
     let options: MarkdownRenderOptions
-
-    @Environment(\.markdownScale) private var scale
+    let style: MarkdownStyle
+    let palette: MarkdownColorPalette
+    let tones: MarkdownTextTones
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: style.listItemSpacing) {
             ForEach(Array(list.items.enumerated()), id: \.offset) { index, item in
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                VStack(alignment: .leading, spacing: style.listItemSpacing) {
+                    HStack(alignment: .firstTextBaseline, spacing: style.listMarkerSpacing) {
                         Text(marker(for: index))
-                            .font(.system(size: MarkdownInlineRenderer.Style.bodyFontSize * scale))
-                            .foregroundStyle(textColor)
-                            .frame(minWidth: 14 * scale, alignment: .leading)
+                            .font(.system(size: style.bodyFontSize))
+                            .foregroundStyle(tones.secondary)
+                            .frame(minWidth: style.listMarkerWidth, alignment: .leading)
 
                         MarkdownInlineFlowView(
                             content: item.content,
-                            fontSize: MarkdownInlineRenderer.Style.bodyFontSize,
+                            fontSize: style.bodyFontSize,
                             weight: .regular,
-                            textColor: textColor,
-                            lineSpacing: 5,
-                            options: options
+                            textColor: tones.body,
+                            strongColor: tones.strong,
+                            lineSpacing: style.lineSpacing,
+                            options: options,
+                            style: style,
+                            palette: palette
                         )
                     }
 
@@ -315,9 +365,11 @@ private struct MarkdownListView: View {
                         MarkdownBlocksView(
                             blocks: item.children,
                             options: options,
-                            textColor: textColor
+                            style: style,
+                            palette: palette,
+                            tones: tones
                         )
-                        .padding(.leading, 19 * scale)
+                        .padding(.leading, style.listNestedIndent)
                     }
                 }
             }
@@ -336,44 +388,57 @@ private struct MarkdownListView: View {
 
 private struct MarkdownBlockquoteView: View {
     let blocks: [MarkdownBlock]
-    let textColor: Color
     let options: MarkdownRenderOptions
+    let style: MarkdownStyle
+    let palette: MarkdownColorPalette
 
     var body: some View {
-        MarkdownBlocksView(blocks: blocks, options: options, textColor: textColor)
-            .padding(.leading, 12)
-            .overlay(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(LimeTheme.line)
-                    .frame(width: 3)
-            }
+        MarkdownBlocksView(
+            blocks: blocks,
+            options: options,
+            style: style,
+            palette: palette,
+            tones: .uniform(palette.quoteText)
+        )
+        .padding(.leading, style.blockquoteIndent)
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: style.blockquoteBarWidth / 2)
+                .fill(palette.quoteBar)
+                .frame(width: style.blockquoteBarWidth)
+        }
     }
 }
 
 private struct MarkdownCodeBlockView: View {
     let block: MarkdownCodeBlock
+    let style: MarkdownStyle
+    let palette: MarkdownColorPalette
+
     @State private var isCopied = false
-    @Environment(\.markdownScale) private var scale
+
+    private var headerFontSize: CGFloat {
+        style.codeFontSize * 0.84
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
             Text(block.code)
-                .font(.system(size: 12.5 * scale, design: .monospaced))
-                .foregroundStyle(LimeTheme.codeForeground)
-                .lineSpacing(4)
+                .font(.system(size: style.codeFontSize, design: .monospaced))
+                .foregroundStyle(palette.codeText)
+                .lineSpacing(style.codeFontSize * 0.32)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 11)
+                .padding(.horizontal, style.codePaddingHorizontal)
+                .padding(.vertical, style.codePaddingVertical)
                 .textSelection(.enabled)
         }
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(LimeTheme.codeBackground)
+                .fill(palette.codeBackground)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(LimeTheme.line, lineWidth: 1)
+                .stroke(palette.divider, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .task(id: isCopied) {
@@ -387,8 +452,8 @@ private struct MarkdownCodeBlockView: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 8) {
             Text(languageLabel)
-                .font(.system(size: 10.5 * scale, weight: .semibold, design: .monospaced))
-                .foregroundStyle(LimeTheme.ink2)
+                .font(.system(size: headerFontSize, weight: .semibold, design: .monospaced))
+                .foregroundStyle(palette.codeHeaderText)
                 .lineLimit(1)
 
             Spacer(minLength: 8)
@@ -397,8 +462,8 @@ private struct MarkdownCodeBlockView: View {
                 copy()
             } label: {
                 Text(isCopied ? "已复制" : "复制")
-                    .font(.system(size: 10.5 * scale, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(LimeTheme.ink2)
+                    .font(.system(size: headerFontSize, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(palette.codeHeaderText)
                     .padding(.horizontal, 4)
                     .padding(.vertical, 3)
                     .contentShape(Rectangle())
@@ -406,11 +471,12 @@ private struct MarkdownCodeBlockView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(isCopied ? "已复制" : "复制代码")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
+        .padding(.horizontal, style.codeHeaderPaddingHorizontal)
+        .padding(.vertical, style.codeHeaderPaddingVertical)
+        .background(palette.codeHeaderBackground)
         .overlay(alignment: .bottom) {
             Rectangle()
-                .fill(LimeTheme.line)
+                .fill(palette.divider)
                 .frame(height: 1)
         }
     }
@@ -429,11 +495,13 @@ private struct MarkdownCodeBlockView: View {
 
 private struct MarkdownTableView: View {
     let table: MarkdownTable
-    let textColor: Color
     let options: MarkdownRenderOptions
+    let style: MarkdownStyle
+    let palette: MarkdownColorPalette
+    let tones: MarkdownTextTones
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: style.lineSpacing) {
             rowView(table.header)
             ForEach(Array(table.rows.enumerated()), id: \.offset) { _, row in
                 rowView(row)
@@ -444,11 +512,14 @@ private struct MarkdownTableView: View {
     private func rowView(_ cells: [[MarkdownInline]]) -> some View {
         MarkdownInlineFlowView(
             content: joinedCells(cells),
-            fontSize: MarkdownInlineRenderer.Style.bodyFontSize,
+            fontSize: style.bodyFontSize,
             weight: .regular,
-            textColor: textColor,
-            lineSpacing: 5,
-            options: options
+            textColor: tones.body,
+            strongColor: tones.strong,
+            lineSpacing: style.lineSpacing,
+            options: options,
+            style: style,
+            palette: palette
         )
     }
 
@@ -465,10 +536,11 @@ private struct MarkdownTableView: View {
 }
 
 private struct MarkdownThematicBreakView: View {
+    let palette: MarkdownColorPalette
+
     var body: some View {
         Rectangle()
-            .fill(LimeTheme.line)
+            .fill(palette.divider)
             .frame(height: 1)
-            .padding(.vertical, 3)
     }
 }

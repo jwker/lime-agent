@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct ChatView: View {
+    static let userMessageMarkdownSurface: MarkdownSurface = .chatUser
+    static let assistantMessageMarkdownSurface: MarkdownSurface = .chatAssistant
+
     let agentId: String
     let agentName: String
     let sessionId: String?
@@ -419,29 +422,32 @@ private struct ChatItemRow: View {
             case .userMessage(let message):
                 HStack(alignment: .top, spacing: 0) {
                     Spacer(minLength: 44)
-                    Text(message.text)
-                        .limeFont(15)
-                        .foregroundStyle(LimeTheme.accentForeground)
-                        .multilineTextAlignment(.leading)
-                        .lineSpacing(3)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(
-                            UnevenRoundedRectangle(
-                                topLeadingRadius: 22,
-                                bottomLeadingRadius: 22,
-                                bottomTrailingRadius: 7,
-                                topTrailingRadius: 22,
-                                style: .continuous
-                            )
-                            .fill(LimeTheme.accent)
+                    HuggingWidthLayout {
+                        MarkdownView(
+                            text: message.text,
+                            surface: ChatView.userMessageMarkdownSurface
                         )
-                        .textSelection(.enabled)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(
+                        UnevenRoundedRectangle(
+                            topLeadingRadius: 22,
+                            bottomLeadingRadius: 22,
+                            bottomTrailingRadius: 7,
+                            topTrailingRadius: 22,
+                            style: .continuous
+                        )
+                        .fill(LimeTheme.accent)
+                    )
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("用户消息：\(message.text)")
             case .assistantMessage(let message):
-                MarkdownView(text: message.text)
+                MarkdownView(
+                    text: message.text,
+                    surface: ChatView.assistantMessageMarkdownSurface
+                )
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 4)
                     .padding(.top, 2)
@@ -471,6 +477,37 @@ private struct ChatItemRow: View {
         case .userMessage, .assistantMessage, .error:
             return 13
         }
+    }
+}
+
+private struct HuggingWidthLayout: Layout {
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        let ideal = subview.sizeThatFits(.unspecified)
+        let width: CGFloat
+        if let proposedWidth = proposal.width {
+            width = min(ideal.width, proposedWidth)
+        } else {
+            width = ideal.width
+        }
+        return subview.sizeThatFits(ProposedViewSize(width: width, height: proposal.height))
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        guard let subview = subviews.first else { return }
+        subview.place(
+            at: bounds.origin,
+            proposal: ProposedViewSize(width: bounds.width, height: bounds.height)
+        )
     }
 }
 

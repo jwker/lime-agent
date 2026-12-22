@@ -2,10 +2,15 @@ import SwiftUI
 import UIKit
 
 enum LimeTheme {
-    static let background = dynamic(light: 0xF6F5F1, dark: 0x0E0E0D)
-    static let ink = dynamic(light: 0x1D1D1B, dark: 0xF4F3EE)
-    static let ink2 = dynamic(light: 0x6F6E6A, dark: 0xA4A29C)
-    static let ink3 = dynamic(light: 0xA1A09B, dark: 0x6C6A65)
+    static let backgroundToken = LimeColorPair(light: 0xF6F5F1, dark: 0x0E0E0D)
+    static let inkToken = LimeColorPair(light: 0x1D1D1B, dark: 0xF4F3EE)
+    static let ink2Token = LimeColorPair(light: 0x6F6E6A, dark: 0xA4A29C)
+    static let ink3Token = LimeColorPair(light: 0xA1A09B, dark: 0x6C6A65)
+
+    static let background = backgroundToken.color
+    static let ink = inkToken.color
+    static let ink2 = ink2Token.color
+    static let ink3 = ink3Token.color
 
     static let glassStrong = dynamic(
         light: 0xFFFFFF, lightAlpha: 0.74,
@@ -20,33 +25,46 @@ enum LimeTheme {
         dark: 0xFFFFFF, darkAlpha: 0.07
     )
 
-    static let accent = dynamic(light: 0x161615, dark: 0xF4F3EE)
-    static let accentForeground = dynamic(light: 0xFBFBFA, dark: 0x111110)
+    static let accentToken = LimeColorPair(light: 0x161615, dark: 0xF4F3EE)
+    static let accentForegroundToken = LimeColorPair(light: 0xFBFBFA, dark: 0x111110)
+    static let accent = accentToken.color
+    static let accentForeground = accentForegroundToken.color
+    static let linkToken = LimeColorPair(light: 0x1F6C9F, dark: 0x7CC4F5)
+    static let link = linkToken.color
     static let danger = dynamic(light: 0xC23B34, dark: 0xFF6B60)
     static let ok = dynamic(light: 0x2F7D4F, dark: 0x63C98A)
     static let okBackground = dynamic(
         light: 0x2F7D4F, lightAlpha: 0.12,
         dark: 0x63C98A, darkAlpha: 0.14
     )
-    static let line = dynamic(
+    static let lineToken = LimeColorPair(
         light: 0x1D1D1B, lightAlpha: 0.08,
         dark: 0xFFFFFF, darkAlpha: 0.09
     )
-    static let chipBackground = dynamic(
+    static let line = lineToken.color
+    static let chipBackgroundToken = LimeColorPair(
         light: 0x1D1D1B, lightAlpha: 0.06,
         dark: 0xFFFFFF, darkAlpha: 0.10
     )
+    static let chipBackground = chipBackgroundToken.color
     static let noticeBackground = dynamic(
         light: 0xFBF3DB, lightAlpha: 0.78,
         dark: 0x7A5200, darkAlpha: 0.28
     )
     static let noticeForeground = dynamic(light: 0x7A5200, dark: 0xF2C76A)
 
-    static let codeBackground = dynamic(
+    static let codeBackgroundToken = LimeColorPair(
         light: 0x1D1D1B, lightAlpha: 0.07,
         dark: 0xFFFFFF, darkAlpha: 0.08
     )
-    static let codeForeground = dynamic(light: 0x2C2C29, dark: 0xDDDCD6)
+    static let codeBackground = codeBackgroundToken.color
+    static let codeHeaderBackgroundToken = LimeColorPair(
+        light: 0x1D1D1B, lightAlpha: 0.11,
+        dark: 0xFFFFFF, darkAlpha: 0.12
+    )
+    static let codeHeaderBackground = codeHeaderBackgroundToken.color
+    static let codeForegroundToken = LimeColorPair(light: 0x2C2C29, dark: 0xDDDCD6)
+    static let codeForeground = codeForegroundToken.color
 
     static let ambientTopLeft = dynamic(
         light: 0xE2ECDC, lightAlpha: 0.92,

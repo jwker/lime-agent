@@ -2,6 +2,8 @@ import SwiftUI
 import UIKit
 
 struct WorkspaceMarkdownPreview: View {
+    static let markdownSurface: MarkdownSurface = .workspaceDocument
+
     let agentId: String
     let agentName: String
     let metadata: WorkspaceFileMetadata
@@ -12,6 +14,7 @@ struct WorkspaceMarkdownPreview: View {
     var body: some View {
         MarkdownView(
             text: content,
+            surface: Self.markdownSurface,
             options: MarkdownRenderOptions(
                 parseImages: true,
                 resolveLink: { destination in

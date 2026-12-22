@@ -16,45 +16,55 @@ enum MarkdownLinkPolicy {
 
 enum MarkdownInlineRenderer {
     struct Style {
-        static let bodyFontSize: CGFloat = 15
-        static let codeFontSize: CGFloat = 12.5
-
         let fontSize: CGFloat
         let weight: Font.Weight
         let color: Color
+        let strongColor: Color
+        let linkColor: Color
         let isItalic: Bool
         let isStrikethrough: Bool
         let isCode: Bool
         let linkURL: URL?
+        let codeFontSize: CGFloat
+        let codeForeground: Color
+        let codeBackground: Color
         let resolveLink: (String) -> URL?
-        let scale: CGFloat
 
         init(
             fontSize: CGFloat,
             weight: Font.Weight = .regular,
             color: Color = LimeTheme.ink,
+            strongColor: Color? = nil,
+            linkColor: Color = LimeTheme.link,
             isItalic: Bool = false,
             isStrikethrough: Bool = false,
             isCode: Bool = false,
             linkURL: URL? = nil,
+            codeFontSize: CGFloat = 12.5,
+            codeForeground: Color = LimeTheme.codeForeground,
+            codeBackground: Color = LimeTheme.codeBackground,
             resolveLink: @escaping (String) -> URL? = {
                 MarkdownLinkPolicy.externalURL(for: $0)
-            },
-            scale: CGFloat = 1
+            }
         ) {
             self.fontSize = fontSize
             self.weight = weight
             self.color = color
+            self.strongColor = strongColor ?? color
+            self.linkColor = linkColor
             self.isItalic = isItalic
             self.isStrikethrough = isStrikethrough
             self.isCode = isCode
             self.linkURL = linkURL
+            self.codeFontSize = codeFontSize
+            self.codeForeground = codeForeground
+            self.codeBackground = codeBackground
             self.resolveLink = resolveLink
-            self.scale = scale
         }
 
         func overriding(
             weight: Font.Weight? = nil,
+            color: Color? = nil,
             isItalic: Bool? = nil,
             isStrikethrough: Bool? = nil,
             isCode: Bool? = nil,
@@ -63,13 +73,17 @@ enum MarkdownInlineRenderer {
             Style(
                 fontSize: fontSize,
                 weight: weight ?? self.weight,
-                color: color,
+                color: color ?? self.color,
+                strongColor: strongColor,
+                linkColor: linkColor,
                 isItalic: isItalic ?? self.isItalic,
                 isStrikethrough: isStrikethrough ?? self.isStrikethrough,
                 isCode: isCode ?? self.isCode,
                 linkURL: linkURL ?? self.linkURL,
-                resolveLink: resolveLink,
-                scale: scale
+                codeFontSize: codeFontSize,
+                codeForeground: codeForeground,
+                codeBackground: codeBackground,
+                resolveLink: resolveLink
             )
         }
     }
@@ -99,7 +113,11 @@ enum MarkdownInlineRenderer {
             case .emphasis(let children):
                 append(children, to: &result, style: style.overriding(isItalic: true))
             case .strong(let children):
-                append(children, to: &result, style: style.overriding(weight: .bold))
+                append(
+                    children,
+                    to: &result,
+                    style: style.overriding(weight: .bold, color: style.strongColor)
+                )
             case .strikethrough(let children):
                 append(children, to: &result, style: style.overriding(isStrikethrough: true))
             case .link(let text, let destination, _):
@@ -142,9 +160,9 @@ enum MarkdownInlineRenderer {
         guard !text.isEmpty else { return }
         var run = AttributedString(text)
 
-        let baseSize = style.isCode ? Style.codeFontSize : style.fontSize
+        let baseSize = style.isCode ? style.codeFontSize : style.fontSize
         var font = Font.system(
-            size: baseSize * style.scale,
+            size: baseSize,
             weight: style.weight,
             design: style.isCode ? .monospaced : .default
         )
@@ -154,10 +172,10 @@ enum MarkdownInlineRenderer {
         run.font = font
 
         if style.isCode {
-            run.foregroundColor = LimeTheme.codeForeground
-            run.backgroundColor = LimeTheme.codeBackground
+            run.foregroundColor = style.linkURL == nil ? style.codeForeground : style.linkColor
+            run.backgroundColor = style.codeBackground
         } else {
-            run.foregroundColor = style.color
+            run.foregroundColor = style.linkURL == nil ? style.color : style.linkColor
         }
         if style.isStrikethrough {
             run.strikethroughStyle = Text.LineStyle(pattern: .solid)
