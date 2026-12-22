@@ -60,6 +60,10 @@ struct ChatStreamingTests {
         return try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
     }
 
+    private func processGroups(of model: ChatModel) -> [ProcessGroup] {
+        ProcessGroupDerivation.deriveGroups(from: model.items, running: model.isRunning)
+    }
+
     @Test func newSessionStreamsAssistantDeltasAndRecordsSessionId() async throws {
         let stub = ChatStub()
         let model = ChatModel(
@@ -225,6 +229,100 @@ struct ChatStreamingTests {
         await waitUntil { !model.isRunning }
         #expect(model.items.map(\.id) == ["u1", "t1", "tool1", "e1"])
         #expect(model.retryableErrorIds.contains("e1"))
+    }
+
+    @Test func streamingProcessGroupsTrackActivityFailureAndManualExpansion() async throws {
+        let stub = ChatStub()
+        let model = ChatModel(
+            connection: makeConnection(server: stub.server),
+            agentId: "coder",
+            sessionId: "s1"
+        )
+        let stream = stub.enqueueStream()
+        var expansion = ProcessGroupExpansionState()
+        #expect(model.send("运行检查"))
+        await stub.server.waitForRequestCount(1)
+
+        stream.send(sse("turn_start", turnStart(userItem: userItemJSON)))
+        await waitUntil { model.items.contains(where: { $0.id == "u1" }) }
+
+        stream.send(sse(
+            "item_start",
+            #"{"type":"item_start","item":{"type":"thinking","id":"t1","text":"分析"}}"#
+        ))
+        await waitUntil {
+            processGroups(of: model)
+                .first?.activeItemId == "t1"
+        }
+        let thinkingGroup = ProcessGroupDerivation.deriveGroups(
+            from: model.items,
+            running: model.isRunning
+        )[0]
+        #expect(!expansion.isExpanded(thinkingGroup))
+        #expect(ProcessGroupSummary(group: thinkingGroup, expanded: false).activeText == "正在思考…")
+        expansion.toggle(thinkingGroup)
+        #expect(expansion.isExpanded(thinkingGroup))
+
+        stream.send(sse(
+            "item_start",
+            #"{"type":"item_start","item":{"type":"tool_call","id":"tc1","name":"bash","status":"running","input":"{\"command\":\"ls\"}","startedAt":"2026-12-18T10:00:01.000Z"}}"#
+        ))
+        await waitUntil {
+            processGroups(of: model)
+                .first?.activeItemId == "tc1"
+        }
+        let runningGroup = ProcessGroupDerivation.deriveGroups(
+            from: model.items,
+            running: model.isRunning
+        )[0]
+        #expect(runningGroup.duration == nil)
+        #expect(ProcessGroupSummary(group: runningGroup, expanded: false).activeText == "bash · ls 运行中")
+        #expect(expansion.isExpanded(runningGroup))
+
+        stream.send(sse(
+            "item_end",
+            ##"{"type":"item_end","item":{"type":"tool_call","id":"tc1","name":"bash","status":"failed","input":"{\"command\":\"ls\"}","output":"exit 1","startedAt":"2026-12-18T10:00:01.000Z","endedAt":"2026-12-18T10:00:01.400Z"}}"##
+        ))
+        await waitUntil {
+            processGroups(of: model)
+                .first?.hasFailure == true
+        }
+        let failedGroup = ProcessGroupDerivation.deriveGroups(
+            from: model.items,
+            running: model.isRunning
+        )[0]
+        #expect(failedGroup.duration == "0.4s")
+        #expect(ProcessGroupSummary(group: failedGroup, expanded: false).failureText == "1 项失败")
+        #expect(expansion.isExpanded(failedGroup))
+
+        expansion.toggle(failedGroup)
+        #expect(!expansion.isExpanded(failedGroup))
+
+        stream.send(sse(
+            "item_start",
+            #"{"type":"item_start","item":{"type":"tool_call","id":"tc2","name":"read","status":"running"}}"#
+        ))
+        await waitUntil {
+            processGroups(of: model)
+                .first?.toolCount == 2
+        }
+        stream.send(sse(
+            "item_end",
+            #"{"type":"item_end","item":{"type":"tool_call","id":"tc2","name":"read","status":"failed"}}"#
+        ))
+        await waitUntil {
+            processGroups(of: model)
+                .first?.failedToolCount == 2
+        }
+        let failedAgain = ProcessGroupDerivation.deriveGroups(
+            from: model.items,
+            running: model.isRunning
+        )[0]
+        #expect(failedAgain.itemIds == ["t1", "tc1", "tc2"])
+        #expect(!expansion.isExpanded(failedAgain))
+
+        stream.send(sse("turn_end", turnEnd(status: "failed")))
+        await waitUntil { !model.isRunning }
     }
 
     @Test func streamsCRLFCommentsMultiDataLinesAndFinalEventWithoutTrailingBlankLine() async throws {

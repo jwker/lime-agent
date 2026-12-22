@@ -871,6 +871,10 @@ struct DirectModelTests {
                 return false
             }
         })
+        #expect(ProcessGroupDerivation.deriveGroups(from: model.items, running: false).isEmpty)
+        #expect(ProcessGroupDerivation.deriveRows(from: model.items, running: false).map(\.id) == [
+            "item:u1", "item:a1", "item:e1", "item:u2", "item:a2", "item:e2",
+        ])
 
         #expect(server.requests.count == 2)
         let firstComponents = try urlComponents(of: server.requests[0])

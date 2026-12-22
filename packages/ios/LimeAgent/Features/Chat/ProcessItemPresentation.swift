@@ -95,7 +95,7 @@ enum ToolCallSummary {
         return compactLine(trimmed)
     }
 
-    static func durationText(startedAt: String?, endedAt: String?) -> String? {
+    static func durationRange(startedAt: String?, endedAt: String?) -> (start: Date, end: Date)? {
         guard
             let startedAt,
             let endedAt,
@@ -103,8 +103,18 @@ enum ToolCallSummary {
             let end = Timestamp.parse(endedAt),
             end >= start
         else { return nil }
-        let seconds = end.timeIntervalSince(start)
-        return String(format: "%.1fs", locale: Locale(identifier: "en_US_POSIX"), seconds)
+        return (start, end)
+    }
+
+    static func formatDuration(seconds: TimeInterval) -> String {
+        String(format: "%.1fs", locale: Locale(identifier: "en_US_POSIX"), seconds)
+    }
+
+    static func durationText(startedAt: String?, endedAt: String?) -> String? {
+        guard let range = durationRange(startedAt: startedAt, endedAt: endedAt) else {
+            return nil
+        }
+        return formatDuration(seconds: range.end.timeIntervalSince(range.start))
     }
 
     private static func compactLine(_ text: String) -> String {

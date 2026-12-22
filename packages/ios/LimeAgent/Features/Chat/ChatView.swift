@@ -30,6 +30,7 @@ struct ChatView: View {
     @State private var isProcessToggleLayoutChange = false
     @State private var processToggleGeneration = 0
     @State private var pendingAnchorId: String?
+    @State private var groupExpansion = ProcessGroupExpansionState()
 
     init(
         agentId: String,
@@ -142,10 +143,12 @@ struct ChatView: View {
         }
         .onChange(of: model.sessionId) { _, _ in
             resetScrollTracking()
+            groupExpansion.reset()
         }
         .onChange(of: model.historyState) { _, state in
             if state == .loading {
                 resetScrollTracking()
+                groupExpansion.reset()
             }
         }
         .onDisappear { model.cancel() }
@@ -223,20 +226,44 @@ struct ChatView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private var displayRows: [ChatDisplayRow] {
+        ProcessGroupDerivation.deriveRows(from: model.items, running: model.isRunning)
+    }
+
+    @ViewBuilder
+    private func rowView(_ row: ChatDisplayRow) -> some View {
+        switch row {
+        case .item(let item):
+            ChatItemRow(
+                item: item,
+                canRetry: model.canRetry(errorId: item.id),
+                remoteImageLoader: remoteImageLoader,
+                onRetry: { model.retry(errorId: item.id) }
+            )
+        case .processGroup(let group):
+            ChatProcessGroupRow(
+                group: group,
+                expanded: groupExpansion.isExpanded(group),
+                onToggleGroup: {
+                    suspendAutoFollowForProcessToggle()
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        groupExpansion.toggle(group)
+                    }
+                },
+                onToggleDetail: { suspendAutoFollowForProcessToggle() }
+            )
+            .padding(.bottom, 10)
+        }
+    }
+
     private var historyView: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     earlierSection
-                    ForEach(model.items) { item in
-                        ChatItemRow(
-                            item: item,
-                            canRetry: model.canRetry(errorId: item.id),
-                            remoteImageLoader: remoteImageLoader,
-                            onRetry: { model.retry(errorId: item.id) },
-                            onProcessToggle: { suspendAutoFollowForProcessToggle() }
-                        )
-                            .id(ScrollTarget.item(item.id))
+                    ForEach(displayRows) { row in
+                        rowView(row)
+                            .id(ScrollTarget.row(row.id))
                     }
                     Color.clear
                         .frame(height: 1)
@@ -279,6 +306,7 @@ struct ChatView: View {
                 scrollToBottom(proxy)
             }
             .onChange(of: model.items) { oldItems, newItems in
+                groupExpansion.prune(keeping: Set(newItems.map(\.id)))
                 handleItemsChange(oldItems: oldItems, newItems: newItems, proxy: proxy)
             }
         }
@@ -379,9 +407,22 @@ struct ChatView: View {
     ) {
         if let anchorId = pendingAnchorId, newItems.contains(where: { $0.id == anchorId }) {
             pendingAnchorId = nil
+            let rows = ProcessGroupDerivation.deriveRows(from: newItems, running: model.isRunning)
+            let anchor = ProcessGroupDerivation.anchorTarget(
+                containing: anchorId,
+                in: rows,
+                expansionState: groupExpansion
+            )
             Task { @MainActor in
                 await Task.yield()
-                proxy.scrollTo(ScrollTarget.item(anchorId), anchor: .top)
+                switch anchor {
+                case .row(let id):
+                    proxy.scrollTo(ScrollTarget.row(id), anchor: .top)
+                case .processItem(let id):
+                    proxy.scrollTo(ScrollTarget.processItem(id), anchor: .top)
+                case nil:
+                    break
+                }
             }
             return
         }
@@ -417,7 +458,8 @@ enum ChatAutoFollowPolicy {
 }
 
 private enum ScrollTarget: Hashable {
-    case item(String)
+    case row(String)
+    case processItem(String)
     case bottom
 }
 
@@ -426,7 +468,6 @@ private struct ChatItemRow: View {
     let canRetry: Bool
     let remoteImageLoader: RemoteImageLoader
     let onRetry: () -> Void
-    let onProcessToggle: () -> Void
 
     private var markdownOptions: MarkdownRenderOptions {
         ChatView.markdownOptions(imageLoader: remoteImageLoader)
@@ -469,18 +510,8 @@ private struct ChatItemRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 4)
                     .padding(.top, 2)
-            case .thinking(let thinking):
-                ProcessItemCard(
-                    presentation: .thinking(),
-                    detail: .thinking(thinking.text),
-                    onToggle: onProcessToggle
-                )
-            case .toolCall(let toolCall):
-                ProcessItemCard(
-                    presentation: .toolCall(toolCall),
-                    detail: .tool(toolCall),
-                    onToggle: onProcessToggle
-                )
+            case .thinking, .toolCall:
+                EmptyView()
             case .error(let errorItem):
                 ChatErrorCard(item: errorItem, canRetry: canRetry, onRetry: onRetry)
             }
@@ -529,41 +560,159 @@ private struct HuggingWidthLayout: Layout {
     }
 }
 
-private struct ProcessItemCard: View {
-    enum Detail {
-        case thinking(String)
-        case tool(ChatToolCall)
+private struct ChatProcessGroupRow: View {
+    let group: ProcessGroup
+    let expanded: Bool
+    let onToggleGroup: () -> Void
+    let onToggleDetail: () -> Void
+    @State private var expandedItemIds: Set<String> = []
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var summary: ProcessGroupSummary {
+        ProcessGroupSummary(group: group, expanded: expanded)
     }
 
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                onToggleGroup()
+            } label: {
+                summaryLabel
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: Capsule())
+            .accessibilityLabel(summary.accessibilityLabel)
+            .accessibilityHint(summary.accessibilityHint)
+            .accessibilityValue(expanded ? "已展开" : "已折叠")
+            .accessibilityIdentifier("process-group-summary-\(group.itemIds.first ?? "")")
+
+            if expanded {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(group.items) { item in
+                        if let presentation = item.processPresentation {
+                            ChatProcessItemRow(
+                                item: item,
+                                presentation: presentation,
+                                isExpanded: expandedItemIds.contains(item.id),
+                                onToggle: {
+                                    onToggleDetail()
+                                    withAnimation(.easeInOut(duration: 0.18)) {
+                                        if expandedItemIds.contains(item.id) {
+                                            expandedItemIds.remove(item.id)
+                                        } else {
+                                            expandedItemIds.insert(item.id)
+                                        }
+                                    }
+                                }
+                            )
+                            .id(ScrollTarget.processItem(item.id))
+                        }
+                    }
+                }
+                .padding(4)
+                .background(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(LimeTheme.glassStrong)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(LimeTheme.glassEdge, lineWidth: 1)
+                )
+            }
+        }
+    }
+
+    private var summaryLabel: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "chevron.right")
+                .limeFont(11, weight: .semibold)
+                .foregroundStyle(LimeTheme.ink3)
+                .rotationEffect(.degrees(expanded ? 90 : 0))
+                .accessibilityHidden(true)
+
+            Text(summary.label)
+                .limeFont(12, weight: .semibold)
+                .foregroundStyle(LimeTheme.ink)
+                .fixedSize(horizontal: true, vertical: false)
+
+            if let stats = summary.statsText {
+                Text("·")
+                    .limeFont(11)
+                    .foregroundStyle(LimeTheme.ink3)
+                    .accessibilityHidden(true)
+
+                Text(stats)
+                    .limeFont(11)
+                    .foregroundStyle(LimeTheme.ink3)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .truncationMode(.tail)
+            }
+
+            if let failure = summary.failureText {
+                HStack(spacing: 3) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .limeFont(10)
+                        .accessibilityHidden(true)
+                    Text(failure)
+                        .limeFont(11, weight: .semibold)
+                }
+                .foregroundStyle(LimeTheme.danger)
+                .layoutPriority(2)
+                .fixedSize(
+                    horizontal: !dynamicTypeSize.isAccessibilitySize,
+                    vertical: true
+                )
+            }
+
+            if let active = summary.activeText {
+                HStack(spacing: 4) {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(LimeTheme.ink3)
+                        .accessibilityHidden(true)
+                    Text(active)
+                        .limeFont(11)
+                        .foregroundStyle(LimeTheme.ink2)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .truncationMode(.tail)
+                }
+                .layoutPriority(1)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Capsule())
+    }
+}
+
+private struct ChatProcessItemRow: View {
+    let item: DisplayItem
     let presentation: ProcessItemPresentation
-    let detail: Detail
+    let isExpanded: Bool
     let onToggle: () -> Void
-    @State private var isExpanded = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        DisclosureGroup(isExpanded: expandedBinding) {
-            detailView
-                .padding(.top, 8)
-        } label: {
-            header
-        }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 2)
-        .accessibilityHint(isExpanded ? "收起" : "展开")
-    }
-
-    private var expandedBinding: Binding<Bool> {
-        Binding(
-            get: { isExpanded },
-            set: { newValue in
-                guard newValue != isExpanded else { return }
-                onToggle()
-                withAnimation(.easeInOut(duration: 0.18)) {
-                    isExpanded = newValue
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: onToggle) {
+                header
             }
-        )
+            .buttonStyle(.plain)
+            .accessibilityLabel(item.processAccessibilityLabel ?? presentation.title)
+            .accessibilityHint(item.processAccessibilityHint(expanded: isExpanded))
+            .accessibilityValue(isExpanded ? "已展开" : "已折叠")
+            .accessibilityIdentifier("process-item-\(item.id)")
+
+            if isExpanded {
+                detailView
+                    .padding(.top, 6)
+                    .padding(.horizontal, 6)
+                    .padding(.bottom, 6)
+            }
+        }
     }
 
     private var header: some View {
@@ -578,8 +727,17 @@ private struct ProcessItemCard: View {
                 Text(presentation.title)
                     .limeFont(13, weight: .medium)
                     .foregroundStyle(LimeTheme.ink2)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                    .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
+
+                if !dynamicTypeSize.isAccessibilitySize, !presentation.summary.isEmpty {
+                    Text(presentation.summary)
+                        .limeFont(11.5, design: summaryDesign)
+                        .foregroundStyle(LimeTheme.ink3)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
 
                 Spacer(minLength: 6)
 
@@ -587,7 +745,22 @@ private struct ProcessItemCard: View {
                    let status = presentation.toolStatus,
                    let statusText = presentation.statusText {
                     statusView(status, text: statusText)
+                        .layoutPriority(2)
                 }
+
+                Image(systemName: "chevron.down")
+                    .limeFont(10, weight: .semibold)
+                    .foregroundStyle(LimeTheme.ink3)
+                    .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                    .accessibilityHidden(true)
+            }
+
+            if dynamicTypeSize.isAccessibilitySize, !presentation.summary.isEmpty {
+                Text(presentation.summary)
+                    .limeFont(11.5, design: summaryDesign)
+                    .foregroundStyle(LimeTheme.ink3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 25)
             }
 
             if dynamicTypeSize.isAccessibilitySize,
@@ -597,6 +770,8 @@ private struct ProcessItemCard: View {
                     .padding(.leading, 25)
             }
         }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
     }
@@ -610,6 +785,13 @@ private struct ProcessItemCard: View {
         case .terminal:
             return "terminal"
         }
+    }
+
+    private var summaryDesign: Font.Design {
+        if case .toolCall = item {
+            return .monospaced
+        }
+        return .default
     }
 
     private func statusView(_ status: ChatToolCall.Status, text: String) -> some View {
@@ -641,43 +823,53 @@ private struct ProcessItemCard: View {
 
     @ViewBuilder
     private var detailView: some View {
-        switch detail {
-        case .thinking(let text):
-            Text(text)
-                .limeFont(13)
-                .foregroundStyle(LimeTheme.ink3)
-                .lineSpacing(4)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
-        case .tool(let tool):
-            VStack(alignment: .leading, spacing: 10) {
-                if let input = tool.input {
-                    detailBlock(title: "输入", text: input)
-                }
-                if let output = tool.output {
-                    detailBlock(
-                        title: tool.status == .failed ? "错误" : "输出",
-                        text: output,
-                        isError: tool.status == .failed
-                    )
+        if let detail = item.processDetail {
+            switch detail {
+            case .thinking(let text):
+                ProcessDetailText(
+                    text: text,
+                    fontSize: 13,
+                    design: .default,
+                    color: LimeTheme.ink3,
+                    lineSpacing: 4,
+                    isScrollable: false
+                )
+            case .tool(let input, let output, let outputIsError):
+                VStack(alignment: .leading, spacing: 8) {
+                    if let input {
+                        detailBlock(title: "输入", text: input)
+                    }
+                    if let output {
+                        detailBlock(
+                            title: outputIsError ? "错误" : "输出",
+                            text: output,
+                            isError: outputIsError,
+                            isScrollable: true
+                        )
+                    }
                 }
             }
         }
     }
 
-    private func detailBlock(title: String, text: String, isError: Bool = false) -> some View {
+    private func detailBlock(
+        title: String,
+        text: String,
+        isError: Bool = false,
+        isScrollable: Bool = false
+    ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .limeFont(11, weight: .semibold)
                 .foregroundStyle(LimeTheme.ink3)
-            Text(text)
-                .limeFont(12, design: .monospaced)
-                .foregroundStyle(isError ? LimeTheme.danger : LimeTheme.ink2)
-                .lineSpacing(3)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+            ProcessDetailText(
+                text: text,
+                fontSize: 12,
+                design: .monospaced,
+                color: isError ? LimeTheme.danger : LimeTheme.ink2,
+                lineSpacing: 3,
+                isScrollable: isScrollable
+            )
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -685,6 +877,50 @@ private struct ProcessItemCard: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(LimeTheme.chipBackground)
         )
+    }
+}
+
+private struct ProcessDetailText: View {
+    let text: String
+    let fontSize: CGFloat
+    let design: Font.Design
+    let color: Color
+    let lineSpacing: CGFloat
+    let isScrollable: Bool
+
+    @ScaledMetric(relativeTo: .body) private var scaledMaxHeight: CGFloat = 220
+    @State private var contentHeight: CGFloat = 0
+
+    @ViewBuilder
+    var body: some View {
+        if isScrollable {
+            ScrollView(.vertical) {
+                textView
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height
+                    } action: { _, newHeight in
+                        contentHeight = newHeight
+                    }
+            }
+            .frame(
+                height: min(max(contentHeight, 1), scaledMaxHeight),
+                alignment: .topLeading
+            )
+            .scrollDisabled(contentHeight <= scaledMaxHeight)
+            .scrollIndicators(contentHeight > scaledMaxHeight ? .automatic : .hidden)
+        } else {
+            textView
+        }
+    }
+
+    private var textView: some View {
+        Text(text)
+            .limeFont(fontSize, design: design)
+            .foregroundStyle(color)
+            .lineSpacing(lineSpacing)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

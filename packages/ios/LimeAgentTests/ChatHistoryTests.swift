@@ -246,6 +246,58 @@ struct ChatHistoryTests {
         #expect(server.requests.count == 2)
     }
 
+    @Test func loadEarlierMergesProcessGroupAcrossPageBoundary() async throws {
+        let server = StubServer(json: historyBody(items: """
+        {"type":"thinking","id":"t-new","text":"当前页思考"},
+        {"type":"tool_call","id":"tc-new","name":"bash","status":"completed","startedAt":"2026-12-16T10:00:01.000Z","endedAt":"2026-12-16T10:00:01.700Z"},
+        {"type":"assistant_message","id":"a1","text":"回答"}
+        """, nextCursor: "page-1"))
+        let model = ChatModel(
+            connection: makeConnection(server: server),
+            agentId: "coder",
+            sessionId: "session-1"
+        )
+
+        model.load()
+        await waitUntil { model.historyState == .loaded }
+        #expect(ProcessGroupDerivation.deriveGroups(
+            from: model.items,
+            running: false
+        ).map(\.normalized) == [
+            NormalizedProcessGroup(
+                itemIds: ["t-new", "tc-new"],
+                thinkingCount: 1,
+                toolCount: 1,
+                duration: "0.7s",
+                hasFailure: false,
+                activeItemId: nil
+            ),
+        ])
+
+        server.setOutcome(.json(historyBody(items: """
+        {"type":"thinking","id":"t-old","text":"更早页思考"},
+        {"type":"tool_call","id":"tc-old","name":"read","status":"completed","startedAt":"2026-12-16T10:00:00.000Z","endedAt":"2026-12-16T10:00:00.500Z"}
+        """)))
+        model.loadEarlier()
+        await waitUntil { model.nextCursor == nil }
+        #expect(model.earlierState == .idle)
+
+        let rows = ProcessGroupDerivation.deriveRows(from: model.items, running: false)
+        #expect(rows.map(\.id) == ["process-group:t-old", "item:a1"])
+        guard case .processGroup(let group) = rows[0] else {
+            Issue.record("expected merged process group")
+            return
+        }
+        #expect(group.normalized == NormalizedProcessGroup(
+            itemIds: ["t-old", "tc-old", "t-new", "tc-new"],
+            thinkingCount: 2,
+            toolCount: 2,
+            duration: "1.7s",
+            hasFailure: false,
+            activeItemId: nil
+        ))
+    }
+
     @Test func loadEarlierFailureShowsErrorAndRetryRecovers() async throws {
         let server = StubServer(json: historyBody(items: """
         {"type":"user_message","id":"m2","text":"较新的消息","createdAt":"2026-12-16T10:00:01.000Z"}
