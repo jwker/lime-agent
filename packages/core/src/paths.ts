@@ -1,5 +1,6 @@
 import { lstat, mkdir, readdir, rm } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isBuiltInAgentId } from "./builtin-agents.js";
 import type { CoreContext } from "./context.js";
 import { LimeError, errorMessage } from "./errors.js";
 
@@ -130,6 +131,17 @@ export function isInside(base: string, candidate: string): boolean {
   return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
+export function isUserAgentDirectoryEntry(entry: {
+  name: string;
+  isDirectory(): boolean;
+}): boolean {
+  return (
+    entry.isDirectory() &&
+    !entry.name.startsWith(".") &&
+    !isBuiltInAgentId(entry.name)
+  );
+}
+
 export async function ensureRoot(ctx: CoreContext): Promise<void> {
   const dirs = [ctx.root, agentsDir(ctx), sharedDir(ctx), trashDir(ctx)];
   try {
@@ -199,6 +211,9 @@ export async function cleanupStaleAgentTemps(
       await removeIfStale(entryPath, cutoff);
       continue;
     }
+    if (!isUserAgentDirectoryEntry(entry)) {
+      continue;
+    }
 
     const agentEntries = await safeReaddir(entryPath);
     for (const child of agentEntries) {
@@ -225,7 +240,7 @@ export async function cleanupStaleBackups(
 
   const agents = await safeReaddir(agentsDir(ctx));
   for (const agent of agents) {
-    if (!agent.isDirectory() || agent.name.startsWith(".")) {
+    if (!isUserAgentDirectoryEntry(agent)) {
       continue;
     }
 

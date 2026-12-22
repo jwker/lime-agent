@@ -14,6 +14,7 @@ import {
   type ThinkingLevel,
 } from "@lime/core";
 import type { NewOptions } from "../args.js";
+import { rejectBuiltInAgentIdReservation } from "../builtin-agent-guards.js";
 import { writeLine } from "../output.js";
 import { runWizard } from "../wizard.js";
 
@@ -28,6 +29,8 @@ export async function newCommand(
   options: NewOptions,
   commandOptions: NewCommandOptions = {},
 ): Promise<void> {
+  rejectBuiltInAgentIdReservation(id);
+
   const hasDefiningArgs = Object.values(options).some(
     (value) => value !== undefined,
   );

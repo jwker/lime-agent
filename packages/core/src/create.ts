@@ -36,6 +36,7 @@ import {
   ensureAgentDirsAt,
   ensureRoot,
   isInside,
+  isUserAgentDirectoryEntry,
   localTimestamp,
   trashDir,
 } from "./paths.js";
@@ -413,11 +414,7 @@ export async function listAgents(ctx: CoreContext): Promise<AgentSummary[]> {
 
   const summaries: AgentSummary[] = [];
   for (const entry of entries) {
-    if (
-      !entry.isDirectory() ||
-      entry.name.startsWith(".") ||
-      isBuiltInAgentId(entry.name)
-    ) {
+    if (!isUserAgentDirectoryEntry(entry)) {
       continue;
     }
 

@@ -5,6 +5,7 @@ import {
   cleanupStaleBackups,
   createContext,
   ensureRoot,
+  isBuiltInAgentId,
   isLimeError,
 } from "@lime/core";
 import { parseArgs, type ParsedCommand } from "./cli/args.js";
@@ -30,6 +31,30 @@ function readVersion(): string {
   }
 }
 
+function needsRootBootstrap(command: ParsedCommand): boolean {
+  if (command.kind === "agents") {
+    return false;
+  }
+
+  switch (command.kind) {
+    case "new":
+      return !isBuiltInAgentId(command.id);
+    case "copy":
+      return (
+        !isBuiltInAgentId(command.sourceId) &&
+        !isBuiltInAgentId(command.targetId)
+      );
+    case "show":
+    case "edit":
+    case "sync":
+    case "remove":
+    case "run":
+      return !isBuiltInAgentId(command.id);
+    default:
+      return true;
+  }
+}
+
 async function main(argv: string[]): Promise<number> {
   const ctx = createContext();
   const command = parseArgs(argv);
@@ -43,9 +68,11 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
 
-  await ensureRoot(ctx);
-  await cleanupStaleAgentTemps(ctx);
-  await cleanupStaleBackups(ctx);
+  if (needsRootBootstrap(command)) {
+    await ensureRoot(ctx);
+    await cleanupStaleAgentTemps(ctx);
+    await cleanupStaleBackups(ctx);
+  }
   return dispatch(ctx, command);
 }
 

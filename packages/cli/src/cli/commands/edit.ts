@@ -6,12 +6,15 @@ import {
   loadAgent,
   type CoreContext,
 } from "@lime/core";
+import { rejectBuiltInAgentMutation } from "../builtin-agent-guards.js";
 import { writeLine, writeStderr } from "../output.js";
 
 export async function editCommand(
   ctx: CoreContext,
   id: string,
 ): Promise<void> {
+  rejectBuiltInAgentMutation(id);
+
   const before = await loadAgent(ctx, id);
   for (const warning of before.warnings) {
     writeStderr(`警告：${warning}\n`);

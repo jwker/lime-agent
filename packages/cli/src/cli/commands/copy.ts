@@ -6,6 +6,10 @@ import {
   loadAgent,
   type CoreContext,
 } from "@lime/core";
+import {
+  rejectBuiltInAgentIdReservation,
+  rejectBuiltInAgentMutation,
+} from "../builtin-agent-guards.js";
 import { writeLine, writeStderr, writeStdout } from "../output.js";
 
 export interface CopyCommandOptions {
@@ -19,6 +23,9 @@ export async function copyCommand(
   name: string | undefined,
   options: CopyCommandOptions = {},
 ): Promise<void> {
+  rejectBuiltInAgentMutation(sourceId);
+  rejectBuiltInAgentIdReservation(targetId);
+
   const source = await loadAgent(ctx, sourceId);
   for (const warning of source.warnings) {
     writeStderr(`警告：${warning}\n`);

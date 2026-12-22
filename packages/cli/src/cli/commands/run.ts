@@ -22,6 +22,7 @@ import {
   type RunOptions,
 } from "@lime/core";
 import type { ParsedCommand } from "../args.js";
+import { rejectBuiltInAgentRun } from "../builtin-agent-guards.js";
 import {
   formatTable,
   writeLine,
@@ -42,6 +43,8 @@ export async function runCommand(
   command: Extract<ParsedCommand, { kind: "run" }>,
   options: RunCommandOptions = {},
 ): Promise<number> {
+  rejectBuiltInAgentRun(command.id);
+
   if (command.list) {
     return listCommand(ctx, command, options);
   }

@@ -166,17 +166,24 @@ describe("cleanupStaleAgentTemps", () => {
     const staleConfig = join(agent, ".agent.json.tmp-stale");
     const freshConfig = join(agent, ".agent.json.tmp-fresh");
     const normalConfig = join(agent, "agent.json");
+    const legacyBuiltInConfig = join(
+      agents,
+      "direct-model",
+      ".agent.json.tmp-stale",
+    );
 
     await mkdir(staleDir);
     await mkdir(freshDir);
+    await mkdir(join(agents, "direct-model"));
     await writeFile(staleConfig, "{}");
     await writeFile(freshConfig, "{}");
     await writeFile(normalConfig, "{}");
+    await writeFile(legacyBuiltInConfig, "{}");
 
     const now = new Date("2026-06-01T12:00:00.000Z");
     const old = new Date(now.getTime() - 25 * 60 * 60 * 1000);
     const fresh = new Date(now.getTime() - 60 * 60 * 1000);
-    for (const target of [staleDir, staleConfig]) {
+    for (const target of [staleDir, staleConfig, legacyBuiltInConfig]) {
       await utimes(target, old, old);
     }
     for (const target of [freshDir, freshConfig]) {
@@ -190,6 +197,7 @@ describe("cleanupStaleAgentTemps", () => {
 
     expect(await pathExists(staleDir)).toBe(false);
     expect(await pathExists(staleConfig)).toBe(false);
+    expect(await pathExists(legacyBuiltInConfig)).toBe(true);
     expect(await pathExists(freshDir)).toBe(true);
     expect(await pathExists(freshConfig)).toBe(true);
     expect(await pathExists(normalConfig)).toBe(true);

@@ -46,14 +46,16 @@ export function isDirectModelAgentId(id: string): boolean {
   return id === DIRECT_MODEL_AGENT_ID;
 }
 
-export function builtInAgentReadOnlyError(id: string): LimeError {
+function builtInAgentLabel(id: string): string {
   const builtIn = getBuiltInAgent(id);
-  const label =
-    builtIn === undefined
-      ? `内置 Agent "${id}"`
-      : `内置 Agent “${builtIn.name}”`;
+  return builtIn === undefined
+    ? `内置 Agent "${id}"`
+    : `内置 Agent “${builtIn.name}”`;
+}
+
+export function builtInAgentReadOnlyError(id: string): LimeError {
   return new LimeError(
-    `${label} 为只读，不能编辑、删除、同步或复制。`,
+    `${builtInAgentLabel(id)} 为只读，不能编辑、删除、同步或复制。`,
     {
       code: "BUILTIN_AGENT_READ_ONLY",
       hint: "内置 Agent 由系统提供，不能修改或归档。",
@@ -62,21 +64,22 @@ export function builtInAgentReadOnlyError(id: string): LimeError {
 }
 
 export function builtInAgentIdReservedError(id: string): LimeError {
-  const builtIn = getBuiltInAgent(id);
-  const label =
-    builtIn === undefined ? `内置 Agent "${id}"` : `内置 Agent “${builtIn.name}”`;
-  return new LimeError(`Agent id "${id}" 已被${label}占用。`, {
+  return new LimeError(`Agent id "${id}" 已被${builtInAgentLabel(id)}占用。`, {
     code: "BUILTIN_AGENT_ID_RESERVED",
     hint: "内置 Agent 不能创建或复制，请换一个 id。",
   });
 }
 
 export function builtInAgentNoConfigError(id: string): LimeError {
-  const builtIn = getBuiltInAgent(id);
-  const label =
-    builtIn === undefined ? `内置 Agent "${id}"` : `内置 Agent “${builtIn.name}”`;
-  return new LimeError(`${label} 没有可编辑的配置文件。`, {
+  return new LimeError(`${builtInAgentLabel(id)} 没有可编辑的配置文件。`, {
     code: "BUILTIN_AGENT_NO_CONFIG",
     hint: "内置 Agent 由系统提供，不参与普通 Agent 配置与 workspace 流程。",
+  });
+}
+
+export function builtInAgentRunNotApplicableError(id: string): LimeError {
+  return new LimeError(`${builtInAgentLabel(id)} 不适用于普通 Agent 运行命令。`, {
+    code: "BUILTIN_AGENT_RUN_NOT_APPLICABLE",
+    hint: "请在 Web 或 iOS 的对话界面中使用内置 Agent。",
   });
 }

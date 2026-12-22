@@ -311,6 +311,16 @@ describe("cleanupStaleBackups", () => {
       await mkdir(join(workspace, ".pi"), { recursive: true });
     }
 
+    const legacyBuiltInBackup = join(
+      temp.root,
+      "agents",
+      "direct-model",
+      "workspace",
+      ".pi.bak-old",
+    );
+    await mkdir(legacyBuiltInBackup, { recursive: true });
+    await utimes(legacyBuiltInBackup, oldTime, oldTime);
+
     await cleanupStaleBackups(temp.ctx, { now });
 
     for (const workspace of workspaces) {
@@ -320,6 +330,7 @@ describe("cleanupStaleBackups", () => {
       // 非目录的同名条目不动，避免误删用户文件。
       expect(await pathExists(join(workspace, ".pi.bak-file"))).toBe(true);
     }
+    expect(await pathExists(legacyBuiltInBackup)).toBe(true);
   });
 
   it("数据目录或 workspace 缺失时静默跳过", async () => {
