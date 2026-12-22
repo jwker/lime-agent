@@ -474,6 +474,7 @@ struct DirectModelTests {
 
     @Test func directChatStreamsPlainTextHidesProcessItemsAndCarriesSessionID() async throws {
         let stub = ChatStub(agentId: "direct-model")
+        stub.setDefaultsResponse(#"{"model":"anthropic/claude-sonnet-5"}"#)
         let model = ChatModel(
             connection: makeConnection(server: stub.server),
             agentId: "direct-model",
@@ -482,13 +483,14 @@ struct DirectModelTests {
         )
         model.load()
         #expect(model.historyState == .loaded)
+        await waitUntil { model.defaultsState == .ready && model.currentModel != nil }
 
         let stream = stub.enqueueStream()
         #expect(model.send("你好"))
         #expect(model.isRunning)
         #expect(!model.send("运行中的第二问"))
 
-        await stub.server.waitForRequestCount(1)
+        await waitUntil { stub.messageRequests.count == 1 }
         let request = try #require(stub.messageRequests.first)
         #expect(request.httpMethod == "POST")
         #expect(request.url?.path == "/api/agents/direct-model/chat/messages")
@@ -567,7 +569,9 @@ struct DirectModelTests {
 
     @Test func directStopCancelsTurnLocksInputAndAllowsNextTurn() async throws {
         let stub = ChatStub(agentId: "direct-model")
-        stub.setHistoryResponse(#"{"items":[],"running":false}"#)
+        stub.setHistoryResponse(
+            #"{"items":[],"running":false,"model":"anthropic/claude-sonnet-5","modelAvailable":true}"#
+        )
         let model = ChatModel(
             connection: makeConnection(server: stub.server),
             agentId: "direct-model",
@@ -628,7 +632,7 @@ struct DirectModelTests {
           \#(userItem(id: "u1", text: "请回答")),
           \#(assistantItem(id: "a1", text: "部分回答")),
           {"type":"error","id":"e1","message":"回合已取消。","code":"CHAT_TURN_CANCELLED"}
-        ],"running":false}
+        ],"running":false,"model":"anthropic/claude-sonnet-5","modelAvailable":true}
         """#)
         model.load()
         await waitUntil { model.historyState == .loaded }
@@ -660,7 +664,9 @@ struct DirectModelTests {
 
     @Test func directFailedTurnKeepsPartialTextAndReopenShowsHistory() async throws {
         let stub = ChatStub(agentId: "direct-model")
-        stub.setHistoryResponse(#"{"items":[],"running":false}"#)
+        stub.setHistoryResponse(
+            #"{"items":[],"running":false,"model":"anthropic/claude-sonnet-5","modelAvailable":true}"#
+        )
         let connection = makeConnection(server: stub.server)
         let model = ChatModel(
             connection: connection,
@@ -735,6 +741,7 @@ struct DirectModelTests {
 
     @Test func directUnavailableModelShowsChineseErrorAndStaysInDirectChat() async throws {
         let stub = ChatStub(agentId: "direct-model")
+        stub.setDefaultsResponse(#"{"model":"anthropic/claude-sonnet-5"}"#)
         stub.enqueueOutcome(.json(
             #"{"error":{"code":"MODEL_NOT_FOUND","message":"未配置默认模型，无法开始直连对话。","hint":"请先配置默认模型。"}}"#,
             status: 500
@@ -746,6 +753,7 @@ struct DirectModelTests {
             isDirectModel: true
         )
         model.load()
+        await waitUntil { model.defaultsState == .ready && model.currentModel != nil }
 
         #expect(model.send("你好"))
         await waitUntil { !model.isRunning }
@@ -759,7 +767,9 @@ struct DirectModelTests {
         #expect(model.agentId == "direct-model")
         #expect(!model.visibility.showsAgentDetail)
         #expect(!model.visibility.showsFiles)
-        #expect(stub.server.requests.allSatisfy {
+        #expect(stub.messageRequests.count == 1)
+        #expect(stub.defaultsRequests.count == 1)
+        #expect(stub.messageRequests.allSatisfy {
             $0.url?.path == "/api/agents/direct-model/chat/messages"
         })
     }

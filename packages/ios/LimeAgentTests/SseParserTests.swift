@@ -21,7 +21,8 @@ struct SseParserTests {
                     id: "u1",
                     text: "你好",
                     createdAt: "2026-12-16T10:00:00.000Z"
-                )
+                ),
+                model: nil
             ),
             .itemDelta(itemId: "a1", delta: "世界"),
             .turnEnd(runId: "r1", status: .completed),

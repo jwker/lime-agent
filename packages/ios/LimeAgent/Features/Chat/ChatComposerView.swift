@@ -7,13 +7,17 @@ struct ChatComposerView: View {
     @ScaledMetric(relativeTo: .body) private var actionButtonSize: CGFloat = 38
 
     private var canSend: Bool {
-        !model.isRunning
+        model.canSendMessage
             && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
         GlassEffectContainer(spacing: 10) {
             VStack(alignment: .leading, spacing: 8) {
+                if model.isDirectModel {
+                    DirectModelControl(model: model)
+                }
+
                 if model.isRunning {
                     Label(
                         model.isStopping ? "停止中…" : "正在回复，点按方块停止",

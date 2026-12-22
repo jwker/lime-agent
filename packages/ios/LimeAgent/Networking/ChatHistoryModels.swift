@@ -101,11 +101,15 @@ struct ChatHistoryResponse: Decodable, Equatable, Sendable {
     let items: [DisplayItem]
     let nextCursor: String?
     let running: Bool
+    let model: String?
+    let modelAvailable: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case items
         case nextCursor
         case running
+        case model
+        case modelAvailable
     }
 
     init(from decoder: Decoder) throws {
@@ -113,5 +117,7 @@ struct ChatHistoryResponse: Decodable, Equatable, Sendable {
         items = try container.decode([DisplayItem].self, forKey: .items)
         nextCursor = try container.decodeIfPresent(String.self, forKey: .nextCursor)
         running = try container.decodeIfPresent(Bool.self, forKey: .running) ?? false
+        model = container.decodeTolerantTrimmedString(forKey: .model)
+        modelAvailable = container.decodeTolerantBool(forKey: .modelAvailable)
     }
 }

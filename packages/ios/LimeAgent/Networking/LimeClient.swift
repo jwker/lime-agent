@@ -57,6 +57,41 @@ struct LimeClient: Sendable {
         }
     }
 
+    func fetchDirectModelDefaults() async throws -> DirectModelDefaultsResponse {
+        let data = try await getData(path: "\(Self.directModelAgentPath)/chat/defaults")
+        do {
+            return try JSONDecoder().decode(DirectModelDefaultsResponse.self, from: data)
+        } catch {
+            throw LimeError.invalidResponse
+        }
+    }
+
+    func updateDirectSessionModel(
+        sessionId: String,
+        model: String
+    ) async throws -> DirectModelUpdateResponse {
+        let body: Data
+        do {
+            body = try JSONEncoder().encode(UpdateDirectModelBody(model: model))
+        } catch {
+            throw LimeError.invalidResponse
+        }
+        let data = try await sendData(
+            method: "PUT",
+            path: "\(Self.directModelAgentPath)/chat/sessions/\(Self.encodeURIComponent(sessionId))/model",
+            body: body
+        )
+        do {
+            return try JSONDecoder().decode(DirectModelUpdateResponse.self, from: data)
+        } catch {
+            throw LimeError.invalidResponse
+        }
+    }
+
+    private static var directModelAgentPath: String {
+        "api/agents/\(BuiltInAgentFeature.directModel.rawValue)"
+    }
+
     func renameChatSession(
         agentId: String,
         sessionId: String,
@@ -315,6 +350,7 @@ struct LimeClient: Sendable {
         agentId: String,
         sessionId: String?,
         message: String,
+        model: String? = nil,
         onEvent: @escaping @MainActor @Sendable (ChatEvent) -> Bool
     ) async throws -> Bool {
         var request = URLRequest(url: makeURL(path: "api/agents/\(agentId)/chat/messages"))
@@ -323,7 +359,7 @@ struct LimeClient: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         do {
             request.httpBody = try JSONEncoder().encode(
-                SendChatMessageBody(sessionId: sessionId, message: message)
+                SendChatMessageBody(sessionId: sessionId, message: message, model: model)
             )
         } catch {
             throw LimeError.invalidResponse
@@ -716,6 +752,11 @@ private struct CancelTurnResponse: Decodable {
 private struct SendChatMessageBody: Encodable {
     let sessionId: String?
     let message: String
+    let model: String?
+}
+
+private struct UpdateDirectModelBody: Encodable {
+    let model: String
 }
 
 private struct CopyAgentBody: Encodable {

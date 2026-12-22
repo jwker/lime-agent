@@ -824,13 +824,6 @@ private struct AgentModelPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
 
-    private struct ProviderGroup: Identifiable {
-        let provider: String
-        let models: [ModelOption]
-
-        var id: String { provider }
-    }
-
     private var filteredModels: [ModelOption] {
         let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !keyword.isEmpty else { return form.modelList }
@@ -840,16 +833,8 @@ private struct AgentModelPickerSheet: View {
         }
     }
 
-    private var groups: [ProviderGroup] {
-        var order: [String] = []
-        var buckets: [String: [ModelOption]] = [:]
-        for option in filteredModels {
-            if buckets[option.provider] == nil {
-                order.append(option.provider)
-            }
-            buckets[option.provider, default: []].append(option)
-        }
-        return order.map { ProviderGroup(provider: $0, models: buckets[$0] ?? []) }
+    private var isSearching: Bool {
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
@@ -881,118 +866,32 @@ private struct AgentModelPickerSheet: View {
     @ViewBuilder
     private var content: some View {
         if form.modelListLoading && form.modelList.isEmpty {
-            ProgressView("正在加载模型列表…")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ModelPickerLoadingView()
         } else if let failure = form.modelListError, form.modelList.isEmpty {
-            ContentUnavailableView {
-                Label("无法加载模型列表", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(
-                    [failure.message, failure.hint]
-                        .compactMap { $0 }
-                        .filter { !$0.isEmpty }
-                        .joined(separator: "\n")
-                )
-            } actions: {
-                Button("重试") {
-                    Task { await form.loadModels() }
-                }
-                .buttonStyle(.glassProminent)
-                .tint(LimeTheme.accent)
+            ModelPickerFailureView(failure: failure) {
+                Task { await form.loadModels() }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if groups.isEmpty {
-            ContentUnavailableView {
-                Label("没有匹配的模型", systemImage: "magnifyingglass")
-            } description: {
-                Text(query.isEmpty ? "当前没有可用模型。" : "换个关键词试试，或返回手动输入模型。")
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if filteredModels.isEmpty {
+            ModelPickerEmptyView(
+                title: "没有匹配的模型",
+                systemImage: "magnifyingglass",
+                description: query.isEmpty
+                    ? "当前没有可用模型。"
+                    : "换个关键词试试，或返回手动输入模型。"
+            )
         } else {
-            Form {
-                ForEach(groups) { group in
-                    Section {
-                        ForEach(group.models) { option in
-                            modelRow(option)
-                        }
-                    } header: {
-                        HStack {
-                            Text(group.provider)
-                            Spacer()
-                            Text("\(group.models.count)")
-                                .foregroundStyle(LimeTheme.ink3)
-                        }
-                    }
+            ModelPickerList(
+                options: filteredModels,
+                selectedModelId: form.model,
+                isBusy: false,
+                showsSelectionProgress: false,
+                showsProvider: false,
+                isSearching: isSearching,
+                onSelect: { option in
+                    form.selectModel(option)
+                    dismiss()
                 }
-            }
-            .scrollContentBackground(.hidden)
-            .scrollDismissesKeyboard(.interactively)
+            )
         }
-    }
-
-    private func modelRow(_ option: ModelOption) -> some View {
-        let isSelected = form.model == option.id
-        return Button {
-            form.selectModel(option)
-            dismiss()
-        } label: {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(option.model)
-                        .font(.system(.body, design: .monospaced).weight(.medium))
-                        .foregroundStyle(LimeTheme.ink)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Text("上下文 \(option.context) · 最大输出 \(option.maxOut)")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    if option.supportsThinking || option.supportsImages {
-                        HStack(spacing: 6) {
-                            if option.supportsThinking {
-                                capabilityBadge("思考", systemImage: "brain")
-                            }
-                            if option.supportsImages {
-                                capabilityBadge("图像", systemImage: "photo")
-                            }
-                        }
-                    }
-                }
-                Spacer(minLength: 8)
-                if isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.title3)
-                        .foregroundStyle(LimeTheme.accent)
-                        .accessibilityHidden(true)
-                }
-            }
-            .padding(.vertical, 2)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityLabel(for: option))
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    private func capabilityBadge(_ title: String, systemImage: String) -> some View {
-        Label(title, systemImage: systemImage)
-            .font(.caption2.weight(.medium))
-            .foregroundStyle(LimeTheme.ink2)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(LimeTheme.chipBackground, in: Capsule())
-    }
-
-    private func accessibilityLabel(for option: ModelOption) -> String {
-        var parts = [
-            option.id,
-            "上下文 \(option.context)",
-            "最大输出 \(option.maxOut)",
-        ]
-        if option.supportsThinking { parts.append("支持思考") }
-        if option.supportsImages { parts.append("支持图像") }
-        return parts.joined(separator: "，")
     }
 }

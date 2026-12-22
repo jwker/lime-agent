@@ -4,6 +4,20 @@ enum BuiltInAgentFeature: String, Equatable, Sendable {
     case directModel = "direct-model"
 }
 
+extension KeyedDecodingContainer {
+    func decodeTolerantTrimmedString(forKey key: Key) -> String? {
+        guard let value = try? decodeIfPresent(String.self, forKey: key) else {
+            return nil
+        }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    func decodeTolerantBool(forKey key: Key) -> Bool? {
+        try? decodeIfPresent(Bool.self, forKey: key)
+    }
+}
+
 struct AgentSummary: Decodable, Equatable, Identifiable, Sendable {
     let id: String
     let name: String
@@ -267,6 +281,35 @@ struct ModelListResult: Decodable, Equatable, Sendable {
     let ok: Bool
     let output: String?
     let message: String?
+}
+
+struct DirectModelDefaultsResponse: Decodable, Equatable, Sendable {
+    let model: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case model
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        model = container.decodeTolerantTrimmedString(forKey: .model)
+    }
+}
+
+struct DirectModelUpdateResponse: Decodable, Equatable, Sendable {
+    let model: String?
+    let modelAvailable: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case model
+        case modelAvailable
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        model = container.decodeTolerantTrimmedString(forKey: .model)
+        modelAvailable = container.decodeTolerantBool(forKey: .modelAvailable)
+    }
 }
 
 struct SyncErrorPayload: Decodable, Equatable, Sendable {

@@ -30,6 +30,12 @@ final class ChatStub: @unchecked Sendable {
     private let sessionsResponse: LockedBox<String>
     private let agentSessionsResponse: LockedBox<String>
     private let agentSessionsOutcomes: LockedBox<[StubOutcome]>
+    private let defaultsResponse: LockedBox<String>
+    private let defaultsOutcomes: LockedBox<[StubOutcome]>
+    private let modelsResponse: LockedBox<String>
+    private let modelsOutcomes: LockedBox<[StubOutcome]>
+    private let modelUpdateResponse: LockedBox<StubOutcome>
+    private let modelUpdateOutcomes: LockedBox<[StubOutcome]>
 
     init(agentId: String = "coder") {
         self.agentId = agentId
@@ -40,6 +46,15 @@ final class ChatStub: @unchecked Sendable {
         let sessionsResponse = LockedBox<String>(#"{"sessions":[]}"#)
         let agentSessionsResponse = LockedBox<String>(#"{"sessions":[]}"#)
         let agentSessionsOutcomes = LockedBox<[StubOutcome]>([])
+        let defaultsResponse = LockedBox<String>(#"{}"#)
+        let defaultsOutcomes = LockedBox<[StubOutcome]>([])
+        let modelsResponse = LockedBox<String>(#"{"ok":true,"output":""}"#)
+        let modelsOutcomes = LockedBox<[StubOutcome]>([])
+        let modelUpdateResponse = LockedBox<StubOutcome>(.json(
+            #"{"error":{"code":"MODEL_UPDATE_NOT_STUBBED","message":"未配置模型更新响应。"}}"#,
+            status: 500
+        ))
+        let modelUpdateOutcomes = LockedBox<[StubOutcome]>([])
 
         let server = StubServer(responder: { request in
             let method = request.httpMethod ?? "GET"
@@ -75,6 +90,40 @@ final class ChatStub: @unchecked Sendable {
                 let body = agentSessionsResponse.withLock { $0 }
                 return .json(body)
             }
+            if method == "GET", path == "/api/agents/direct-model/chat/defaults" {
+                let queued = defaultsOutcomes.withLock { queue -> StubOutcome? in
+                    guard !queue.isEmpty else { return nil }
+                    return queue.removeFirst()
+                }
+                if let queued {
+                    return queued
+                }
+                let body = defaultsResponse.withLock { $0 }
+                return .json(body)
+            }
+            if method == "GET", path == "/api/models" {
+                let queued = modelsOutcomes.withLock { queue -> StubOutcome? in
+                    guard !queue.isEmpty else { return nil }
+                    return queue.removeFirst()
+                }
+                if let queued {
+                    return queued
+                }
+                let body = modelsResponse.withLock { $0 }
+                return .json(body)
+            }
+            if method == "PUT",
+               path.hasPrefix("/api/agents/direct-model/chat/sessions/"),
+               path.hasSuffix("/model") {
+                let queued = modelUpdateOutcomes.withLock { queue -> StubOutcome? in
+                    guard !queue.isEmpty else { return nil }
+                    return queue.removeFirst()
+                }
+                if let queued {
+                    return queued
+                }
+                return modelUpdateResponse.withLock { $0 }
+            }
             if method == "GET", path.hasSuffix("/messages") {
                 let queued = historyResponses.withLock { queue -> StubOutcome? in
                     guard !queue.isEmpty else { return nil }
@@ -97,6 +146,12 @@ final class ChatStub: @unchecked Sendable {
         self.sessionsResponse = sessionsResponse
         self.agentSessionsResponse = agentSessionsResponse
         self.agentSessionsOutcomes = agentSessionsOutcomes
+        self.defaultsResponse = defaultsResponse
+        self.defaultsOutcomes = defaultsOutcomes
+        self.modelsResponse = modelsResponse
+        self.modelsOutcomes = modelsOutcomes
+        self.modelUpdateResponse = modelUpdateResponse
+        self.modelUpdateOutcomes = modelUpdateOutcomes
     }
 
     func enqueueStream() -> StubStream {
@@ -133,6 +188,30 @@ final class ChatStub: @unchecked Sendable {
         agentSessionsOutcomes.withLock { $0.append(outcome) }
     }
 
+    func setDefaultsResponse(_ body: String) {
+        defaultsResponse.withLock { $0 = body }
+    }
+
+    func enqueueDefaults(_ outcome: StubOutcome) {
+        defaultsOutcomes.withLock { $0.append(outcome) }
+    }
+
+    func setModelsResponse(_ body: String) {
+        modelsResponse.withLock { $0 = body }
+    }
+
+    func enqueueModels(_ outcome: StubOutcome) {
+        modelsOutcomes.withLock { $0.append(outcome) }
+    }
+
+    func setModelUpdateResponse(_ outcome: StubOutcome) {
+        modelUpdateResponse.withLock { $0 = outcome }
+    }
+
+    func enqueueModelUpdate(_ outcome: StubOutcome) {
+        modelUpdateOutcomes.withLock { $0.append(outcome) }
+    }
+
     var messageRequests: [URLRequest] {
         server.requests.filter {
             $0.httpMethod == "POST" && $0.url?.path == "/api/agents/\(agentId)/chat/messages"
@@ -160,6 +239,27 @@ final class ChatStub: @unchecked Sendable {
     var historyRequests: [URLRequest] {
         server.requests.filter {
             $0.httpMethod == "GET" && ($0.url?.path.hasSuffix("/messages") ?? false)
+        }
+    }
+
+    var defaultsRequests: [URLRequest] {
+        server.requests.filter {
+            $0.httpMethod == "GET"
+                && $0.url?.path == "/api/agents/direct-model/chat/defaults"
+        }
+    }
+
+    var modelListRequests: [URLRequest] {
+        server.requests.filter {
+            $0.httpMethod == "GET" && $0.url?.path == "/api/models"
+        }
+    }
+
+    var modelUpdateRequests: [URLRequest] {
+        server.requests.filter {
+            $0.httpMethod == "PUT"
+                && ($0.url?.path.hasPrefix("/api/agents/direct-model/chat/sessions/") ?? false)
+                && ($0.url?.path.hasSuffix("/model") ?? false)
         }
     }
 }

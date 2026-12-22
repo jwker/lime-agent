@@ -13,6 +13,20 @@ enum EarlierHistoryState: Equatable, Sendable {
     case failed(LoadFailure)
 }
 
+enum DirectModelDefaultsState: Equatable, Sendable {
+    case idle
+    case loading
+    case ready
+    case failed(LoadFailure)
+}
+
+enum DirectModelListState: Equatable, Sendable {
+    case idle
+    case loading
+    case loaded
+    case failed(LoadFailure)
+}
+
 struct ChatVisibility: Equatable, Sendable {
     let showsAgentDetail: Bool
     let showsFiles: Bool
@@ -30,6 +44,15 @@ final class ChatModel {
     private(set) var earlierState: EarlierHistoryState = .idle
     private(set) var items: [DisplayItem] = []
     private(set) var nextCursor: String?
+
+    private(set) var currentModel: String?
+    private(set) var modelAvailable: Bool?
+    private(set) var defaultsState: DirectModelDefaultsState = .idle
+    private(set) var modelListState: DirectModelListState = .idle
+    private(set) var modelOptions: [ModelOption] = []
+    var modelSearchQuery = ""
+    private(set) var isSavingModel = false
+    private(set) var modelActionError: LoadFailure?
 
     private(set) var isRunning = false
     private(set) var isStopping = false
@@ -56,6 +79,11 @@ final class ChatModel {
     private var retryActionByErrorId: [String: RetryAction] = [:]
     private var trackingErrorId: String?
     private var localErrorSeq = 0
+    private var modelRevision = 0
+    private var defaultsGeneration = 0
+    private var modelListGeneration = 0
+    private var modelUpdateGeneration = 0
+    private var newSessionModelManual = false
 
     private enum RetryAction {
         case resendMessage(String)
@@ -92,6 +120,78 @@ final class ChatModel {
         )
     }
 
+    var defaultsError: LoadFailure? {
+        if case .failed(let failure) = defaultsState { return failure }
+        return nil
+    }
+
+    var modelListError: LoadFailure? {
+        if case .failed(let failure) = modelListState { return failure }
+        return nil
+    }
+
+    var isModelListEmpty: Bool {
+        guard case .loaded = modelListState else { return false }
+        return modelOptions.isEmpty
+    }
+
+    var filteredModelOptions: [ModelOption] {
+        let keyword = modelSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty else { return modelOptions }
+        return modelOptions.filter { option in
+            option.id.localizedCaseInsensitiveContains(keyword)
+                || option.provider.localizedCaseInsensitiveContains(keyword)
+                || option.model.localizedCaseInsensitiveContains(keyword)
+        }
+    }
+
+    var canSendMessage: Bool {
+        if isRunning { return false }
+        guard isDirectModel else { return true }
+        if isSavingModel { return false }
+        if isModelListEmpty { return false }
+        let hasModel = !(currentModel ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .isEmpty
+        if sessionId == nil {
+            return hasModel
+        }
+        return hasModel && modelAvailable == true
+    }
+
+    var modelStatusMessage: String? {
+        guard isDirectModel else { return nil }
+        if isSavingModel {
+            return "正在更新模型…"
+        }
+        if sessionId == nil {
+            if currentModel == nil {
+                switch defaultsState {
+                case .loading:
+                    return "正在加载默认模型…"
+                case .failed(let failure):
+                    return failure.message
+                case .idle, .ready:
+                    return "请选择模型后再发送。"
+                }
+            }
+            if isModelListEmpty {
+                return "没有可用模型，请选择模型后再发送。"
+            }
+            return nil
+        }
+        if currentModel == nil {
+            return "尚未选择模型，请选择模型后再发送。"
+        }
+        if modelAvailable != true {
+            return "当前模型不可用，请重新选择模型。"
+        }
+        if isModelListEmpty {
+            return "没有可用模型，请选择模型后再发送。"
+        }
+        return nil
+    }
+
     func load() {
         abortActiveTurn()
         clearRetryErrors()
@@ -108,9 +208,16 @@ final class ChatModel {
 
         nextCursor = nil
 
+        if isDirectModel {
+            resetDirectModelState()
+        }
+
         guard let sessionId else {
             items = []
             historyState = .loaded
+            if isDirectModel {
+                startDefaultsLoad()
+            }
             return
         }
 
@@ -128,12 +235,18 @@ final class ChatModel {
 
     @discardableResult
     func send(_ text: String) -> Bool {
-        guard !isRunning else { return false }
+        guard canSendMessage else { return false }
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
 
         abortActiveTurn()
         let generation = streamGeneration
         let requestSessionId = sessionId
+        let requestModel: String?
+        if isDirectModel, sessionId == nil, newSessionModelManual {
+            requestModel = currentModel
+        } else {
+            requestModel = nil
+        }
         isRunning = true
         isStopping = false
         pendingCancel = false
@@ -143,10 +256,145 @@ final class ChatModel {
             await self?.performSend(
                 sessionId: requestSessionId,
                 message: text,
+                model: requestModel,
                 generation: generation
             )
         }
         return true
+    }
+
+    func retryModelDefaults() {
+        guard isDirectModel, sessionId == nil else { return }
+        startDefaultsLoad()
+    }
+
+    func loadModels() async {
+        guard isDirectModel else { return }
+        guard modelListState != .loading else { return }
+        modelListGeneration += 1
+        let generation = modelListGeneration
+        modelListState = .loading
+        modelOptions = []
+        modelSearchQuery = ""
+
+        guard let client = connection.makeClient() else {
+            if generation == modelListGeneration {
+                modelListState = .failed(LoadFailure(.network))
+            }
+            return
+        }
+        do {
+            let result = try await client.listModels(keyword: "")
+            guard generation == modelListGeneration else { return }
+            guard !Task.isCancelled else {
+                modelListState = .idle
+                return
+            }
+            if result.ok {
+                let output = result.output ?? ""
+                let parsed = ModelListParser.parse(output)
+                if parsed.isEmpty && !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    modelListState = .failed(LoadFailure(
+                        message: "无法解析模型列表输出。",
+                        hint: nil
+                    ))
+                } else {
+                    modelOptions = parsed
+                    modelListState = .loaded
+                }
+            } else {
+                modelListState = .failed(LoadFailure(
+                    message: result.message ?? "无法列出模型。",
+                    hint: nil
+                ))
+            }
+        } catch is CancellationError {
+            if generation == modelListGeneration {
+                modelListState = .idle
+            }
+        } catch let error as LimeError {
+            guard generation == modelListGeneration else { return }
+            if Task.isCancelled || error.isUnauthorized {
+                modelListState = .idle
+                return
+            }
+            modelListState = .failed(LoadFailure(error))
+        } catch {
+            guard generation == modelListGeneration else { return }
+            modelListState = Task.isCancelled
+                ? .idle
+                : .failed(LoadFailure(.network))
+        }
+    }
+
+    @discardableResult
+    func selectModel(_ modelID: String) async -> Bool {
+        guard isDirectModel else { return false }
+        let trimmed = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        modelActionError = nil
+
+        if sessionId == nil {
+            guard !isRunning else { return false }
+            newSessionModelManual = true
+            currentModel = trimmed
+            modelAvailable = true
+            modelRevision += 1
+            return true
+        }
+
+        guard !isSavingModel else { return false }
+        guard let targetSessionId = sessionId else { return false }
+        modelUpdateGeneration += 1
+        let generation = modelUpdateGeneration
+        isSavingModel = true
+        defer {
+            if generation == modelUpdateGeneration, sessionId == targetSessionId {
+                isSavingModel = false
+            }
+        }
+
+        do {
+            guard let client = connection.makeClient() else {
+                setModelActionFailure(LoadFailure(.network))
+                return false
+            }
+            let response = try await client.updateDirectSessionModel(
+                sessionId: targetSessionId,
+                model: trimmed
+            )
+            guard
+                !Task.isCancelled,
+                generation == modelUpdateGeneration,
+                sessionId == targetSessionId
+            else { return false }
+            guard let updatedModel = response.model, !updatedModel.isEmpty else {
+                setModelActionFailure(LoadFailure(
+                    message: "更新会话模型失败。",
+                    hint: "服务器响应缺少模型信息。"
+                ))
+                return false
+            }
+            currentModel = updatedModel
+            modelAvailable = response.modelAvailable == true
+            modelRevision += 1
+            return true
+        } catch is CancellationError {
+            return false
+        } catch let error as LimeError {
+            guard generation == modelUpdateGeneration, sessionId == targetSessionId else {
+                return false
+            }
+            if error.isUnauthorized { return false }
+            setModelActionFailure(LoadFailure(error))
+            return false
+        } catch {
+            guard generation == modelUpdateGeneration, sessionId == targetSessionId else {
+                return false
+            }
+            setModelActionFailure(LoadFailure(.network))
+            return false
+        }
     }
 
     func stop() {
@@ -215,6 +463,15 @@ final class ChatModel {
         earlierTask = nil
         historyGeneration += 1
         earlierGeneration += 1
+        if isDirectModel {
+            defaultsGeneration += 1
+            modelUpdateGeneration += 1
+            modelListGeneration += 1
+            if modelListState == .loading {
+                modelListState = .idle
+            }
+            isSavingModel = false
+        }
     }
 
     private func abortActiveTurn() {
@@ -246,7 +503,12 @@ final class ChatModel {
         }
     }
 
-    private func performSend(sessionId: String?, message: String, generation: Int) async {
+    private func performSend(
+        sessionId: String?,
+        message: String,
+        model: String?,
+        generation: Int
+    ) async {
         guard let client = connection.makeClient() else {
             handleSendFailure(LimeError.network, message: message, generation: generation)
             return
@@ -256,6 +518,7 @@ final class ChatModel {
                 agentId: agentId,
                 sessionId: sessionId,
                 message: message,
+                model: model,
                 onEvent: { [weak self] event in
                     guard let self else { return false }
                     return self.handle(event: event, message: message, generation: generation)
@@ -284,9 +547,14 @@ final class ChatModel {
     ) -> Bool {
         guard generation == streamGeneration, isRunning else { return false }
         switch event {
-        case .turnStart(let runId, let sessionId, let userItem):
+        case .turnStart(let runId, let sessionId, let userItem, let model):
             activeRunId = runId
             self.sessionId = sessionId
+            if isDirectModel, let model, !model.isEmpty {
+                currentModel = model
+                modelAvailable = true
+                modelRevision += 1
+            }
             upsert(.userMessage(userItem))
             if pendingCancel {
                 pendingCancel = false
@@ -513,6 +781,7 @@ final class ChatModel {
                 return
             }
             do {
+                let modelRevisionAtStart = modelRevision
                 let response = try await client.fetchChatHistory(
                     agentId: agentId,
                     sessionId: sessionId,
@@ -522,7 +791,10 @@ final class ChatModel {
                 guard isCurrentTracking(generation: generation, sessionId: sessionId) else {
                     return
                 }
-                applyMergedHistory(response)
+                applyMergedHistory(
+                    response,
+                    expectedModelRevision: modelRevisionAtStart
+                )
                 if response.running {
                     continue
                 }
@@ -636,9 +908,19 @@ final class ChatModel {
         }
     }
 
-    private func applyMergedHistory(_ response: ChatHistoryResponse) {
+    private func applyMergedHistory(
+        _ response: ChatHistoryResponse,
+        expectedModelRevision: Int? = nil
+    ) {
         items = mergeHistoryItems(displayableItems(response.items))
         nextCursor = response.nextCursor
+        if isDirectModel,
+           expectedModelRevision == nil || expectedModelRevision == modelRevision {
+            currentModel = response.model
+            modelAvailable = response.model == nil
+                ? nil
+                : response.modelAvailable == true
+        }
         historyState = .loaded
     }
 
@@ -680,6 +962,7 @@ final class ChatModel {
                 applyInitialFailure(LoadFailure(.network), generation: generation)
                 return
             }
+            let modelRevisionAtStart = modelRevision
             let response = try await client.fetchChatHistory(
                 agentId: agentId,
                 sessionId: sessionId,
@@ -687,7 +970,10 @@ final class ChatModel {
                 limit: pageLimit
             )
             guard !Task.isCancelled, generation == historyGeneration else { return }
-            applyMergedHistory(response)
+            applyMergedHistory(
+                response,
+                expectedModelRevision: modelRevisionAtStart
+            )
             if response.running {
                 beginSessionTracking(sessionId: sessionId, immediate: false)
             }
@@ -695,6 +981,78 @@ final class ChatModel {
             guard let failure = Self.loadFailure(from: error) else { return }
             applyInitialFailure(failure, generation: generation)
         }
+    }
+
+    private func resetDirectModelState() {
+        defaultsGeneration += 1
+        modelUpdateGeneration += 1
+        modelListGeneration += 1
+        modelRevision += 1
+        defaultsState = .idle
+        currentModel = nil
+        modelAvailable = nil
+        isSavingModel = false
+        modelActionError = nil
+        newSessionModelManual = false
+        modelListState = .idle
+        modelOptions = []
+        modelSearchQuery = ""
+    }
+
+    private func startDefaultsLoad() {
+        guard isDirectModel, sessionId == nil else { return }
+        defaultsGeneration += 1
+        let generation = defaultsGeneration
+        let expectedModelRevision = modelRevision
+        defaultsState = .loading
+        Task { [weak self] in
+            await self?.performDefaultsLoad(
+                generation: generation,
+                expectedModelRevision: expectedModelRevision
+            )
+        }
+    }
+
+    private func performDefaultsLoad(
+        generation: Int,
+        expectedModelRevision: Int
+    ) async {
+        guard let client = connection.makeClient() else {
+            guard !Task.isCancelled,
+                  generation == defaultsGeneration,
+                  sessionId == nil else { return }
+            defaultsState = .failed(LoadFailure(.network))
+            return
+        }
+        do {
+            let response = try await client.fetchDirectModelDefaults()
+            guard !Task.isCancelled,
+                  generation == defaultsGeneration,
+                  sessionId == nil else { return }
+            if expectedModelRevision == modelRevision, !newSessionModelManual {
+                currentModel = response.model
+                modelAvailable = response.model == nil ? nil : true
+            }
+            defaultsState = .ready
+        } catch is CancellationError {
+            return
+        } catch let error as LimeError {
+            guard !Task.isCancelled,
+                  generation == defaultsGeneration,
+                  sessionId == nil else { return }
+            if error.isUnauthorized { return }
+            defaultsState = .failed(LoadFailure(error))
+        } catch {
+            guard !Task.isCancelled,
+                  generation == defaultsGeneration,
+                  sessionId == nil else { return }
+            defaultsState = .failed(LoadFailure(.network))
+        }
+    }
+
+    private func setModelActionFailure(_ failure: LoadFailure) {
+        modelActionError = failure
+        LimeAccessibility.announce("更新会话模型失败：\(failure.displayText)")
     }
 
     private func applyInitialFailure(_ failure: LoadFailure, generation: Int) {

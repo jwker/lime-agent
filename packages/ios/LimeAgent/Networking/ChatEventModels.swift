@@ -7,7 +7,7 @@ enum ChatTurnStatus: String, Decodable, Equatable, Sendable {
 }
 
 enum ChatEvent: Equatable, Sendable {
-    case turnStart(runId: String, sessionId: String, userItem: ChatUserMessage)
+    case turnStart(runId: String, sessionId: String, userItem: ChatUserMessage, model: String?)
     case itemStart(item: DisplayItem)
     case itemDelta(itemId: String, delta: String)
     case itemEnd(item: DisplayItem)
@@ -38,6 +38,7 @@ extension ChatEvent: Decodable {
         case runId
         case sessionId
         case userItem
+        case model
         case item
         case itemId
         case delta
@@ -60,7 +61,8 @@ extension ChatEvent: Decodable {
             self = .turnStart(
                 runId: try container.decode(String.self, forKey: .runId),
                 sessionId: try container.decode(String.self, forKey: .sessionId),
-                userItem: message
+                userItem: message,
+                model: container.decodeTolerantTrimmedString(forKey: .model)
             )
         case "item_start":
             self = .itemStart(item: try container.decode(DisplayItem.self, forKey: .item))
