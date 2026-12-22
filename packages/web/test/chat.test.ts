@@ -656,6 +656,11 @@ describe("会话页骨架与会话侧栏", () => {
     expect(rows).toHaveLength(2);
     expect(rows[0].classes()).toContain("chat-row-user");
     expect(rows[1].classes()).toContain("chat-row-assistant");
+    for (const row of rows) {
+      const markdown = row.find(".chat-markdown");
+      expect(markdown.exists()).toBe(true);
+      expect(markdown.classes()).not.toContain("files-markdown");
+    }
     expect(rows[0].text()).toContain("加粗");
     expect(rows[0].find("strong").text()).toBe("加粗");
     expect(rows[0].find("img").exists()).toBe(false);

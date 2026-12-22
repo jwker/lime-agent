@@ -629,6 +629,8 @@ describe("WorkspaceFilesView Markdown 预览", () => {
 
     const markdown = wrapper.find("[data-preview-markdown]");
     expect(markdown.exists()).toBe(true);
+    expect(markdown.classes()).toContain("files-markdown");
+    expect(markdown.classes()).not.toContain("chat-markdown");
     expect(markdown.find("h1").text()).toBe("指南");
     expect(markdown.find("#next").exists()).toBe(true);
     expect(markdown.html()).toContain("<strong>加粗</strong>");

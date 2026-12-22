@@ -1931,81 +1931,6 @@ body.avatars-mark .avatar.has-img svg {
   background: var(--surface);
 }
 
-.chat-markdown > :first-child {
-  margin-top: 0;
-}
-
-.chat-markdown > :last-child {
-  margin-bottom: 0;
-}
-
-.chat-markdown p {
-  margin: 0 0 0.65em;
-}
-
-.chat-markdown h1,
-.chat-markdown h2,
-.chat-markdown h3,
-.chat-markdown h4 {
-  margin: 0.8em 0 0.4em;
-  font-size: 1em;
-  font-weight: 600;
-}
-
-.chat-markdown ul,
-.chat-markdown ol {
-  margin: 0.5em 0;
-  padding-left: 1.4em;
-}
-
-.chat-markdown blockquote {
-  margin: 0.6em 0;
-  padding-left: 10px;
-  border-left: 3px solid var(--line-2);
-  color: var(--ink-2);
-}
-
-.chat-markdown pre {
-  margin: 0.75em 0;
-  padding: 10px 12px;
-  overflow-x: auto;
-  border: 1px solid var(--line);
-  border-radius: 0;
-  background: var(--surface-2);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.5;
-  white-space: pre;
-}
-
-.chat-bubble-user .chat-markdown pre {
-  border-color: rgba(255, 255, 255, 0.18);
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.chat-markdown code {
-  font-family: var(--font-mono);
-  font-size: 0.9em;
-}
-
-.chat-markdown :not(pre) > code {
-  padding: 1px 4px;
-  border-radius: 0;
-  background: var(--surface-2);
-}
-
-.chat-bubble-user .chat-markdown :not(pre) > code {
-  background: rgba(255, 255, 255, 0.16);
-}
-
-.chat-markdown a {
-  color: var(--blue-fg);
-}
-
-.chat-bubble-user .chat-markdown a {
-  color: #dbeafe;
-}
-
 .chat-composer {
   display: flex;
   flex-shrink: 0;
@@ -3518,26 +3443,6 @@ kbd {
   color: #2a2833;
   line-height: 1.68;
   box-shadow: 0 12px 32px rgba(32, 30, 70, 0.08);
-}
-
-.chat-bubble-assistant .chat-markdown strong {
-  color: var(--ink);
-  font-weight: 650;
-}
-
-.chat-bubble-user .chat-markdown pre {
-  border-color: rgba(255, 255, 255, 0.18);
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.chat-markdown blockquote {
-  border-left-color: #c4a8ff;
-  color: var(--ink-2);
-}
-
-.chat-markdown :not(pre) > code {
-  border-radius: 0;
-  background: #f3f2f8;
 }
 
 .process-item {
@@ -5410,30 +5315,6 @@ kbd {
   box-shadow: var(--shadow-card);
 }
 
-.chat-bubble-assistant .chat-markdown strong {
-  color: var(--ink);
-  font-weight: 650;
-}
-
-.chat-bubble-user .chat-markdown pre {
-  border-color: rgba(255, 255, 255, 0.18);
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.chat-markdown blockquote {
-  border-left-color: var(--ink-4);
-  color: var(--ink-2);
-}
-
-.chat-markdown :not(pre) > code {
-  border-radius: 0;
-  background: var(--surface-soft);
-}
-
-.chat-bubble-user .chat-markdown :not(pre) > code {
-  background: rgba(255, 255, 255, 0.16);
-}
-
 .process-item {
   margin: 0;
   border: 0;
@@ -7021,22 +6902,6 @@ kbd {
   font-size: 12px;
 }
 
-.files-markdown {
-  align-self: flex-start;
-  width: 100%;
-  max-width: 860px;
-  margin: 0 auto;
-  color: var(--ink);
-  font-size: 14px;
-  line-height: 1.7;
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-
-.files-markdown img {
-  max-width: 100%;
-}
-
 .files-preview.is-html-preview {
   align-items: stretch;
   justify-content: stretch;
@@ -7791,4 +7656,431 @@ kbd {
   .direct-model-picker-value {
     max-width: 220px;
   }
+}
+
+/* Markdown typography */
+
+.chat-markdown,
+.files-markdown {
+  --md-font-size: 14px;
+  --md-line-height: 1.68;
+  --md-block-gap: 0.72em;
+  --md-heading-line-height: 1.3;
+  --md-heading-top: 1.05em;
+  --md-heading-bottom: 0.42em;
+  --md-h1-size: 1.42em;
+  --md-h2-size: 1.28em;
+  --md-h3-size: 1.14em;
+  --md-h4-size: 1em;
+  --md-h5-size: 0.92em;
+  --md-h6-size: 0.92em;
+  --md-h4-weight: 650;
+  --md-h5-weight: 600;
+  --md-h6-weight: 600;
+  --md-list-indent: 1.4em;
+  --md-list-item-gap: 0.25em;
+  --md-loose-paragraph-gap: 0.4em;
+  --md-subheading-color: var(--ink-2);
+  --md-marker-color: var(--ink-2);
+  --md-quote-border-color: var(--line-2);
+  --md-quote-text-color: var(--ink-2);
+  --md-rule-color: var(--line);
+  --md-rule-space: 1em;
+  --md-code-bg: var(--surface-2);
+  --md-code-header-bg: var(--surface-3);
+  --md-code-header-border: var(--line);
+  --md-code-text-color: inherit;
+  --md-code-muted-color: var(--ink-2);
+  --md-code-font-size: 12px;
+  --md-code-line-height: 1.55;
+  --md-inline-code-bg: var(--surface-2);
+  --md-inline-code-text-color: inherit;
+  --md-link-color: var(--blue-fg);
+  --md-link-hover-color: #164f75;
+  --md-focus-ring-color: var(--ink);
+  --md-table-header-bg: var(--surface-2);
+  --md-table-border-color: var(--line);
+  --md-table-row-border-color: var(--line);
+  --md-table-min-width: 100%;
+  --md-image-max-height: 320px;
+  color: inherit;
+  font-size: var(--md-font-size);
+  line-height: var(--md-line-height);
+}
+
+.files-markdown {
+  --md-font-size: 15px;
+  --md-line-height: 1.75;
+  --md-block-gap: 0.85em;
+  --md-heading-top: 1.35em;
+  --md-heading-bottom: 0.55em;
+  --md-h1-size: 1.75em;
+  --md-h2-size: 1.45em;
+  --md-h3-size: 1.25em;
+  --md-h4-size: 1.1em;
+  --md-h5-size: 1em;
+  --md-h6-size: 1em;
+  --md-list-indent: 1.5em;
+  --md-list-item-gap: 0.35em;
+  --md-loose-paragraph-gap: 0.5em;
+  --md-code-font-size: 13px;
+  align-self: flex-start;
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+  color: var(--ink);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+:is(.chat-markdown, .files-markdown) > :first-child {
+  margin-top: 0;
+}
+
+:is(.chat-markdown, .files-markdown) > :last-child {
+  margin-bottom: 0;
+}
+
+:is(.chat-markdown, .files-markdown) blockquote > :first-child,
+:is(.chat-markdown, .files-markdown) li > :first-child {
+  margin-top: 0;
+}
+
+:is(.chat-markdown, .files-markdown) blockquote > :last-child,
+:is(.chat-markdown, .files-markdown) li > :last-child {
+  margin-bottom: 0;
+}
+
+:is(.chat-markdown, .files-markdown) p {
+  margin: 0 0 var(--md-block-gap);
+}
+
+:is(.chat-markdown, .files-markdown) h1,
+:is(.chat-markdown, .files-markdown) h2,
+:is(.chat-markdown, .files-markdown) h3,
+:is(.chat-markdown, .files-markdown) h4,
+:is(.chat-markdown, .files-markdown) h5,
+:is(.chat-markdown, .files-markdown) h6 {
+  margin: var(--md-heading-top) 0 var(--md-heading-bottom);
+  line-height: var(--md-heading-line-height);
+  font-weight: 650;
+}
+
+:is(.chat-markdown, .files-markdown) h1 {
+  font-size: var(--md-h1-size);
+}
+
+:is(.chat-markdown, .files-markdown) h2 {
+  font-size: var(--md-h2-size);
+}
+
+:is(.chat-markdown, .files-markdown) h3 {
+  font-size: var(--md-h3-size);
+}
+
+:is(.chat-markdown, .files-markdown) h4 {
+  font-size: var(--md-h4-size);
+  font-weight: var(--md-h4-weight);
+}
+
+:is(.chat-markdown, .files-markdown) h5 {
+  font-size: var(--md-h5-size);
+  font-weight: var(--md-h5-weight);
+}
+
+:is(.chat-markdown, .files-markdown) h6 {
+  font-size: var(--md-h6-size);
+  font-weight: var(--md-h6-weight);
+}
+
+:is(.chat-markdown, .files-markdown) h5,
+:is(.chat-markdown, .files-markdown) h6 {
+  color: var(--md-subheading-color);
+}
+
+:is(.chat-markdown, .files-markdown) ul,
+:is(.chat-markdown, .files-markdown) ol {
+  margin: 0 0 var(--md-block-gap);
+  list-style-position: outside;
+}
+
+:is(.chat-markdown, .files-markdown) ul {
+  padding-left: var(--md-list-indent);
+  list-style-type: disc;
+}
+
+:is(.chat-markdown, .files-markdown) ul ul {
+  list-style-type: circle;
+}
+
+:is(.chat-markdown, .files-markdown) ul ul ul {
+  list-style-type: square;
+}
+
+:is(.chat-markdown, .files-markdown) ul ul ul ul {
+  list-style-type: disc;
+}
+
+:is(.chat-markdown, .files-markdown) ol {
+  padding-left: var(--md-list-indent);
+  list-style-type: decimal;
+}
+
+:is(.chat-markdown, .files-markdown) li + li {
+  margin-top: var(--md-list-item-gap);
+}
+
+:is(.chat-markdown, .files-markdown) li > ul,
+:is(.chat-markdown, .files-markdown) li > ol {
+  margin-top: var(--md-list-item-gap);
+  margin-bottom: 0;
+}
+
+:is(.chat-markdown, .files-markdown) li > p {
+  margin: 0 0 var(--md-loose-paragraph-gap);
+}
+
+:is(.chat-markdown, .files-markdown) li > p:last-child {
+  margin-bottom: 0;
+}
+
+:is(.chat-markdown, .files-markdown) li::marker {
+  color: var(--md-marker-color);
+}
+
+:is(.chat-markdown, .files-markdown) blockquote {
+  margin: 0 0 var(--md-block-gap);
+  padding: 0 0 0 0.9em;
+  border-left: 3px solid var(--md-quote-border-color);
+  color: var(--md-quote-text-color);
+}
+
+:is(.chat-markdown, .files-markdown) blockquote blockquote {
+  margin-top: var(--md-loose-paragraph-gap);
+  padding-left: 0.8em;
+  border-left-color: var(--md-quote-border-color);
+}
+
+:is(.chat-markdown, .files-markdown) hr {
+  height: 1px;
+  margin: var(--md-rule-space) 0;
+  border: 0;
+  background: var(--md-rule-color);
+}
+
+:is(.chat-markdown, .files-markdown) strong {
+  font-weight: 650;
+}
+
+:is(.chat-markdown, .files-markdown) em {
+  font-style: italic;
+}
+
+:is(.chat-markdown, .files-markdown) s,
+:is(.chat-markdown, .files-markdown) del {
+  text-decoration: line-through;
+}
+
+:is(.chat-markdown, .files-markdown) code {
+  font-family: var(--font-mono);
+}
+
+:is(.chat-markdown, .files-markdown) :not(pre) > code {
+  padding: 1px 4px;
+  border-radius: 0;
+  background: var(--md-inline-code-bg);
+  color: var(--md-inline-code-text-color);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+:is(.chat-markdown, .files-markdown) a {
+  color: var(--md-link-color);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+  transition:
+    color 0.15s ease,
+    text-decoration-thickness 0.15s ease;
+}
+
+:is(.chat-markdown, .files-markdown) a:hover {
+  color: var(--md-link-hover-color);
+  text-decoration-thickness: 2px;
+}
+
+:is(.chat-markdown, .files-markdown) a:focus-visible {
+  outline: 2px solid var(--md-focus-ring-color);
+  outline-offset: 2px;
+}
+
+:is(.chat-markdown, .files-markdown) pre {
+  margin: 0 0 var(--md-block-gap);
+  padding: 10px 12px;
+  overflow-x: auto;
+  border: 0;
+  border-radius: 0;
+  background: var(--md-code-bg);
+  color: var(--md-code-text-color);
+  font-family: var(--font-mono);
+  font-size: var(--md-code-font-size);
+  line-height: var(--md-code-line-height);
+  white-space: pre;
+  tab-size: 2;
+}
+
+:is(.chat-markdown, .files-markdown) pre code {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+}
+
+:is(.chat-markdown, .files-markdown) .md-code-block {
+  margin: 0 0 var(--md-block-gap);
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: var(--md-code-bg);
+  color: var(--md-code-text-color);
+}
+
+:is(.chat-markdown, .files-markdown) .md-code-block > pre {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+:is(.chat-markdown, .files-markdown) .md-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--md-code-header-border);
+  background: var(--md-code-header-bg);
+  color: var(--md-code-muted-color);
+}
+
+:is(.chat-markdown, .files-markdown) .md-code-lang {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--md-code-muted-color);
+}
+
+:is(.chat-markdown, .files-markdown) .md-copy-btn {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--md-code-muted-color);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+:is(.chat-markdown, .files-markdown) .md-copy-btn:hover {
+  background: var(--md-inline-code-bg);
+  color: var(--md-code-text-color);
+}
+
+:is(.chat-markdown, .files-markdown) .md-copy-btn:focus-visible {
+  outline: 2px solid var(--md-focus-ring-color);
+  outline-offset: 2px;
+}
+
+:is(.chat-markdown, .files-markdown) .md-table-scroll {
+  max-width: 100%;
+  margin: 0 0 var(--md-block-gap);
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+:is(.chat-markdown, .files-markdown) table {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: var(--md-table-min-width);
+  margin: 0 0 var(--md-block-gap);
+  overflow-x: auto;
+  border-collapse: collapse;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+:is(.chat-markdown, .files-markdown) .md-table-scroll > table {
+  display: table;
+  margin: 0;
+  overflow-x: visible;
+}
+
+:is(.chat-markdown, .files-markdown) th,
+:is(.chat-markdown, .files-markdown) td {
+  padding: 6px 10px;
+  border: 1px solid var(--md-table-border-color);
+  text-align: left;
+  vertical-align: top;
+}
+
+:is(.chat-markdown, .files-markdown) th {
+  background: var(--md-table-header-bg);
+  font-weight: 600;
+}
+
+:is(.chat-markdown, .files-markdown) tbody tr + tr td {
+  border-top: 1px solid var(--md-table-row-border-color);
+}
+
+:is(.chat-markdown, .files-markdown) img {
+  max-width: 100%;
+  max-height: var(--md-image-max-height);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 0;
+}
+
+:is(.chat-markdown, .files-markdown) :is(a:has(> img), .md-image-link) {
+  display: inline-block;
+  max-width: 100%;
+  color: inherit;
+  vertical-align: middle;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+:is(.chat-markdown, .files-markdown) :is(a:has(> img), .md-image-link):hover {
+  text-decoration: none;
+}
+
+:is(.chat-markdown, .files-markdown) :is(a:has(> img), .md-image-link):focus-visible {
+  outline: 2px solid var(--md-focus-ring-color);
+  outline-offset: 2px;
+}
+
+.chat-bubble-user .chat-markdown {
+  --md-subheading-color: rgba(246, 246, 244, 0.78);
+  --md-marker-color: rgba(246, 246, 244, 0.65);
+  --md-quote-border-color: rgba(255, 255, 255, 0.35);
+  --md-quote-text-color: rgba(246, 246, 244, 0.78);
+  --md-rule-color: rgba(255, 255, 255, 0.22);
+  --md-code-bg: rgba(255, 255, 255, 0.12);
+  --md-code-header-bg: rgba(255, 255, 255, 0.16);
+  --md-code-header-border: rgba(255, 255, 255, 0.14);
+  --md-code-text-color: #f6f6f4;
+  --md-code-muted-color: rgba(246, 246, 244, 0.68);
+  --md-inline-code-bg: rgba(255, 255, 255, 0.16);
+  --md-inline-code-text-color: #f6f6f4;
+  --md-link-color: #dbeafe;
+  --md-link-hover-color: #ffffff;
+  --md-focus-ring-color: #ffffff;
+  --md-table-header-bg: rgba(255, 255, 255, 0.12);
+  --md-table-border-color: rgba(255, 255, 255, 0.18);
+  --md-table-row-border-color: rgba(255, 255, 255, 0.18);
+  color: #f6f6f4;
 }

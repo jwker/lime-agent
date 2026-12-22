@@ -1037,7 +1037,7 @@ watch(
               markdownHtml !== null
             "
             ref="markdownContainer"
-            class="files-markdown chat-markdown"
+            class="files-markdown"
             data-preview-markdown
             @click="handleMarkdownClick"
             v-html="markdownHtml"
