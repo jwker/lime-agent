@@ -7696,3 +7696,99 @@ kbd {
     padding: 2px 16px 16px;
   }
 }
+
+/* ---------- 直连模型选择栏 ---------- */
+
+.direct-model-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 24px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.direct-model-picker {
+  min-width: 0;
+}
+
+.direct-model-picker-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.direct-model-picker-trigger:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.direct-model-picker-trigger:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.direct-model-picker-label {
+  color: var(--ink-3);
+  font-size: 11px;
+}
+
+.direct-model-picker-value {
+  overflow: hidden;
+  max-width: 340px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.direct-model-picker-caret {
+  color: var(--ink-3);
+  font-size: 10px;
+}
+
+.direct-model-picker-trigger:focus-visible,
+.direct-model-picker-dialog .model-picker-option:focus-visible,
+.direct-model-picker-dialog input:focus-visible,
+.direct-model-picker-dialog button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.direct-model-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.direct-model-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--red-fg);
+  font-size: 12px;
+}
+
+.direct-model-warning {
+  color: var(--red-fg);
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .direct-model-bar {
+    padding: 10px 14px;
+  }
+
+  .direct-model-picker-value {
+    max-width: 220px;
+  }
+}

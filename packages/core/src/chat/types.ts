@@ -37,6 +37,7 @@ export type ChatEvent =
       runId: string;
       sessionId: string;
       userItem: UserMessageItem;
+      model?: string;
     }
   | { type: "item_start"; item: DisplayItem }
   | { type: "item_delta"; itemId: string; delta: string }

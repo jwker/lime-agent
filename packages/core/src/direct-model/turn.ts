@@ -31,6 +31,7 @@ export interface DirectTurnHandleInput {
   sanitizeOptions: SanitizeChatErrorOptions;
   now: () => Date;
   notify: (event: ChatEvent) => void;
+  onModelSucceeded?: (reference: string) => Promise<void> | void;
 }
 
 type TurnOutcome = "completed" | "failed" | "cancelled";
@@ -161,6 +162,13 @@ export function createDirectTurnHandle(
       return;
     }
 
+    if (input.onModelSucceeded !== undefined) {
+      try {
+        await input.onModelSucceeded(input.model.reference);
+      } catch {
+        // 记录上次成功模型失败不阻止回合结束事件。
+      }
+    }
     await recordTurnEnd("completed");
     if (assistantStarted) {
       emit({ type: "item_end", item: assistantItem(finalText) });

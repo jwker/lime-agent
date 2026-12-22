@@ -42,6 +42,12 @@ const directSession = {
   agent: { id: "direct-model", name: "直连模型", icon: "💬" },
 };
 
+const modelOutput = [
+  "provider    model                  context  max-out  thinking  images",
+  "anthropic   claude-sonnet-5        1M       128K     yes       yes",
+  "openai      gpt-5.1                400K     128K     yes       no",
+].join("\n");
+
 const encoder = new TextEncoder();
 
 function streamEvent(event: Record<string, unknown>): string {
@@ -159,6 +165,8 @@ describe("直连模型：首页与会话列表", () => {
         jsonResponse({ sessions: [directSession] }),
       "GET /api/agents": () =>
         jsonResponse({ agents: [directSummary, writerSummary] }),
+      "GET /api/agents/direct-model/chat/defaults": () =>
+        jsonResponse({ model: "anthropic/claude-sonnet-5" }),
     });
     const { wrapper, router } = await mountApp("/");
     await wrapper.find("[data-new-session]").trigger("click");
@@ -225,6 +233,8 @@ describe("直连模型：Agent 管理与路由", () => {
   ])("访问 %s 重定向到直连对话且不请求编辑/详情配置", async (path) => {
     const fetchMock = mockFetch({
       "GET /api/chat/sessions": () => jsonResponse({ sessions: [] }),
+      "GET /api/agents/direct-model/chat/defaults": () =>
+        jsonResponse({ model: "anthropic/claude-sonnet-5" }),
     });
     const { wrapper, router } = await mountApp(path);
 
@@ -272,6 +282,8 @@ describe("直连模型：对话页", () => {
             { type: "error", id: "e1", message: "一次错误" },
           ],
           running: false,
+          model: "anthropic/claude-sonnet-5",
+          modelAvailable: true,
         }),
       "PATCH /api/agents/direct-model/chat/sessions/d1": () =>
         jsonResponse({
@@ -335,6 +347,8 @@ describe("直连模型：对话页", () => {
     let stream: ReturnType<typeof sseResponse> | undefined;
     const fetchMock = mockFetch({
       "GET /api/chat/sessions": () => jsonResponse({ sessions: [] }),
+      "GET /api/agents/direct-model/chat/defaults": () =>
+        jsonResponse({ model: "anthropic/claude-sonnet-5" }),
       "POST /api/agents/direct-model/chat/messages": () => {
         stream = sseResponse();
         return stream.response;
@@ -427,7 +441,12 @@ describe("直连模型：对话页", () => {
       "GET /api/chat/sessions": () =>
         jsonResponse({ sessions: [directSession] }),
       "GET /api/agents/direct-model/chat/sessions/d1/messages": () =>
-        jsonResponse({ items: [], running: false }),
+        jsonResponse({
+          items: [],
+          running: false,
+          model: "anthropic/claude-sonnet-5",
+          modelAvailable: true,
+        }),
       "POST /api/agents/direct-model/chat/messages": () => {
         stream = sseResponse();
         return stream.response;
@@ -485,5 +504,565 @@ describe("直连模型：对话页", () => {
       sessionId: "d1",
       message: "请停止",
     });
+  });
+});
+
+function modelListResponse(): Response {
+  return jsonResponse({ ok: true, output: modelOutput });
+}
+
+function errorResponse(status: number, message: string, code = "ERROR"): Response {
+  return jsonResponse({ error: { code, message } }, status);
+}
+
+function currentModelText(wrapper: VueWrapper): string {
+  return wrapper.find("[data-current-model]").text();
+}
+
+async function openModelPicker(
+  wrapper: VueWrapper,
+): Promise<ReturnType<VueWrapper["find"]>> {
+  await wrapper.find("[data-model-picker-trigger]").trigger("click");
+  await flushPromises();
+  await nextTick();
+  return wrapper.find("[data-direct-model-search]");
+}
+
+describe("直连模型：模型选择与会话模型绑定", () => {
+  it("新会话默认模型加载中显示提示，默认模型加载成功后可用于发送", async () => {
+    let resolveDefaults!: (response: Response) => void;
+    const fetchMock = mockFetch({
+      "GET /api/chat/sessions": () => jsonResponse({ sessions: [] }),
+      "GET /api/agents/direct-model/chat/defaults": () =>
+        new Promise<Response>((resolve) => {
+          resolveDefaults = resolve;
+        }),
+    });
+    const { wrapper } = await mountApp("/agents/direct-model/chat");
+
+    expect(wrapper.find("[data-defaults-loading]").text()).toContain(
+      "正在加载默认模型",
+    );
+    expect(currentModelText(wrapper)).toBe("选择模型");
+    expect(
+      wrapper.find(".chat-composer textarea").attributes("disabled"),
+    ).toBeDefined();
+    expect(
+      fetchMock.mock.calls.some(
+        ([input]) =>
+          String(input) === "/api/agents/direct-model/chat/defaults",
+      ),
+    ).toBe(true);
+
+    resolveDefaults(jsonResponse({ model: "anthropic/claude-sonnet-5" }));
+    await flushPromises();
+    await nextTick();
+
+    expect(wrapper.find("[data-defaults-loading]").exists()).toBe(false);
+    expect(currentModelText(wrapper)).toBe("anthropic/claude-sonnet-5");
+    expect(
+      wrapper.find(".chat-composer textarea").attributes("disabled"),
+    ).toBeUndefined();
+  });
+
+  it("默认模型加载失败显示中文错误并可重试", async () => {
+    let calls = 0;
+    mockFetch({
+      "GET /api/chat/sessions": () => jsonResponse({ sessions: [] }),
+      "GET /api/agents/direct-model/chat/defaults": () => {
+        calls += 1;
+        return calls === 1
+          ? errorResponse(500, "读取默认模型失败。")
+          : jsonResponse({ model: "anthropic/claude-sonnet-5" });
+      },
+    });
+    const { wrapper } = await mountApp("/agents/direct-model/chat");
+
+    expect(wrapper.find("[data-defaults-error]").text()).toContain(
+      "读取默认模型失败。",
+    );
+    expect(
+      wrapper.find(".chat-composer textarea").attributes("disabled"),
+    ).toBeDefined();
+
+    await wrapper.find("[data-retry-defaults]").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[data-defaults-error]").exists()).toBe(false);
+    expect(currentModelText(wrapper)).toBe("anthropic/claude-sonnet-5");
+  });
+
+  it("没有默认模型时禁止发送并提示选择，手动选择后首次发送携带模型", async () => {
+    let stream: ReturnType<typeof sseResponse> | undefined;
+    const fetchMock = mockFetch({
+      "GET /api/chat/sessions": () => jsonResponse({ sessions: [] }),
+      "GET /api/agents/direct-model/chat/defaults": () => jsonResponse({}),
+      "GET /api/models": () => modelListResponse(),
+      "POST /api/agents/direct-model/chat/messages": () => {
+        stream = sseResponse();
+        return stream.response;
+      },
+    });
+    const { wrapper, router } = await mountApp("/agents/direct-model/chat");
+
+    expect(wrapper.find("[data-model-required]").text()).toContain(
+      "请选择模型后再发送。",
+    );
+    expect(
+      wrapper.find(".chat-composer textarea").attributes("disabled"),
+    ).toBeDefined();
+
+    await openModelPicker(wrapper);
+    await wrapper
+      .find('[data-model-option="openai/gpt-5.1"]')
+      .trigger("click");
+    await flushPromises();
+
+    expect(currentModelText(wrapper)).toBe("openai/gpt-5.1");
+    expect(wrapper.find("[data-model-required]").exists()).toBe(false);
+    expect(
+      fetchMock.mock.calls.some(
+        ([input, init]) =>
+          String(input).includes("/model") &&
+          (init as RequestInit | undefined)?.method === "PUT",
+      ),
+    ).toBe(false);
+
+    await wrapper.find(".chat-composer textarea").setValue("你好");
+    await wrapper.find("[data-send-message]").trigger("click");
+    await flushPromises();
+
+    const postCall = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        String(input) === "/api/agents/direct-model/chat/messages" &&
+        (init as RequestInit | undefined)?.method === "POST",
+    );
+    expect(JSON.parse(String((postCall![1] as RequestInit).body))).toEqual({
+      message: "你好",
+      model: "openai/gpt-5.1",
+    });
+
+    stream!.enqueue({
+      type: "turn_start",
+      runId: "r1",
+      sessionId: "d-new",
+      userItem: {
+        type: "user_message",
+        id: "r1:user",
+        text: "你好",
+        createdAt: "2026-12-20T10:00:00",
+      },
+    });
+    await flushPromises();
+    await nextTick();
+    expect(router.currentRoute.value.path).toBe(
+      "/agents/direct-model/chat/d-new",
+    );
+    expect(currentModelText(wrapper)).toBe("openai/gpt-5.1");
+  });
+
+  it("模型选择器可搜索、键盘选择并具备可访问语义与焦点返回", async () => {
+    mockFetch({
+      "GET /api/chat/sessions": () => jsonResponse({ sessions: [] }),
+      "GET /api/agents/direct-model/chat/defaults": () =>
+        jsonResponse({ model: "anthropic/claude-sonnet-5" }),
+      "GET /api/models": () => modelListResponse(),
+    });
+    const { wrapper } = await mountApp("/agents/direct-model/chat");
+
+    const trigger = wrapper.find("[data-model-picker-trigger]");
+    expect(trigger.attributes("aria-haspopup")).toBe("dialog");
+    expect(trigger.attributes("aria-controls")).toBe(
+      "direct-model-picker-dialog",
+    );
+    expect(trigger.attributes("aria-expanded")).toBe("false");
+    expect(trigger.attributes("aria-label")).toBe(
+      "当前模型：anthropic/claude-sonnet-5，点击选择模型",
+    );
+
+    const search = await openModelPicker(wrapper);
+    expect(trigger.attributes("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(search.element);
+
+    const dialog = wrapper.find("[data-direct-model-picker]");
+    expect(dialog.attributes("role")).toBe("dialog");
+    expect(dialog.attributes("aria-modal")).toBe("true");
+    expect(dialog.attributes("aria-labelledby")).toBe(
+      "direct-model-picker-title",
+    );
+    expect(search.attributes("aria-label")).toBe("搜索模型或 Provider");
+    const listbox = wrapper.find('[role="listbox"]');
+    expect(listbox.attributes("aria-label")).toBe("模型列表");
+    const selected = wrapper.find('[data-model-option="anthropic/claude-sonnet-5"]');
+    expect(selected.attributes("role")).toBe("option");
+    expect(selected.attributes("aria-selected")).toBe("true");
+
+    await search.setValue("openai");
+    await nextTick();
+    expect(
+      wrapper.find('[data-model-option="anthropic/claude-sonnet-5"]').exists(),
+    ).toBe(false);
+    expect(
+      wrapper.findAll("[data-model-option]").map((item) =>
+        item.attributes("data-model-option"),
+      ),
+    ).toEqual(["openai/gpt-5.1"]);
+
+    await search.trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    await nextTick();
+
+    expect(currentModelText(wrapper)).toBe("openai/gpt-5.1");
+    expect(wrapper.find("[data-direct-model-picker]").exists()).toBe(false);
+    expect(document.activeElement).toBe(trigger.element);
+
+    const reopened = await openModelPicker(wrapper);
+    expect(wrapper.findAll("[data-model-option]")).toHaveLength(2);
+    await reopened.trigger("keydown", { key: "ArrowDown" });
+    await nextTick();
+    expect(reopened.attributes("aria-activedescendant")).toBe(
+      "direct-model-picker-option-1",
+    );
+    await reopened.trigger("keydown", { key: "Escape" });
+    await nextTick();
+    await nextTick();
+    expect(wrapper.find("[data-direct-model-picker]").exists()).toBe(false);
+    expect(document.activeElement).toBe(trigger.element);
+  });
+
+  it("模型列表加载失败显示错误并支持重试，无匹配时显示空状态", async () => {
+    let modelCalls = 0;
+    mockFetch({
+      "GET /api/chat/sessions": () => jsonResponse({ sessions: [] }),
+      "GET /api/agents/direct-model/chat/defaults": () =>
+        jsonResponse({ model: "anthropic/claude-sonnet-5" }),
+      "GET /api/models": () => {
+        modelCalls += 1;
+        return modelCalls === 1
+          ? errorResponse(500, "模型列表加载失败。")
+          : modelListResponse();
+      },
+    });
+    const { wrapper } = await mountApp("/agents/direct-model/chat");
+    const search = await openModelPicker(wrapper);
+
+    expect(wrapper.find("[data-model-list-error]").text()).toContain(
+      "模型列表加载失败。",
+    );
+    await wrapper.find("[data-retry-models]").trigger("click");
+    await flushPromises();
+    await nextTick();
+    expect(wrapper.find("[data-model-list-error]").exists()).toBe(false);
+    expect(wrapper.findAll("[data-model-option]")).toHaveLength(2);
+
+    await search.setValue("不存在的模型");
+    await nextTick();
+    expect(wrapper.text()).toContain("没有匹配的模型。");
+    expect(wrapper.findAll("[data-model-option]")).toHaveLength(0);
+  });
+
+  it("已有会话显示保存模型，切换调用更新接口并持久化后发送不重复携带模型", async () => {
+    const fetchMock = mockFetch({
+      "GET /api/chat/sessions": () =>
+        jsonResponse({ sessions: [directSession] }),
+      "GET /api/agents/direct-model/chat/sessions/d1/messages": () =>
+        jsonResponse({
+          items: [],
+          running: false,
+          model: "anthropic/claude-sonnet-5",
+          modelAvailable: true,
+        }),
+      "GET /api/models": () => modelListResponse(),
+      "PUT /api/agents/direct-model/chat/sessions/d1/model": (
+        _url,
+        _method,
+        init,
+      ) => {
+        const body = JSON.parse(String(init?.body));
+        return jsonResponse({ model: body.model, modelAvailable: true });
+      },
+      "POST /api/agents/direct-model/chat/messages": () => sseResponse().response,
+    });
+    const { wrapper, router } = await mountApp("/agents/direct-model/chat/d1");
+    expect(currentModelText(wrapper)).toBe("anthropic/claude-sonnet-5");
+
+    await openModelPicker(wrapper);
+    await wrapper.find('[data-model-option="openai/gpt-5.1"]').trigger("click");
+    await flushPromises();
+    await nextTick();
+
+    const putCall = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        String(input) ===
+          "/api/agents/direct-model/chat/sessions/d1/model" &&
+        (init as RequestInit | undefined)?.method === "PUT",
+    );
+    expect(JSON.parse(String((putCall![1] as RequestInit).body))).toEqual({
+      model: "openai/gpt-5.1",
+    });
+    expect(currentModelText(wrapper)).toBe("openai/gpt-5.1");
+    expect(router.currentRoute.value.path).toBe(
+      "/agents/direct-model/chat/d1",
+    );
+
+    await wrapper.find(".chat-composer textarea").setValue("继续");
+    await wrapper.find("[data-send-message]").trigger("click");
+    await flushPromises();
+    const postCall = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        String(input) === "/api/agents/direct-model/chat/messages" &&
+        (init as RequestInit | undefined)?.method === "POST",
+    );
+    expect(JSON.parse(String((postCall![1] as RequestInit).body))).toEqual({
+      sessionId: "d1",
+      message: "继续",
+    });
+  });
+
+  it("已有会话模型不可用时保留历史、禁用发送并提示，重新选择后恢复同一会话发送", async () => {
+    let stream: ReturnType<typeof sseResponse> | undefined;
+    const fetchMock = mockFetch({
+      "GET /api/chat/sessions": () =>
+        jsonResponse({ sessions: [directSession] }),
+      "GET /api/agents/direct-model/chat/sessions/d1/messages": () =>
+        jsonResponse({
+          items: [
+            {
+              type: "user_message",
+              id: "u1",
+              text: "旧问题",
+              createdAt: "2026-12-20T10:00:00",
+            },
+            {
+              type: "assistant_message",
+              id: "a1",
+              text: "旧回答",
+            },
+          ],
+          running: false,
+          model: "anthropic/claude-sonnet-5",
+          modelAvailable: false,
+        }),
+      "GET /api/models": () => modelListResponse(),
+      "PUT /api/agents/direct-model/chat/sessions/d1/model": () =>
+        jsonResponse({ model: "openai/gpt-5.1", modelAvailable: true }),
+      "POST /api/agents/direct-model/chat/messages": () => {
+        stream = sseResponse();
+        return stream.response;
+      },
+    });
+    const { wrapper, router } = await mountApp("/agents/direct-model/chat/d1");
+
+    expect(wrapper.find('[data-item-type="user_message"]').text()).toContain(
+      "旧问题",
+    );
+    expect(wrapper.find('[data-item-type="assistant_message"]').text()).toContain(
+      "旧回答",
+    );
+    expect(wrapper.find("[data-model-unavailable]").text()).toContain(
+      "当前模型不可用，请重新选择模型。",
+    );
+    expect(currentModelText(wrapper)).toBe("anthropic/claude-sonnet-5");
+    expect(
+      wrapper.find(".chat-composer textarea").attributes("disabled"),
+    ).toBeDefined();
+
+    await openModelPicker(wrapper);
+    await wrapper.find('[data-model-option="openai/gpt-5.1"]').trigger("click");
+    await flushPromises();
+    await nextTick();
+
+    expect(wrapper.find("[data-model-unavailable]").exists()).toBe(false);
+    expect(currentModelText(wrapper)).toBe("openai/gpt-5.1");
+    expect(
+      wrapper.find(".chat-composer textarea").attributes("disabled"),
+    ).toBeUndefined();
+    expect(router.currentRoute.value.path).toBe(
+      "/agents/direct-model/chat/d1",
+    );
+
+    await wrapper.find(".chat-composer textarea").setValue("新问题");
+    await wrapper.find("[data-send-message]").trigger("click");
+    await flushPromises();
+    const postCall = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        String(input) === "/api/agents/direct-model/chat/messages" &&
+        (init as RequestInit | undefined)?.method === "POST",
+    );
+    expect(JSON.parse(String((postCall![1] as RequestInit).body))).toEqual({
+      sessionId: "d1",
+      message: "新问题",
+    });
+    stream!.close();
+  });
+
+  it("新会话发送后以 turn_start 返回的实际模型为准，并在等待期间禁用选择器", async () => {
+    let stream: ReturnType<typeof sseResponse> | undefined;
+    mockFetch({
+      "GET /api/chat/sessions": () => jsonResponse({ sessions: [] }),
+      "GET /api/agents/direct-model/chat/defaults": () =>
+        jsonResponse({ model: "anthropic/claude-sonnet-5" }),
+      "POST /api/agents/direct-model/chat/messages": () => {
+        stream = sseResponse();
+        return stream.response;
+      },
+    });
+    const { wrapper, router } = await mountApp("/agents/direct-model/chat");
+    expect(currentModelText(wrapper)).toBe("anthropic/claude-sonnet-5");
+
+    await wrapper.find(".chat-composer textarea").setValue("你好");
+    await wrapper.find("[data-send-message]").trigger("click");
+    await flushPromises();
+
+    const trigger = wrapper.find("[data-model-picker-trigger]");
+    expect(trigger.attributes("disabled")).toBeDefined();
+
+    stream!.enqueue({
+      type: "turn_start",
+      runId: "r1",
+      sessionId: "d-actual",
+      model: "openai/gpt-5.1",
+      userItem: {
+        type: "user_message",
+        id: "r1:user",
+        text: "你好",
+        createdAt: "2026-12-20T10:00:00",
+      },
+    });
+    await flushPromises();
+    await nextTick();
+
+    expect(router.currentRoute.value.path).toBe(
+      "/agents/direct-model/chat/d-actual",
+    );
+    expect(currentModelText(wrapper)).toBe("openai/gpt-5.1");
+    expect(wrapper.find("[data-model-unavailable]").exists()).toBe(false);
+    stream!.enqueue({
+      type: "turn_end",
+      runId: "r1",
+      status: "completed",
+    });
+    stream!.close();
+    await flushPromises();
+    await nextTick();
+    expect(
+      wrapper.find(".chat-composer textarea").attributes("disabled"),
+    ).toBeUndefined();
+  });
+
+  it("迟到的会话历史响应不会覆盖用户刚保存的模型选择", async () => {
+    let resolveHistory!: (response: Response) => void;
+    mockFetch({
+      "GET /api/chat/sessions": () =>
+        jsonResponse({ sessions: [directSession] }),
+      "GET /api/agents/direct-model/chat/sessions/d1/messages": () =>
+        new Promise<Response>((resolve) => {
+          resolveHistory = resolve;
+        }),
+      "GET /api/models": () => modelListResponse(),
+      "PUT /api/agents/direct-model/chat/sessions/d1/model": () =>
+        jsonResponse({ model: "openai/gpt-5.1", modelAvailable: true }),
+    });
+    const { wrapper } = await mountApp("/agents/direct-model/chat/d1");
+    expect(wrapper.text()).toContain("正在加载历史");
+
+    await openModelPicker(wrapper);
+    await wrapper.find('[data-model-option="openai/gpt-5.1"]').trigger("click");
+    await flushPromises();
+    await nextTick();
+    expect(currentModelText(wrapper)).toBe("openai/gpt-5.1");
+
+    resolveHistory(
+      jsonResponse({
+        items: [
+          {
+            type: "assistant_message",
+            id: "a1",
+            text: "旧回答",
+          },
+        ],
+        running: false,
+        model: "anthropic/claude-sonnet-5",
+        modelAvailable: false,
+      }),
+    );
+    await flushPromises();
+    await nextTick();
+
+    expect(wrapper.text()).toContain("旧回答");
+    expect(currentModelText(wrapper)).toBe("openai/gpt-5.1");
+    expect(wrapper.find("[data-model-unavailable]").exists()).toBe(false);
+    expect(
+      wrapper.find(".chat-composer textarea").attributes("disabled"),
+    ).toBeUndefined();
+  });
+
+  it("已有会话切换模型保存完成后恢复选择器焦点", async () => {
+    let resolvePut!: (response: Response) => void;
+    mockFetch({
+      "GET /api/chat/sessions": () =>
+        jsonResponse({ sessions: [directSession] }),
+      "GET /api/agents/direct-model/chat/sessions/d1/messages": () =>
+        jsonResponse({
+          items: [],
+          running: false,
+          model: "anthropic/claude-sonnet-5",
+          modelAvailable: true,
+        }),
+      "GET /api/models": () => modelListResponse(),
+      "PUT /api/agents/direct-model/chat/sessions/d1/model": () =>
+        new Promise<Response>((resolve) => {
+          resolvePut = resolve;
+        }),
+    });
+    const { wrapper } = await mountApp("/agents/direct-model/chat/d1");
+    const trigger = wrapper.find("[data-model-picker-trigger]");
+    await openModelPicker(wrapper);
+    await wrapper.find('[data-model-option="openai/gpt-5.1"]').trigger("click");
+    await flushPromises();
+    await nextTick();
+
+    expect(trigger.attributes("disabled")).toBeDefined();
+    expect(wrapper.find("[data-direct-model-picker]").exists()).toBe(false);
+
+    resolvePut(jsonResponse({ model: "openai/gpt-5.1", modelAvailable: true }));
+    await flushPromises();
+    await nextTick();
+    await nextTick();
+
+    expect(trigger.attributes("disabled")).toBeUndefined();
+    expect(document.activeElement).toBe(trigger.element);
+  });
+
+  it("已有会话切换模型失败时显示中文错误并保留原模型", async () => {
+    mockFetch({
+      "GET /api/chat/sessions": () =>
+        jsonResponse({ sessions: [directSession] }),
+      "GET /api/agents/direct-model/chat/sessions/d1/messages": () =>
+        jsonResponse({
+          items: [],
+          running: false,
+          model: "anthropic/claude-sonnet-5",
+          modelAvailable: true,
+        }),
+      "GET /api/models": () => modelListResponse(),
+      "PUT /api/agents/direct-model/chat/sessions/d1/model": () =>
+        errorResponse(
+          400,
+          "模型凭证不可用。",
+          "MODEL_CREDENTIALS_MISSING",
+        ),
+    });
+    const { wrapper } = await mountApp("/agents/direct-model/chat/d1");
+
+    await openModelPicker(wrapper);
+    await wrapper.find('[data-model-option="openai/gpt-5.1"]').trigger("click");
+    await flushPromises();
+    await nextTick();
+
+    expect(wrapper.find("[data-model-action-error]").text()).toContain(
+      "模型凭证不可用。",
+    );
+    expect(currentModelText(wrapper)).toBe("anthropic/claude-sonnet-5");
   });
 });

@@ -5,15 +5,20 @@ import {
   isDirectModelAgentId,
 } from "../builtin-agents.js";
 import {
+  appendDirectModelSelection,
   createDirectSessionFile,
   directSessionFilePath,
   ensureDirectModelDirs,
   listDirectSessions,
   readDirectCompletedMessages,
+  readDirectSessionModel,
+  readLastDirectModel,
+  writeLastDirectModel,
 } from "../direct-model/store.js";
 import {
   PiDirectModelRuntime,
   type DirectModelContextMessage,
+  type DirectModelDescriptor,
   type DirectModelRuntime,
 } from "../direct-model/runtime.js";
 import { createDirectTurnHandle } from "../direct-model/turn.js";
@@ -50,6 +55,21 @@ export interface StartChatTurnInput {
   agentId: string;
   sessionId?: string;
   message: string;
+  model?: string;
+}
+
+export interface DirectModelDefaults {
+  model?: string;
+}
+
+export interface DirectModelSessionState {
+  model?: string;
+  modelAvailable: boolean;
+}
+
+export interface DirectModelUpdateResult {
+  model: string;
+  modelAvailable: boolean;
 }
 
 export interface ChatTurn {
@@ -129,6 +149,83 @@ export class ChatService {
     }
     await turn.done;
     return true;
+  }
+
+  async getDirectModelDefaults(): Promise<DirectModelDefaults> {
+    const resolved = await this.findDefaultDirectModel();
+    return resolved === undefined ? {} : { model: resolved.reference };
+  }
+
+  async getDirectSessionModelState(
+    sessionId: string,
+  ): Promise<DirectModelSessionState> {
+    validateSessionId(sessionId);
+    const sessions = await listDirectSessions(this.ctx);
+    const session = findChatSession(sessions, sessionId);
+    const model = await readDirectSessionModel(session.path);
+    if (model === undefined) {
+      return { modelAvailable: false };
+    }
+    return {
+      model,
+      modelAvailable: await this.isDirectModelAvailable(model),
+    };
+  }
+
+  async updateDirectSessionModel(
+    sessionId: string,
+    model: string,
+  ): Promise<DirectModelUpdateResult> {
+    validateSessionId(sessionId);
+    const sessions = await listDirectSessions(this.ctx);
+    const session = findChatSession(sessions, sessionId);
+    const descriptor = await this.resolveDirectModel(model);
+    await appendDirectModelSelection(session.path, descriptor.reference);
+    return { model: descriptor.reference, modelAvailable: true };
+  }
+
+  private async resolveDirectModel(
+    reference: string,
+  ): Promise<DirectModelDescriptor> {
+    const env = this.env ?? process.env;
+    const userConfigDir = this.userConfigDir ?? resolveUserPiDir(env);
+    return this.directModelRuntime.resolveModel(reference, {
+      env,
+      userConfigDir,
+    });
+  }
+
+  private async isDirectModelAvailable(reference: string): Promise<boolean> {
+    try {
+      await this.resolveDirectModel(reference);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async findDefaultDirectModel(): Promise<
+    { reference: string; model: DirectModelDescriptor } | undefined
+  > {
+    const env = this.env ?? process.env;
+    const candidates: string[] = [];
+    const lastModel = await readLastDirectModel(this.ctx);
+    if (lastModel !== undefined) {
+      candidates.push(lastModel);
+    }
+    const systemDefault = resolveDefaultModel(env);
+    if (systemDefault !== undefined && !candidates.includes(systemDefault)) {
+      candidates.push(systemDefault);
+    }
+    for (const reference of candidates) {
+      try {
+        const model = await this.resolveDirectModel(reference);
+        return { reference, model };
+      } catch {
+        // 当前不可用的候选模型继续尝试下一个默认来源。
+      }
+    }
+    return undefined;
   }
 
   async close(): Promise<void> {
@@ -392,22 +489,32 @@ export class ChatService {
       this.ensureOpen();
 
       let sessionPath: string | undefined;
+      let savedModel: string | undefined;
       if (sessionId !== undefined) {
         const sessions = await listDirectSessions(this.ctx);
         sessionPath = findChatSession(sessions, sessionId).path;
+        savedModel = await readDirectSessionModel(sessionPath);
       }
 
-      const defaultModel = resolveDefaultModel(env);
-      if (defaultModel === undefined) {
-        throw new LimeError("未配置默认模型，无法开始直连对话。", {
-          code: "DIRECT_MODEL_NOT_CONFIGURED",
-          hint: "设置 LIME_DEFAULT_MODEL，或在 pi 的 settings.json 中配置 defaultProvider 和 defaultModel。",
-        });
+      let modelReference: string;
+      let model: DirectModelDescriptor;
+      if (input.model !== undefined) {
+        modelReference = input.model;
+        model = await this.resolveDirectModel(modelReference);
+      } else if (savedModel !== undefined) {
+        modelReference = savedModel;
+        model = await this.resolveDirectModel(modelReference);
+      } else {
+        const resolved = await this.findDefaultDirectModel();
+        if (resolved === undefined) {
+          throw new LimeError("未配置默认模型，无法开始直连对话。", {
+            code: "DIRECT_MODEL_NOT_CONFIGURED",
+            hint: "请先在直连对话中选择可用模型，或设置 LIME_DEFAULT_MODEL、在 pi 的 settings.json 中配置 defaultProvider 和 defaultModel。",
+          });
+        }
+        modelReference = resolved.reference;
+        model = resolved.model;
       }
-      const model = await this.directModelRuntime.resolveModel(defaultModel, {
-        env,
-        userConfigDir,
-      });
       this.ensureOpen();
 
       await ensureDirectModelDirs(this.ctx);
@@ -424,6 +531,11 @@ export class ChatService {
         sessionPath = directSessionFilePath(this.ctx, sessionId);
         await createDirectSessionFile(this.ctx, sessionId, this.now());
         createdSessionPath = sessionPath;
+      }
+      this.ensureOpen();
+
+      if (input.model !== undefined || savedModel === undefined) {
+        await appendDirectModelSelection(sessionPath, modelReference);
       }
       this.ensureOpen();
 
@@ -464,6 +576,7 @@ export class ChatService {
         agentId: input.agentId,
         sessionId: currentSessionId,
         sessionPath,
+        model: modelReference,
         logger: currentLogger,
         userItem,
         sanitizeOptions,
@@ -492,6 +605,9 @@ export class ChatService {
         now: this.now,
         notify: (event) => {
           currentTurn.onDriverEvent(event);
+        },
+        onModelSucceeded: async () => {
+          await writeLastDirectModel(this.ctx, modelReference);
         },
       });
       turn.setHandle(handle);
@@ -580,6 +696,7 @@ class TurnRecord implements ChatTurn {
 
   private readonly logger: RunLogger;
   private readonly userItem: UserMessageItem;
+  private readonly model?: string;
   private readonly sanitizeOptions: SanitizeChatErrorOptions;
   private readonly onFinished: () => void;
   private readonly published: ChatEvent[] = [];
@@ -598,6 +715,7 @@ class TurnRecord implements ChatTurn {
     agentId: string;
     sessionId: string;
     sessionPath?: string;
+    model?: string;
     logger: RunLogger;
     userItem: UserMessageItem;
     sanitizeOptions: SanitizeChatErrorOptions;
@@ -608,6 +726,9 @@ class TurnRecord implements ChatTurn {
     this.sessionId = input.sessionId;
     if (input.sessionPath !== undefined) {
       this.sessionPath = input.sessionPath;
+    }
+    if (input.model !== undefined) {
+      this.model = input.model;
     }
     this.logger = input.logger;
     this.userItem = input.userItem;
@@ -670,6 +791,7 @@ class TurnRecord implements ChatTurn {
       runId: this.runId,
       sessionId: this.sessionId,
       userItem: this.userItem,
+      ...(this.model === undefined ? {} : { model: this.model }),
     });
     const queued = this.incoming.splice(0);
     for (const event of queued) {

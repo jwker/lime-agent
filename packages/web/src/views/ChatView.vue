@@ -4,15 +4,23 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 import { apiRequest } from "../api/client.js";
 import { describeError, type ErrorDescription } from "../api/errors.js";
 import type { AgentConfig, AgentDetailResponse } from "../api/types.js";
-import type { ChatSessionSummary } from "../api/chat-types.js";
+import type {
+  ChatSessionSummary,
+  DirectModelDefaultsResponse,
+  DirectModelUpdateResponse,
+} from "../api/chat-types.js";
 import { agentFilesPath, isDirectModelAgentId } from "../lib/agent-paths.js";
 import AgentAvatar from "../components/AgentAvatar.vue";
 import ChatComposer from "../components/ChatComposer.vue";
 import ChatMessageList from "../components/ChatMessageList.vue";
 import ChatSessionSidebar from "../components/ChatSessionSidebar.vue";
+import DirectModelPicker from "../components/DirectModelPicker.vue";
 import MobileBackLink from "../components/MobileBackLink.vue";
 import NoticeWarn from "../components/NoticeWarn.vue";
-import { useChat } from "../composables/useChat.js";
+import {
+  useChat,
+  type SendMessageOptions,
+} from "../composables/useChat.js";
 
 const route = useRoute();
 const router = useRouter();
@@ -28,6 +36,15 @@ let pendingStreamSessionId: string | null = null;
 // 新会话在 turn_start 返回会话 id 前点击停止时，拿到 id 后立即执行取消。
 const pendingStop = ref(false);
 
+const newSessionModel = ref<string | null>(null);
+const newSessionModelManual = ref(false);
+const defaultsStatus = ref<"idle" | "loading" | "ready" | "error">("idle");
+const defaultsError = ref<ErrorDescription | null>(null);
+const modelActionError = ref<ErrorDescription | null>(null);
+const modelSaving = ref(false);
+let defaultsSeq = 0;
+let modelUpdateSeq = 0;
+
 const {
   sessions,
   sessionsStatus,
@@ -42,6 +59,9 @@ const {
   sending,
   stopping,
   currentSessionId,
+  sessionModel,
+  sessionModelAvailable,
+  setSessionModelState,
   retryableErrorIds,
   loadSessions,
   renameSession,
@@ -65,6 +85,17 @@ const sessionId = computed(() => {
 });
 const isNewSession = computed(() => sessionId.value === null);
 const isDirectModel = computed(() => isDirectModelAgentId(agentId.value));
+const currentDirectModel = computed(() =>
+  isNewSession.value && isDirectModel.value ? newSessionModel.value : sessionModel.value,
+);
+const directModelBlocked = computed(() => {
+  if (!isDirectModel.value) return false;
+  if (modelSaving.value) return true;
+  if (isNewSession.value) {
+    return newSessionModel.value === null;
+  }
+  return sessionModel.value === null || sessionModelAvailable.value !== true;
+});
 const visibleHistoryItems = computed(() =>
   isDirectModel.value
     ? historyItems.value.filter(
@@ -72,6 +103,75 @@ const visibleHistoryItems = computed(() =>
       )
     : historyItems.value,
 );
+
+
+function resetDirectModelState(): void {
+  defaultsSeq += 1;
+  modelUpdateSeq += 1;
+  defaultsStatus.value = "idle";
+  defaultsError.value = null;
+  newSessionModel.value = null;
+  newSessionModelManual.value = false;
+  modelActionError.value = null;
+  modelSaving.value = false;
+}
+
+async function loadDirectDefaults(): Promise<void> {
+  const seq = ++defaultsSeq;
+  defaultsStatus.value = "loading";
+  defaultsError.value = null;
+  newSessionModel.value = null;
+  try {
+    const response = await apiRequest<DirectModelDefaultsResponse>(
+      "/api/agents/direct-model/chat/defaults",
+    );
+    if (seq !== defaultsSeq) return;
+    if (!newSessionModelManual.value) {
+      newSessionModel.value =
+        typeof response.model === "string" && response.model.length > 0
+          ? response.model
+          : null;
+    }
+    defaultsStatus.value = "ready";
+  } catch (caught) {
+    if (seq !== defaultsSeq) return;
+    defaultsStatus.value = "error";
+    defaultsError.value = describeError(caught, "无法加载默认模型。");
+  }
+}
+
+async function handleModelSelect(model: string): Promise<void> {
+  modelActionError.value = null;
+  if (!isDirectModel.value) return;
+  if (isNewSession.value) {
+    if (sending.value || running.value) return;
+    newSessionModel.value = model;
+    newSessionModelManual.value = true;
+    return;
+  }
+  const sid = sessionId.value;
+  if (sid === null) return;
+  const seq = ++modelUpdateSeq;
+  modelSaving.value = true;
+  try {
+    const response = await apiRequest<DirectModelUpdateResponse>(
+      `/api/agents/direct-model/chat/sessions/${encodeURIComponent(sid)}/model`,
+      {
+        method: "PUT",
+        body: JSON.stringify({ model }),
+      },
+    );
+    if (seq !== modelUpdateSeq || sessionId.value !== sid) return;
+    setSessionModelState(response.model, response.modelAvailable === true);
+  } catch (caught) {
+    if (seq !== modelUpdateSeq || sessionId.value !== sid) return;
+    modelActionError.value = describeError(caught, "更新会话模型失败。");
+  } finally {
+    if (seq === modelUpdateSeq) {
+      modelSaving.value = false;
+    }
+  }
+}
 
 async function loadAgent(id: string): Promise<void> {
   const seq = ++agentSeq;
@@ -148,27 +248,46 @@ watch([currentSessionId, running], ([sid, isRunning]) => {
   }
 });
 
-function streamSessionHandler(id: string) {
-  return (nextSessionId: string): void => {
-    pendingStreamSessionId = nextSessionId;
-    void router.replace(
-      `/agents/${encodeURIComponent(id)}/chat/${encodeURIComponent(nextSessionId)}`,
-    );
+function directSendOptions(id: string): SendMessageOptions {
+  const isDirect = isDirectModelAgentId(id);
+  const fallbackModel = newSessionModel.value;
+  let eventModel: string | undefined;
+  const options: SendMessageOptions = {
+    onSession: (nextSessionId) => {
+      if (isDirect && eventModel === undefined && fallbackModel !== null) {
+        setSessionModelState(fallbackModel, true);
+      }
+      pendingStreamSessionId = nextSessionId;
+      void router.replace(
+        `/agents/${encodeURIComponent(id)}/chat/${encodeURIComponent(nextSessionId)}`,
+      );
+    },
   };
+  if (isDirect) {
+    options.onModel = (model) => {
+      eventModel = model;
+      setSessionModelState(model, true);
+    };
+  }
+  if (
+    isDirect &&
+    sessionId.value === null &&
+    newSessionModelManual.value &&
+    newSessionModel.value !== null
+  ) {
+    options.model = newSessionModel.value;
+  }
+  return options;
 }
 
 function handleSend(text: string): void {
   const id = agentId.value;
-  void sendMessage(id, sessionId.value, text, {
-    onSession: streamSessionHandler(id),
-  });
+  void sendMessage(id, sessionId.value, text, directSendOptions(id));
 }
 
 function handleRetryError(errorId: string): void {
   const id = agentId.value;
-  void retryFailedTurn(id, errorId, {
-    onSession: streamSessionHandler(id),
-  });
+  void retryFailedTurn(id, errorId, directSendOptions(id));
 }
 
 function onDocumentPointerDown(event: Event): void {
@@ -198,6 +317,10 @@ watch(
       void loadAgent(id);
     }
     closeAgentPanel();
+    resetDirectModelState();
+    if (isDirectModelAgentId(id) && sid === null) {
+      void loadDirectDefaults();
+    }
     void loadSessions();
     if (sid === null) {
       clearHistory();
@@ -265,6 +388,95 @@ onUnmounted(() => {
         </div>
 
         <template v-else>
+          <div
+            v-if="isDirectModel"
+            class="direct-model-bar"
+            data-direct-model-bar
+          >
+            <DirectModelPicker
+              :model="currentDirectModel"
+              :busy="modelSaving"
+              :disabled="isNewSession && (sending || running)"
+              @select="handleModelSelect"
+            />
+            <div class="direct-model-status">
+              <template v-if="isNewSession">
+                <span
+                  v-if="
+                    currentDirectModel === null &&
+                    defaultsStatus === 'loading'
+                  "
+                  class="hint"
+                  role="status"
+                  data-defaults-loading
+                >
+                  正在加载默认模型…
+                </span>
+                <div
+                  v-else-if="
+                    currentDirectModel === null &&
+                    defaultsStatus === 'error'
+                  "
+                  class="direct-model-error"
+                  role="alert"
+                  data-defaults-error
+                >
+                  <span>{{ defaultsError?.message ?? "无法加载默认模型。" }}</span>
+                  <button
+                    class="btn btn-sm"
+                    type="button"
+                    data-retry-defaults
+                    @click="loadDirectDefaults"
+                  >
+                    重试
+                  </button>
+                </div>
+                <span
+                  v-else-if="currentDirectModel === null"
+                  class="hint"
+                  role="status"
+                  data-model-required
+                >
+                  请选择模型后再发送。
+                </span>
+              </template>
+              <template v-else>
+                <span
+                  v-if="
+                    sessionModel !== null &&
+                    sessionModelAvailable !== true
+                  "
+                  class="direct-model-warning"
+                  role="alert"
+                  data-model-unavailable
+                >
+                  当前模型不可用，请重新选择模型。
+                </span>
+                <span
+                  v-else-if="
+                    sessionModel === null &&
+                    historyStatus === 'ready'
+                  "
+                  class="hint"
+                  role="status"
+                  data-model-required
+                >
+                  尚未选择模型，请选择模型后再发送。
+                </span>
+              </template>
+            </div>
+            <div
+              v-if="modelActionError"
+              class="direct-model-error"
+              role="alert"
+              data-model-action-error
+            >
+              <span>{{ modelActionError.message }}</span>
+              <span v-if="modelActionError.hint" class="page-hint">
+                {{ modelActionError.hint }}
+              </span>
+            </div>
+          </div>
           <div class="chat-message-region">
             <ChatMessageList
               :items="visibleHistoryItems"
@@ -356,7 +568,7 @@ onUnmounted(() => {
           </div>
 
           <ChatComposer
-            :disabled="sending || running"
+            :disabled="sending || running || directModelBlocked"
             :running="running"
             :stopping="stopping || pendingStop"
             @send="handleSend"

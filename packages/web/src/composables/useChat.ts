@@ -20,6 +20,8 @@ export const RUNNING_POLL_INTERVAL_MS = 1000;
 
 export interface SendMessageOptions {
   onSession?: (sessionId: string) => void;
+  onModel?: (model: string) => void;
+  model?: string;
 }
 
 function chatHistoryPath(agentId: string, sessionId: string): string {
@@ -76,6 +78,8 @@ export function useChat() {
   const sending = ref(false);
   const stopping = ref(false);
   const currentSessionId = ref<string | null>(null);
+  const sessionModel = ref<string | null>(null);
+  const sessionModelAvailable = ref<boolean | null>(null);
   const retryableErrorIds = ref<string[]>([]);
 
   let sessionsSeq = 0;
@@ -88,6 +92,7 @@ export function useChat() {
   let activeStreamView: number | null = null;
   let activeStreamController: AbortController | null = null;
   let streamToken = 0;
+  let modelRevision = 0;
   let renameRevision = 0;
   const retryTextById = new Map<string, string>();
   const sessionNameOverrides = new Map<
@@ -138,15 +143,38 @@ export function useChat() {
     }
   }
 
+  function applyHistoryModel(response: ChatHistoryResponse): void {
+    const model =
+      typeof response.model === "string" && response.model.length > 0
+        ? response.model
+        : null;
+    sessionModel.value = model;
+    sessionModelAvailable.value =
+      model === null ? null : response.modelAvailable === true;
+  }
+
+  function setSessionModelState(
+    model: string | null,
+    available: boolean | null,
+  ): void {
+    modelRevision += 1;
+    sessionModel.value = model;
+    sessionModelAvailable.value = model === null ? null : available;
+  }
+
   function applyHistoryReady(
     agentId: string,
     sessionId: string,
     response: ChatHistoryResponse,
+    expectedModelRevision: number,
   ): void {
     clearRetryableErrors();
     historyItems.value = response.items;
     nextCursor.value = response.nextCursor ?? null;
     running.value = response.running;
+    if (modelRevision === expectedModelRevision) {
+      applyHistoryModel(response);
+    }
     historyStatus.value = "ready";
     updateSessionRunning(agentId, sessionId, response.running);
   }
@@ -155,6 +183,7 @@ export function useChat() {
     agentId: string,
     sessionId: string,
     response: ChatHistoryResponse,
+    expectedModelRevision: number,
   ): void {
     stopRunningPoll();
     clearRetryableErrors();
@@ -169,6 +198,9 @@ export function useChat() {
     stopping.value = false;
     historyItems.value = response.items;
     nextCursor.value = response.nextCursor ?? null;
+    if (modelRevision === expectedModelRevision) {
+      applyHistoryModel(response);
+    }
     historyStatus.value = "ready";
     updateSessionRunning(agentId, sessionId, false);
   }
@@ -190,6 +222,7 @@ export function useChat() {
 
     const tick = async (): Promise<void> => {
       if (!isCurrent()) return;
+      const modelRevisionAtStart = modelRevision;
       try {
         const response = await apiRequest<ChatHistoryResponse>(
           chatHistoryPath(agentId, sessionId),
@@ -200,7 +233,12 @@ export function useChat() {
           schedule();
           return;
         }
-        applyFinishedHistory(agentId, sessionId, response);
+        applyFinishedHistory(
+          agentId,
+          sessionId,
+          response,
+          modelRevisionAtStart,
+        );
       } catch (caught) {
         if (!isCurrent()) return;
         if (isTerminalRequestError(caught)) {
@@ -315,13 +353,16 @@ export function useChat() {
     running.value = false;
     sending.value = false;
     stopping.value = false;
+    sessionModel.value = null;
+    sessionModelAvailable.value = null;
+    const modelRevisionAtStart = modelRevision;
     clearRetryableErrors();
     try {
       const response = await apiRequest<ChatHistoryResponse>(
         chatHistoryPath(agentId, sessionId),
       );
       if (seq !== historySeq) return;
-      applyHistoryReady(agentId, sessionId, response);
+      applyHistoryReady(agentId, sessionId, response, modelRevisionAtStart);
       if (response.running && activeStreamView !== viewSeq) {
         startRunningPoll(agentId, sessionId);
       }
@@ -388,6 +429,8 @@ export function useChat() {
     running.value = false;
     sending.value = false;
     stopping.value = false;
+    sessionModel.value = null;
+    sessionModelAvailable.value = null;
   }
 
   function upsertItem(item: DisplayItem): void {
@@ -465,6 +508,9 @@ export function useChat() {
         historyError.value = null;
         upsertItem(event.userItem);
         updateSessionRunning(context.agentId, event.sessionId, true);
+        if (event.model !== undefined) {
+          context.options.onModel?.(event.model);
+        }
         if (
           context.requestedSessionId === null ||
           context.requestedSessionId !== event.sessionId
@@ -535,6 +581,7 @@ export function useChat() {
     sessionId: string,
     streamView: number,
   ): Promise<void> {
+    const modelRevisionAtStart = modelRevision;
     let response: ChatHistoryResponse;
     try {
       response = await apiRequest<ChatHistoryResponse>(
@@ -563,7 +610,7 @@ export function useChat() {
       startRunningPoll(agentId, sessionId);
       return;
     }
-    applyFinishedHistory(agentId, sessionId, response);
+    applyFinishedHistory(agentId, sessionId, response, modelRevisionAtStart);
   }
 
   async function sendMessage(
@@ -604,6 +651,7 @@ export function useChat() {
         const { sawTurnEnd } = await streamChatMessage({
           agentId,
           ...(sessionId === null ? {} : { sessionId }),
+          ...(options.model === undefined ? {} : { model: options.model }),
           message,
           signal: controller.signal,
           onEvent: (event) => {
@@ -738,6 +786,9 @@ export function useChat() {
     sending,
     stopping,
     currentSessionId,
+    sessionModel,
+    sessionModelAvailable,
+    setSessionModelState,
     retryableErrorIds,
     loadSessions,
     renameSession,

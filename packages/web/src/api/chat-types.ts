@@ -55,6 +55,17 @@ export interface ChatHistoryResponse {
   items: DisplayItem[];
   nextCursor?: string;
   running: boolean;
+  model?: string;
+  modelAvailable?: boolean;
+}
+
+export interface DirectModelDefaultsResponse {
+  model?: string;
+}
+
+export interface DirectModelUpdateResponse {
+  model: string;
+  modelAvailable: boolean;
 }
 
 export type ChatLoadStatus = "idle" | "loading" | "ready" | "error";
@@ -68,6 +79,7 @@ export type ChatEvent =
       runId: string;
       sessionId: string;
       userItem: UserMessageItem;
+      model?: string;
     }
   | { type: "item_start"; item: DisplayItem }
   | { type: "item_delta"; itemId: string; delta: string }

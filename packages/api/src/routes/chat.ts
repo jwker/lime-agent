@@ -57,26 +57,53 @@ export function registerChatRoutes(
     return c.json({ sessions });
   });
 
+  app.get("/api/agents/direct-model/chat/defaults", async (c) => {
+    const defaults = await service.getDirectModelDefaults();
+    return c.json(defaults);
+  });
+
+  app.put(
+    "/api/agents/direct-model/chat/sessions/:sessionId/model",
+    async (c) => {
+      const body = await readJsonBody(c);
+      const model = parseUpdateModelBody(body);
+      const result = await service.updateDirectSessionModel(
+        c.req.param("sessionId"),
+        model,
+      );
+      return c.json(result);
+    },
+  );
+
   app.get("/api/agents/:id/chat/sessions/:sessionId/messages", async (c) => {
     const limit = parseHistoryLimit(c.req.query("limit"));
     const before = c.req.query("before");
     const agentId = c.req.param("id");
+    const sessionId = c.req.param("sessionId");
     const result = await readChatHistory({
       ctx,
       agentId,
-      sessionId: c.req.param("sessionId"),
+      sessionId,
       driver: isDirectModelAgentId(agentId) ? directDriver : driver,
       isRunning,
       ...(before === undefined ? {} : { before }),
       ...(limit === undefined ? {} : { limit }),
     });
-    return c.json({
+    const payload: Record<string, unknown> = {
       items: result.items,
       ...(result.nextCursor === undefined
         ? {}
         : { nextCursor: result.nextCursor }),
       running: result.running,
-    });
+    };
+    if (isDirectModelAgentId(agentId)) {
+      const modelState = await service.getDirectSessionModelState(sessionId);
+      if (modelState.model !== undefined) {
+        payload.model = modelState.model;
+      }
+      payload.modelAvailable = modelState.modelAvailable;
+    }
+    return c.json(payload);
   });
 
   app.patch("/api/agents/:id/chat/sessions/:sessionId", async (c) => {
@@ -105,12 +132,15 @@ export function registerChatRoutes(
 
   app.post("/api/agents/:id/chat/messages", async (c) => {
     const body = await readJsonBody(c);
-    const input = parseSendMessageBody(body);
+    const agentId = c.req.param("id");
+    const allowModel = isDirectModelAgentId(agentId);
+    const input = parseSendMessageBody(body, allowModel);
     const turn = await service.startTurn({
-      agentId: c.req.param("id"),
+      agentId,
       ...(input.sessionId === undefined
         ? {}
         : { sessionId: input.sessionId }),
+      ...(input.model === undefined ? {} : { model: input.model }),
       message: input.message,
     });
     const stream = createEventStream(turn, c.req.raw.signal);
@@ -128,28 +158,59 @@ export function registerChatRoutes(
 interface SendMessageBody {
   sessionId?: string;
   message: string;
+  model?: string;
 }
 
 const RENAME_BODY_HINT = "请求体应为 {\"name\": string | null}。";
+const UPDATE_MODEL_HINT = "请求体应为 {\"model\": string}。";
 
-function parseSendMessageBody(body: Record<string, unknown>): SendMessageBody {
+function parseSendMessageBody(
+  body: Record<string, unknown>,
+  allowModel: boolean,
+): SendMessageBody {
+  const hint = allowModel
+    ? '请求体应为 {"message": string, "sessionId"?: string, "model"?: string}。'
+    : '请求体应为 {"sessionId"?: string, "message": string}。';
   for (const key of Object.keys(body)) {
-    if (key !== "sessionId" && key !== "message") {
-      throw invalidRequestBody(`请求体包含未知字段：${key}。`);
+    const allowed =
+      key === "sessionId" ||
+      key === "message" ||
+      (allowModel && key === "model");
+    if (!allowed) {
+      throw invalidRequestBody(`请求体包含未知字段：${key}。`, hint);
     }
   }
   if (typeof body.message !== "string") {
-    throw invalidRequestBody("message 必须是字符串。");
+    throw invalidRequestBody("message 必须是字符串。", hint);
   }
   if (body.sessionId !== undefined && typeof body.sessionId !== "string") {
-    throw invalidRequestBody("sessionId 必须是字符串。");
+    throw invalidRequestBody("sessionId 必须是字符串。", hint);
+  }
+  if (body.model !== undefined && typeof body.model !== "string") {
+    throw invalidRequestBody("model 必须是字符串。", hint);
   }
   return {
     ...(body.sessionId === undefined
       ? {}
       : { sessionId: body.sessionId as string }),
+    ...(body.model === undefined ? {} : { model: body.model as string }),
     message: body.message,
   };
+}
+
+function parseUpdateModelBody(body: Record<string, unknown>): string {
+  for (const key of Object.keys(body)) {
+    if (key !== "model") {
+      throw invalidRequestBody(
+        `请求体包含未知字段：${key}。`,
+        UPDATE_MODEL_HINT,
+      );
+    }
+  }
+  if (typeof body.model !== "string") {
+    throw invalidRequestBody("model 必须是字符串。", UPDATE_MODEL_HINT);
+  }
+  return body.model;
 }
 
 function createEventStream(

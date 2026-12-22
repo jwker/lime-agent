@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { onTestFinished, describe, expect, it } from "vitest";
 import {
+  LimeError,
   createAgent,
+  splitModel,
   type ChatEvent,
   type CoreContext,
   type DirectModelContextMessage,
@@ -34,10 +36,19 @@ class FakeDirectRuntime implements DirectModelRuntime {
     userConfigDir?: string;
   }> = [];
   readonly streamCalls: StreamCall[] = [];
+  readonly unavailable = new Map<string, string>();
   private readonly handlers: StreamHandler[] = [];
 
   enqueue(...handlers: StreamHandler[]): void {
     this.handlers.push(...handlers);
+  }
+
+  markUnavailable(
+    reference: string,
+    code: "MODEL_NOT_FOUND" | "MODEL_CREDENTIALS_MISSING" =
+      "MODEL_CREDENTIALS_MISSING",
+  ): void {
+    this.unavailable.set(reference, code);
   }
 
   async resolveModel(
@@ -51,10 +62,17 @@ class FakeDirectRuntime implements DirectModelRuntime {
         ? {}
         : { userConfigDir: options.userConfigDir }),
     });
+    const { provider, modelId } = splitModel(reference);
+    const failureCode = this.unavailable.get(reference);
+    if (failureCode !== undefined) {
+      throw new LimeError(`模型不可用：${reference}。`, {
+        code: failureCode,
+      });
+    }
     return {
       reference,
-      provider: "anthropic",
-      modelId: "claude-sonnet-5",
+      provider,
+      modelId,
     };
   }
 
@@ -447,9 +465,19 @@ describe("内置直连模型 Agent", () => {
       id: sessionId,
     });
     expect(lines[1]).toMatchObject({
-      type: "message",
+      type: "custom",
+      customType: "lime.direct.model",
+      data: { model: DEFAULT_MODEL },
       parentId: null,
     });
+    const firstUserLine = lines.find(
+      (line) =>
+        line.type === "message" &&
+        typeof line.message === "object" &&
+        line.message !== null &&
+        (line.message as Record<string, unknown>).role === "user",
+    );
+    expect(firstUserLine).toBeDefined();
 
     expect(runtime.resolveCalls).toHaveLength(1);
     expect(runtime.resolveCalls[0]!.reference).toBe(DEFAULT_MODEL);
@@ -718,6 +746,482 @@ describe("内置直连模型 Agent", () => {
       { method: "POST", headers: authHeaders() },
     );
     expect(await again.json()).toEqual({ cancelled: false });
+  });
+
+  it("默认模型按上次成功直连模型优先，失败/取消不更新，不可用时回退系统默认", async () => {
+    const ctx = await tempContext();
+    const env = await setupEnv(ctx);
+    const runtime = new FakeDirectRuntime();
+    const app = createApiApp({
+      ctx,
+      token: TOKEN,
+      env,
+      directModelRuntime: runtime,
+    });
+
+    const initial = await app.request("/api/agents/direct-model/chat/defaults", {
+      headers: authHeaders(),
+    });
+    expect(initial.status).toBe(200);
+    expect(await initial.json()).toEqual({ model: DEFAULT_MODEL });
+
+    const lastSuccessful = "openai/gpt-5.1";
+    runtime.enqueue(async () => ({ status: "completed", text: "回答一" }));
+    const first = await sendMessage(app, {
+      message: "问题一",
+      model: lastSuccessful,
+    });
+    const firstEvents = parseSse(await first.text());
+    const firstStart = firstEvents.find((entry) => entry.event === "turn_start");
+    expect(firstStart?.data.type).toBe("turn_start");
+    if (firstStart?.data.type !== "turn_start") {
+      throw new Error("missing turn_start");
+    }
+    const sessionId = firstStart.data.sessionId;
+
+    const afterSuccess = await app.request(
+      "/api/agents/direct-model/chat/defaults",
+      { headers: authHeaders() },
+    );
+    expect(await afterSuccess.json()).toEqual({ model: lastSuccessful });
+
+    // 新会话不指定模型时沿用上次成功模型。
+    runtime.enqueue(async () => ({ status: "completed", text: "回答二" }));
+    const second = await sendMessage(app, { message: "问题二" });
+    await second.text();
+    expect(runtime.streamCalls.at(-1)!.request.model.reference).toBe(
+      lastSuccessful,
+    );
+
+    // 失败轮次不更新“上次成功模型”。
+    runtime.enqueue(async () => ({
+      status: "failed",
+      errorMessage: "模型失败",
+    }));
+    const failed = await sendMessage(app, {
+      message: "失败",
+      model: "google/gemini-2",
+    });
+    expect(parseSse(await failed.text()).at(-1)!.data).toMatchObject({
+      type: "turn_end",
+      status: "failed",
+    });
+    const afterFailed = await app.request(
+      "/api/agents/direct-model/chat/defaults",
+      { headers: authHeaders() },
+    );
+    expect(await afterFailed.json()).toEqual({ model: lastSuccessful });
+
+    // 取消轮次同样不更新“上次成功模型”。
+    const streamsBeforeCancel = runtime.streamCalls.length;
+    runtime.enqueue(
+      async (request) =>
+        await new Promise<DirectModelStreamResult>((resolve) => {
+          request.signal.addEventListener(
+            "abort",
+            () => resolve({ status: "aborted", text: "" }),
+            { once: true },
+          );
+        }),
+    );
+    const cancelled = await sendMessage(app, {
+      message: "取消",
+      sessionId,
+      model: "google/gemini-cancel",
+    });
+    const cancelledText = cancelled.text();
+    await waitFor(() => runtime.streamCalls.length === streamsBeforeCancel + 1);
+    const cancel = await app.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}/cancel`,
+      { method: "POST", headers: authHeaders() },
+    );
+    expect(cancel.status).toBe(200);
+    expect(parseSse(await cancelledText).at(-1)!.data).toMatchObject({
+      type: "turn_end",
+      status: "cancelled",
+    });
+    const afterCancelled = await app.request(
+      "/api/agents/direct-model/chat/defaults",
+      { headers: authHeaders() },
+    );
+    expect(await afterCancelled.json()).toEqual({ model: lastSuccessful });
+
+    // 上次成功模型当前不可用时回退到系统默认模型。
+    runtime.markUnavailable(lastSuccessful, "MODEL_CREDENTIALS_MISSING");
+    const fallback = await app.request(
+      "/api/agents/direct-model/chat/defaults",
+      { headers: authHeaders() },
+    );
+    expect(await fallback.json()).toEqual({ model: DEFAULT_MODEL });
+
+    // 两者都不可用时没有默认模型。
+    runtime.markUnavailable(DEFAULT_MODEL, "MODEL_NOT_FOUND");
+    const none = await app.request("/api/agents/direct-model/chat/defaults", {
+      headers: authHeaders(),
+    });
+    expect(await none.json()).toEqual({});
+  });
+
+  it("旧会话保存的模型在刷新后恢复，切换持久化、失败不撤销、不可用禁用并由新模型恢复", async () => {
+    const ctx = await tempContext();
+    const env = await setupEnv(ctx);
+    const runtime = new FakeDirectRuntime();
+    const app = createApiApp({
+      ctx,
+      token: TOKEN,
+      env,
+      directModelRuntime: runtime,
+    });
+
+    runtime.enqueue(async () => ({ status: "completed", text: "回答零" }));
+    const first = await sendMessage(app, { message: "问题零" });
+    await first.text();
+    const sessionId = await onlyDirectSessionId(ctx);
+
+    const modelB = "openai/gpt-5.1";
+    const update = await app.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}/model`,
+      {
+        method: "PUT",
+        headers: authHeaders(true),
+        body: JSON.stringify({ model: modelB }),
+      },
+    );
+    expect(update.status).toBe(200);
+    expect(await update.json()).toEqual({
+      model: modelB,
+      modelAvailable: true,
+    });
+
+    const historyAfterUpdate = await app.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}/messages`,
+      { headers: authHeaders() },
+    );
+    const historyUpdateBody = (await historyAfterUpdate.json()) as {
+      items: Array<{ type: string }>;
+      model?: string;
+      modelAvailable?: boolean;
+    };
+    expect(historyUpdateBody.model).toBe(modelB);
+    expect(historyUpdateBody.modelAvailable).toBe(true);
+    expect(historyUpdateBody.items.map((item) => item.type)).toEqual([
+      "user_message",
+      "assistant_message",
+    ]);
+
+    // 新 app 实例（模拟刷新/重开）仍从会话文件恢复模型。
+    const reopened = createApiApp({
+      ctx,
+      token: TOKEN,
+      env,
+      directModelRuntime: runtime,
+    });
+    const reopenedHistory = await reopened.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}/messages`,
+      { headers: authHeaders() },
+    );
+    expect(await reopenedHistory.json()).toMatchObject({
+      model: modelB,
+      modelAvailable: true,
+    });
+
+    runtime.enqueue(async () => ({ status: "completed", text: "回答一" }));
+    const next = await sendMessage(reopened, { message: "问题一", sessionId });
+    await next.text();
+    expect(runtime.streamCalls.at(-1)!.request.model.reference).toBe(modelB);
+
+    // 携带新模型但调用失败，不撤销已持久化的模型选择。
+    const modelC = "google/gemini-2";
+    runtime.enqueue(async () => ({
+      status: "failed",
+      errorMessage: "临时失败",
+    }));
+    const failed = await sendMessage(reopened, {
+      message: "失败",
+      sessionId,
+      model: modelC,
+    });
+    expect(parseSse(await failed.text()).at(-1)!.data).toMatchObject({
+      type: "turn_end",
+      status: "failed",
+    });
+    const historyAfterFailed = await reopened.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}/messages`,
+      { headers: authHeaders() },
+    );
+    expect(await historyAfterFailed.json()).toMatchObject({
+      model: modelC,
+      modelAvailable: true,
+    });
+
+    runtime.enqueue(async () => ({ status: "completed", text: "回答二" }));
+    const usesPersisted = await sendMessage(reopened, {
+      message: "继续",
+      sessionId,
+    });
+    await usesPersisted.text();
+    expect(runtime.streamCalls.at(-1)!.request.model.reference).toBe(modelC);
+
+    // 会话模型不可用时历史仍可读，但发送被拒绝且不调用模型。
+    runtime.markUnavailable(modelC, "MODEL_CREDENTIALS_MISSING");
+    const unavailableHistory = await reopened.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}/messages`,
+      { headers: authHeaders() },
+    );
+    expect(unavailableHistory.status).toBe(200);
+    expect(await unavailableHistory.json()).toMatchObject({
+      model: modelC,
+      modelAvailable: false,
+      items: expect.any(Array),
+    });
+    const streamsBeforeRejected = runtime.streamCalls.length;
+    const rejected = await sendMessage(reopened, {
+      message: "不可用",
+      sessionId,
+    });
+    expect(rejected.status).toBe(400);
+    expect(await rejected.json()).toMatchObject({
+      error: { code: "MODEL_CREDENTIALS_MISSING" },
+    });
+    expect(runtime.streamCalls).toHaveLength(streamsBeforeRejected);
+
+    // 选择并保存可用模型后恢复发送，继续同一会话。
+    const modelD = "anthropic/claude-opus-5";
+    const updateRecovery = await reopened.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}/model`,
+      {
+        method: "PUT",
+        headers: authHeaders(true),
+        body: JSON.stringify({ model: modelD }),
+      },
+    );
+    expect(updateRecovery.status).toBe(200);
+    const recoveredHistory = await reopened.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}/messages`,
+      { headers: authHeaders() },
+    );
+    expect(await recoveredHistory.json()).toMatchObject({
+      model: modelD,
+      modelAvailable: true,
+    });
+    runtime.enqueue(async () => ({ status: "completed", text: "恢复回答" }));
+    const recovered = await sendMessage(reopened, {
+      message: "恢复",
+      sessionId,
+    });
+    const recoveredEvents = parseSse(await recovered.text());
+    expect(recoveredEvents[0]!.data).toMatchObject({
+      type: "turn_start",
+      sessionId,
+      model: modelD,
+    });
+    expect(runtime.streamCalls.at(-1)!.request.model.reference).toBe(modelD);
+  });
+
+  it("会话模型更新校验模型存在、凭据与请求体，并保持原值", async () => {
+    const ctx = await tempContext();
+    const env = await setupEnv(ctx);
+    const runtime = new FakeDirectRuntime();
+    const app = createApiApp({
+      ctx,
+      token: TOKEN,
+      env,
+      directModelRuntime: runtime,
+    });
+
+    runtime.enqueue(async () => ({ status: "completed", text: "回答" }));
+    await (await sendMessage(app, { message: "你好" })).text();
+    const sessionId = await onlyDirectSessionId(ctx);
+    const path = `/api/agents/direct-model/chat/sessions/${sessionId}/model`;
+
+    const missing = await app.request(
+      "/api/agents/direct-model/chat/sessions/agent-direct-model-missing/model",
+      {
+        method: "PUT",
+        headers: authHeaders(true),
+        body: JSON.stringify({ model: "openai/gpt-5.1" }),
+      },
+    );
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({
+      error: { code: "CHAT_SESSION_NOT_FOUND" },
+    });
+
+    const unknown = "openai/unknown";
+    runtime.markUnavailable(unknown, "MODEL_NOT_FOUND");
+    const unknownResponse = await app.request(path, {
+      method: "PUT",
+      headers: authHeaders(true),
+      body: JSON.stringify({ model: unknown }),
+    });
+    expect(unknownResponse.status).toBe(400);
+    expect(await unknownResponse.json()).toMatchObject({
+      error: { code: "MODEL_NOT_FOUND" },
+    });
+
+    const missingCreds = "openai/no-creds";
+    runtime.markUnavailable(missingCreds, "MODEL_CREDENTIALS_MISSING");
+    const credsResponse = await app.request(path, {
+      method: "PUT",
+      headers: authHeaders(true),
+      body: JSON.stringify({ model: missingCreds }),
+    });
+    expect(credsResponse.status).toBe(400);
+    expect(await credsResponse.json()).toMatchObject({
+      error: { code: "MODEL_CREDENTIALS_MISSING" },
+    });
+
+    const malformed = await app.request(path, {
+      method: "PUT",
+      headers: authHeaders(true),
+      body: JSON.stringify({ model: "bad-model" }),
+    });
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toMatchObject({
+      error: { code: "INVALID_MODEL" },
+    });
+
+    const unknownField = await app.request(path, {
+      method: "PUT",
+      headers: authHeaders(true),
+      body: JSON.stringify({ model: "openai/gpt-5.1", extra: true }),
+    });
+    expect(unknownField.status).toBe(400);
+    expect(await unknownField.json()).toMatchObject({
+      error: { code: "INVALID_REQUEST_BODY" },
+    });
+
+    const nonString = await app.request(path, {
+      method: "PUT",
+      headers: authHeaders(true),
+      body: JSON.stringify({ model: 123 }),
+    });
+    expect(nonString.status).toBe(400);
+    expect(await nonString.json()).toMatchObject({
+      error: { code: "INVALID_REQUEST_BODY" },
+    });
+
+    const history = await app.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}/messages`,
+      { headers: authHeaders() },
+    );
+    expect(await history.json()).toMatchObject({
+      model: DEFAULT_MODEL,
+      modelAvailable: true,
+    });
+  });
+
+  it("无可用默认模型时拒绝新会话发送且不创建会话，但显式模型可用", async () => {
+    const ctx = await tempContext();
+    const agentDir = join(ctx.root, "empty-pi-agent");
+    await mkdir(agentDir, { recursive: true });
+    const runtime = new FakeDirectRuntime();
+    const app = createApiApp({
+      ctx,
+      token: TOKEN,
+      env: { PI_CODING_AGENT_DIR: agentDir },
+      directModelRuntime: runtime,
+    });
+
+    const defaults = await app.request("/api/agents/direct-model/chat/defaults", {
+      headers: authHeaders(),
+    });
+    expect(await defaults.json()).toEqual({});
+
+    const rejected = await sendMessage(app, { message: "没有模型" });
+    expect(rejected.status).toBe(400);
+    expect(await rejected.json()).toMatchObject({
+      error: { code: "DIRECT_MODEL_NOT_CONFIGURED" },
+    });
+    expect(runtime.streamCalls).toEqual([]);
+    expect(await readdir(ctx.root)).toEqual(["empty-pi-agent"]);
+
+    const explicitModel = "openai/gpt-5.1";
+    runtime.enqueue(async () => ({ status: "completed", text: "显式模型回答" }));
+    const explicit = await sendMessage(app, {
+      message: "使用显式模型",
+      model: explicitModel,
+    });
+    expect(explicit.status).toBe(200);
+    expect(parseSse(await explicit.text()).at(-1)!.data).toMatchObject({
+      type: "turn_end",
+      status: "completed",
+    });
+    const sessionId = await onlyDirectSessionId(ctx);
+    const history = await app.request(
+      `/api/agents/direct-model/chat/sessions/${sessionId}/messages`,
+      { headers: authHeaders() },
+    );
+    expect(await history.json()).toMatchObject({
+      model: explicitModel,
+      modelAvailable: true,
+    });
+  });
+
+  it("直连请求体严格校验 model 字段，普通 Agent 继续拒绝 model", async () => {
+    const ctx = await tempContext();
+    const env = await setupEnv(ctx);
+    const runtime = new FakeDirectRuntime();
+    const app = createApiApp({
+      ctx,
+      token: TOKEN,
+      env,
+      directModelRuntime: runtime,
+    });
+
+    const unknownField = await sendMessage(app, {
+      message: "你好",
+      extra: true,
+    });
+    expect(unknownField.status).toBe(400);
+    expect(await unknownField.json()).toMatchObject({
+      error: { code: "INVALID_REQUEST_BODY" },
+    });
+
+    const nonStringModel = await sendMessage(app, {
+      message: "你好",
+      model: 123,
+    });
+    expect(nonStringModel.status).toBe(400);
+    expect(await nonStringModel.json()).toMatchObject({
+      error: { code: "INVALID_REQUEST_BODY" },
+    });
+
+    const normal = await app.request("/api/agents/writer/chat/messages", {
+      method: "POST",
+      headers: authHeaders(true),
+      body: JSON.stringify({ message: "你好", model: DEFAULT_MODEL }),
+    });
+    expect(normal.status).toBe(400);
+    expect(await normal.json()).toMatchObject({
+      error: { code: "INVALID_REQUEST_BODY" },
+    });
+    expect(runtime.resolveCalls).toEqual([]);
+    expect(runtime.streamCalls).toEqual([]);
+
+    const model = "openai/gpt-5.1";
+    runtime.enqueue(async () => ({ status: "completed", text: "回答" }));
+    const created = await sendMessage(app, { message: "新会话", model });
+    expect(created.status).toBe(200);
+    await created.text();
+    const sessionId = await onlyDirectSessionId(ctx);
+    const sessionPath = join(
+      ctx.root,
+      "direct-model",
+      "sessions",
+      `${sessionId}.jsonl`,
+    );
+    const lines = (await readFile(sessionPath, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        type: "custom",
+        customType: "lime.direct.model",
+        data: { model },
+      }),
+    );
   });
 });
 

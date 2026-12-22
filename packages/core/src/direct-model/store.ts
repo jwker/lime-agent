@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CoreContext } from "../context.js";
 import { LimeError, errorMessage } from "../errors.js";
@@ -81,6 +81,88 @@ export async function listDirectSessions(
   ctx: CoreContext,
 ): Promise<SessionSummary[]> {
   return listSessionsInDirectory(directModelSessionsDir(ctx));
+}
+
+export async function appendDirectModelSelection(
+  sessionPath: string,
+  model: string,
+): Promise<{ id: string; timestamp: string }> {
+  return appendDirectEntry(sessionPath, {
+    type: "custom",
+    customType: "lime.direct.model",
+    data: { model },
+  });
+}
+
+export async function readDirectSessionModel(
+  sessionPath: string,
+): Promise<string | undefined> {
+  const entries = await readEntries(sessionPath);
+  let model: string | undefined;
+  for (const entry of entries) {
+    if (
+      entry.type !== "custom" ||
+      entry.customType !== "lime.direct.model" ||
+      !isObject(entry.data)
+    ) {
+      continue;
+    }
+    const candidate = stringField(entry.data, "model");
+    if (candidate !== undefined && candidate.length > 0) {
+      model = candidate;
+    }
+  }
+  return model;
+}
+
+function directModelStatePath(ctx: CoreContext): string {
+  return join(directModelDir(ctx), "state.json");
+}
+
+export async function readLastDirectModel(
+  ctx: CoreContext,
+): Promise<string | undefined> {
+  let text: string;
+  try {
+    text = await readFile(directModelStatePath(ctx), "utf8");
+  } catch {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    if (!isObject(parsed)) return undefined;
+    const model = stringField(parsed, "lastModel");
+    return model !== undefined && model.length > 0 ? model : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+let directModelWriteQueue: Promise<void> = Promise.resolve();
+
+export function writeLastDirectModel(
+  ctx: CoreContext,
+  model: string,
+): Promise<void> {
+  const run = directModelWriteQueue.then(async () => {
+    await ensureDirectModelDirs(ctx);
+    const dir = directModelDir(ctx);
+    const target = directModelStatePath(ctx);
+    const temp = join(dir, `.state.json.tmp-${randomUUID()}`);
+    try {
+      await writeFile(
+        temp,
+        `${JSON.stringify({ lastModel: model }, null, 2)}\n`,
+        { encoding: "utf8", flag: "wx" },
+      );
+      await rename(temp, target);
+    } catch (error) {
+      await rm(temp, { force: true }).catch(() => undefined);
+      throw error;
+    }
+  });
+  directModelWriteQueue = run.catch(() => undefined);
+  return run;
 }
 
 export async function appendDirectUserMessage(
