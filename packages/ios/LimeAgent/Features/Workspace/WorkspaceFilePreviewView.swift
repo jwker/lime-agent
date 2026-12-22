@@ -70,30 +70,65 @@ struct WorkspaceFilePreviewView: View {
     }
 
     private func loadedView(_ metadata: WorkspaceFileMetadata) -> some View {
-        Form {
-            Section("文件信息") {
-                LimeMetadataField(label: "名称", value: metadata.name)
-                LimeMetadataField(label: "路径", value: metadata.path, monospaced: true)
-                LimeMetadataField(
-                    label: "类型",
-                    value: WorkspacePresentation.typeLabel(for: metadata.previewType)
-                )
-                LimeMetadataField(
-                    label: "大小",
-                    value: WorkspacePresentation.formatFileSize(metadata.size),
-                    monospaced: true
-                )
-            }
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    previewSection("文件信息") {
+                        LimeMetadataField(label: "名称", value: metadata.name)
+                        LimeMetadataField(label: "路径", value: metadata.path, monospaced: true)
+                        LimeMetadataField(
+                            label: "类型",
+                            value: WorkspacePresentation.typeLabel(for: metadata.previewType)
+                        )
+                        LimeMetadataField(
+                            label: "大小",
+                            value: WorkspacePresentation.formatFileSize(metadata.size),
+                            monospaced: true
+                        )
+                    }
 
-            Section("预览") {
-                previewBody(metadata)
+                    previewSection("预览") {
+                        previewBody(metadata, proxy: proxy)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 160)
             }
         }
-        .scrollContentBackground(.hidden)
+    }
+
+    private func previewSection<Content: View>(
+        _ title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(LimeTheme.ink2)
+                .padding(.horizontal, 4)
+
+            VStack(alignment: .leading, spacing: 12) {
+                content()
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: LimeRadius.card, style: .continuous)
+                    .fill(LimeTheme.fieldBackground)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: LimeRadius.card, style: .continuous)
+                    .stroke(LimeTheme.line, lineWidth: 1)
+            )
+        }
     }
 
     @ViewBuilder
-    private func previewBody(_ metadata: WorkspaceFileMetadata) -> some View {
+    private func previewBody(
+        _ metadata: WorkspaceFileMetadata,
+        proxy: ScrollViewProxy
+    ) -> some View {
         if metadata.isUnsupported {
             ContentUnavailableView {
                 Label("暂不支持预览", systemImage: "eye.slash")
@@ -115,7 +150,13 @@ struct WorkspaceFilePreviewView: View {
                 metadata: metadata,
                 content: content,
                 model: model,
-                home: home
+                home: home,
+                onScrollToAnchor: { anchorID in
+                    Task { @MainActor in
+                        await Task.yield()
+                        proxy.scrollTo(anchorID, anchor: .top)
+                    }
+                }
             )
         }
     }

@@ -3,8 +3,10 @@ import UIKit
 
 struct MarkdownRenderOptions {
     var parseImages = false
+    var assignHeadingAnchors = false
+    var remoteImageLoader: RemoteImageLoader?
     var resolveLink: (String) -> URL? = { MarkdownLinkPolicy.externalURL(for: $0) }
-    var imageBuilder: ((String) -> AnyView)?
+    var imageBuilder: ((MarkdownImageContext) -> AnyView)?
     var onOpenURL: ((URL) -> Bool)?
 }
 
@@ -45,8 +47,14 @@ struct MarkdownView: View {
 
     var body: some View {
         let scale = scaledBodyFontSize / style.bodyFontSize
+        let blocks = cache.blocks(for: text, parseImages: options.parseImages)
+        let headingSlugs = options.assignHeadingAnchors
+            ? MarkdownHeadingSlugger.headingSlugs(for: blocks)
+            : [:]
         MarkdownBlocksView(
-            blocks: cache.blocks(for: text, parseImages: options.parseImages),
+            blocks: blocks,
+            basePath: .root,
+            headingSlugs: headingSlugs,
             options: options,
             style: style.scaled(by: scale),
             palette: palette,
@@ -84,33 +92,10 @@ final class MarkdownParseCache {
     }
 }
 
-private struct MarkdownTextTones {
-    let body: Color
-    let heading: Color
-    let strong: Color
-    let secondary: Color
-
-    static func standard(_ palette: MarkdownColorPalette) -> MarkdownTextTones {
-        MarkdownTextTones(
-            body: palette.bodyText,
-            heading: palette.headingText,
-            strong: palette.strongText,
-            secondary: palette.secondaryText
-        )
-    }
-
-    static func uniform(_ color: Color) -> MarkdownTextTones {
-        MarkdownTextTones(
-            body: color,
-            heading: color,
-            strong: color,
-            secondary: color
-        )
-    }
-}
-
 private struct MarkdownBlocksView: View {
     let blocks: [MarkdownBlock]
+    let basePath: MarkdownBlockPath
+    let headingSlugs: [MarkdownBlockPath: String]
     let options: MarkdownRenderOptions
     let style: MarkdownStyle
     let palette: MarkdownColorPalette
@@ -122,6 +107,8 @@ private struct MarkdownBlocksView: View {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
                 MarkdownBlockView(
                     block: block,
+                    path: basePath.appending(.block(index)),
+                    headingSlugs: headingSlugs,
                     options: options,
                     style: style,
                     palette: palette,
@@ -136,6 +123,8 @@ private struct MarkdownBlocksView: View {
 
 private struct MarkdownBlockView: View {
     let block: MarkdownBlock
+    let path: MarkdownBlockPath
+    let headingSlugs: [MarkdownBlockPath: String]
     let options: MarkdownRenderOptions
     let style: MarkdownStyle
     let palette: MarkdownColorPalette
@@ -155,6 +144,7 @@ private struct MarkdownBlockView: View {
             MarkdownHeadingView(
                 level: level,
                 content: inline,
+                anchorID: headingSlugs[path],
                 options: options,
                 style: style,
                 palette: palette,
@@ -171,6 +161,8 @@ private struct MarkdownBlockView: View {
         case .list(let list):
             MarkdownListView(
                 list: list,
+                path: path,
+                headingSlugs: headingSlugs,
                 options: options,
                 style: style,
                 palette: palette,
@@ -179,6 +171,8 @@ private struct MarkdownBlockView: View {
         case .blockquote(let blocks):
             MarkdownBlockquoteView(
                 blocks: blocks,
+                path: path,
+                headingSlugs: headingSlugs,
                 options: options,
                 style: style,
                 palette: palette
@@ -206,6 +200,7 @@ private struct MarkdownBlockView: View {
 private struct MarkdownHeadingView: View {
     let level: Int
     let content: [MarkdownInline]
+    let anchorID: String?
     let options: MarkdownRenderOptions
     let style: MarkdownStyle
     let palette: MarkdownColorPalette
@@ -214,6 +209,18 @@ private struct MarkdownHeadingView: View {
     var body: some View {
         let heading = style.heading(level: level)
         let color = heading.usesSecondaryColor ? tones.secondary : tones.heading
+        if let anchorID {
+            headingContent(color: color, heading: heading)
+                .id(anchorID)
+        } else {
+            headingContent(color: color, heading: heading)
+        }
+    }
+
+    private func headingContent(
+        color: Color,
+        heading: MarkdownHeadingStyle
+    ) -> some View {
         MarkdownInlineFlowView(
             content: content,
             fontSize: heading.fontSize,
@@ -250,89 +257,10 @@ private struct MarkdownParagraphView: View {
     }
 }
 
-private enum MarkdownInlineSegment {
-    case text([MarkdownInline])
-    case image(alt: [MarkdownInline], source: String, title: String?)
-}
-
-private struct MarkdownInlineFlowView: View {
-    let content: [MarkdownInline]
-    let fontSize: CGFloat
-    let weight: Font.Weight
-    let textColor: Color
-    let strongColor: Color
-    let lineSpacing: CGFloat
-    let options: MarkdownRenderOptions
-    let style: MarkdownStyle
-    let palette: MarkdownColorPalette
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: style.blockSpacing / 2) {
-            ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
-                segmentView(segment)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var segments: [MarkdownInlineSegment] {
-        var result: [MarkdownInlineSegment] = []
-        var buffer: [MarkdownInline] = []
-        for inline in content {
-            if case .image(let alt, let source, let title) = inline {
-                if !buffer.isEmpty {
-                    result.append(.text(buffer))
-                    buffer = []
-                }
-                result.append(.image(alt: alt, source: source, title: title))
-            } else {
-                buffer.append(inline)
-            }
-        }
-        if !buffer.isEmpty {
-            result.append(.text(buffer))
-        }
-        return result
-    }
-
-    @ViewBuilder
-    private func segmentView(_ segment: MarkdownInlineSegment) -> some View {
-        switch segment {
-        case .text(let inlines):
-            textView(inlines)
-        case .image(let alt, let source, let title):
-            if let imageBuilder = options.imageBuilder {
-                imageBuilder(source)
-            } else {
-                textView([.image(alt: alt, source: source, title: title)])
-            }
-        }
-    }
-
-    private func textView(_ inlines: [MarkdownInline]) -> some View {
-        Text(
-            MarkdownInlineRenderer.attributedString(
-                for: inlines,
-                style: MarkdownInlineRenderer.Style(
-                    fontSize: fontSize,
-                    weight: weight,
-                    color: textColor,
-                    strongColor: strongColor,
-                    linkColor: palette.link,
-                    codeFontSize: style.codeFontSize,
-                    codeForeground: palette.inlineCodeText,
-                    codeBackground: palette.inlineCodeBackground,
-                    resolveLink: options.resolveLink
-                )
-            )
-        )
-        .lineSpacing(lineSpacing)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
 private struct MarkdownListView: View {
     let list: MarkdownList
+    let path: MarkdownBlockPath
+    let headingSlugs: [MarkdownBlockPath: String]
     let options: MarkdownRenderOptions
     let style: MarkdownStyle
     let palette: MarkdownColorPalette
@@ -364,6 +292,8 @@ private struct MarkdownListView: View {
                     if !item.children.isEmpty {
                         MarkdownBlocksView(
                             blocks: item.children,
+                            basePath: path.appending(.listItem(index)),
+                            headingSlugs: headingSlugs,
                             options: options,
                             style: style,
                             palette: palette,
@@ -388,6 +318,8 @@ private struct MarkdownListView: View {
 
 private struct MarkdownBlockquoteView: View {
     let blocks: [MarkdownBlock]
+    let path: MarkdownBlockPath
+    let headingSlugs: [MarkdownBlockPath: String]
     let options: MarkdownRenderOptions
     let style: MarkdownStyle
     let palette: MarkdownColorPalette
@@ -395,6 +327,8 @@ private struct MarkdownBlockquoteView: View {
     var body: some View {
         MarkdownBlocksView(
             blocks: blocks,
+            basePath: path.appending(.blockquote),
+            headingSlugs: headingSlugs,
             options: options,
             style: style,
             palette: palette,
@@ -416,6 +350,10 @@ private struct MarkdownCodeBlockView: View {
 
     @State private var isCopied = false
 
+    private var presentation: MarkdownCodeBlockPresentation {
+        MarkdownCodeBlockPresentation(block)
+    }
+
     private var headerFontSize: CGFloat {
         style.codeFontSize * 0.84
     }
@@ -423,7 +361,7 @@ private struct MarkdownCodeBlockView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            Text(block.code)
+            Text(presentation.copyText)
                 .font(.system(size: style.codeFontSize, design: .monospaced))
                 .foregroundStyle(palette.codeText)
                 .lineSpacing(style.codeFontSize * 0.32)
@@ -443,7 +381,7 @@ private struct MarkdownCodeBlockView: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .task(id: isCopied) {
             guard isCopied else { return }
-            try? await Task.sleep(for: .seconds(1.5))
+            try? await Task.sleep(for: MarkdownCodeBlockCopyFeedback.resetDelay)
             guard !Task.isCancelled else { return }
             isCopied = false
         }
@@ -451,7 +389,7 @@ private struct MarkdownCodeBlockView: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 8) {
-            Text(languageLabel)
+            Text(presentation.languageLabel)
                 .font(.system(size: headerFontSize, weight: .semibold, design: .monospaced))
                 .foregroundStyle(palette.codeHeaderText)
                 .lineLimit(1)
@@ -461,15 +399,23 @@ private struct MarkdownCodeBlockView: View {
             Button {
                 copy()
             } label: {
-                Text(isCopied ? "已复制" : "复制")
-                    .font(.system(size: headerFontSize, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(palette.codeHeaderText)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 3)
-                    .contentShape(Rectangle())
+                Text(
+                    isCopied
+                        ? MarkdownCodeBlockCopyFeedback.copiedTitle
+                        : MarkdownCodeBlockCopyFeedback.idleTitle
+                )
+                .font(.system(size: headerFontSize, weight: .semibold, design: .monospaced))
+                .foregroundStyle(palette.codeHeaderText)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 3)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isCopied ? "已复制" : "复制代码")
+            .accessibilityLabel(
+                isCopied
+                    ? MarkdownCodeBlockCopyFeedback.copiedAccessibilityLabel
+                    : MarkdownCodeBlockCopyFeedback.idleAccessibilityLabel
+            )
         }
         .padding(.horizontal, style.codeHeaderPaddingHorizontal)
         .padding(.vertical, style.codeHeaderPaddingVertical)
@@ -481,57 +427,10 @@ private struct MarkdownCodeBlockView: View {
         }
     }
 
-    private var languageLabel: String {
-        guard let language = block.language, !language.isEmpty else { return "text" }
-        return language
-    }
-
     private func copy() {
-        UIPasteboard.general.string = block.code
+        MarkdownCodeBlockCopy.copy(presentation)
         isCopied = true
-        LimeAccessibility.announce("已复制")
-    }
-}
-
-private struct MarkdownTableView: View {
-    let table: MarkdownTable
-    let options: MarkdownRenderOptions
-    let style: MarkdownStyle
-    let palette: MarkdownColorPalette
-    let tones: MarkdownTextTones
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: style.lineSpacing) {
-            rowView(table.header)
-            ForEach(Array(table.rows.enumerated()), id: \.offset) { _, row in
-                rowView(row)
-            }
-        }
-    }
-
-    private func rowView(_ cells: [[MarkdownInline]]) -> some View {
-        MarkdownInlineFlowView(
-            content: joinedCells(cells),
-            fontSize: style.bodyFontSize,
-            weight: .regular,
-            textColor: tones.body,
-            strongColor: tones.strong,
-            lineSpacing: style.lineSpacing,
-            options: options,
-            style: style,
-            palette: palette
-        )
-    }
-
-    private func joinedCells(_ cells: [[MarkdownInline]]) -> [MarkdownInline] {
-        var result: [MarkdownInline] = []
-        for (index, cell) in cells.enumerated() {
-            if index > 0 {
-                result.append(.text(" | "))
-            }
-            result.append(contentsOf: cell)
-        }
-        return result
+        LimeAccessibility.announce(MarkdownCodeBlockCopyFeedback.announcement)
     }
 }
 

@@ -131,7 +131,7 @@ struct WorkspaceMarkdownTests {
 
         for destination in [
             "",
-            "#heading",
+            "#",
             "?query=1",
             "/absolute.md",
             "//example.com/a.md",
@@ -148,6 +148,28 @@ struct WorkspaceMarkdownTests {
                 "不应打开链接 \(destination)"
             )
         }
+    }
+
+    @Test func resolvesAnchorLinksAndDecodesPercentEncoding() {
+        #expect(WorkspaceMarkdownResolver.resolveLink(
+            baseFilePath: "docs/guide.md",
+            destination: "#heading"
+        ) == .anchor(id: "heading"))
+
+        #expect(WorkspaceMarkdownResolver.resolveLink(
+            baseFilePath: "docs/guide.md",
+            destination: "#小节-1"
+        ) == .anchor(id: "小节-1"))
+
+        #expect(WorkspaceMarkdownResolver.resolveLink(
+            baseFilePath: "docs/guide.md",
+            destination: "#%E5%B0%8F%E8%8A%82-1"
+        ) == .anchor(id: "小节-1"))
+
+        #expect(WorkspaceMarkdownResolver.resolveLink(
+            baseFilePath: "docs/guide.md",
+            destination: "#%ZZ"
+        ) == .anchor(id: "%ZZ"))
     }
 
     @Test func collectsUniqueResolvedImageTargetsInDocumentOrder() {
@@ -182,7 +204,7 @@ struct WorkspaceMarkdownTests {
         ])
     }
 
-    @Test func nestedImagesAreParsedAsNodesButNotFetched() {
+    @Test func nestedImagesAreParsedAndCollectedAsTargets() {
         let markdown = "[![badge](badge.svg)](https://example.com) 和 **![x](a.png)**"
 
         #expect(MarkdownParser.parse(markdown, parseImages: true) == [
@@ -200,7 +222,44 @@ struct WorkspaceMarkdownTests {
             in: markdown,
             baseFilePath: "docs/guide.md",
             agentId: "demo"
-        ).isEmpty)
+        ) == [
+            WorkspaceMarkdownImage(
+                path: "docs/badge.svg",
+                previewUrl: "/api/agents/demo/workspace/preview/docs/badge.svg"
+            ),
+            WorkspaceMarkdownImage(
+                path: "docs/a.png",
+                previewUrl: "/api/agents/demo/workspace/preview/docs/a.png"
+            ),
+        ])
+    }
+
+    @Test func collectsNestedImagesAcrossListsQuotesTablesAndFormatting() {
+        let markdown = """
+        - 项目 ![list](images/list.png)
+          - 子项 ![nested](images/nested.png)
+
+        > 引用 ![quote](images/quote.png)
+
+        | 列 |
+        | --- |
+        | ![cell](images/cell.png) |
+
+        ***![strike](images/strike.png)***
+        """
+
+        let targets = WorkspaceMarkdownResolver.imageTargets(
+            in: markdown,
+            baseFilePath: "docs/guide.md",
+            agentId: "demo"
+        )
+        #expect(targets.map(\.path) == [
+            "docs/images/list.png",
+            "docs/images/nested.png",
+            "docs/images/quote.png",
+            "docs/images/cell.png",
+            "docs/images/strike.png",
+        ])
     }
 
     @Test func workspaceLinkURLRoundTripsPathAndRejectsOtherURLs() throws {
@@ -209,14 +268,31 @@ struct WorkspaceMarkdownTests {
         #expect(WorkspaceMarkdownURL.filePath(from: url) == path)
         #expect(WorkspaceMarkdownURL.filePath(from: URL(string: "https://example.com")!) == nil)
         #expect(WorkspaceMarkdownURL.filePath(from: URL(string: "lime-workspace://file")!) == nil)
+
+        let anchorURL = try #require(WorkspaceMarkdownURL.anchorURL(id: "小节-1"))
+        #expect(WorkspaceMarkdownURL.anchorId(from: anchorURL) == "小节-1")
+        #expect(WorkspaceMarkdownURL.anchorId(from: URL(string: "https://example.com")!) == nil)
+        #expect(WorkspaceMarkdownURL.anchorId(from: URL(string: "lime-workspace://anchor")!) == nil)
+        #expect(WorkspaceMarkdownURL.anchorId(from: url) == nil)
     }
 
-    @Test func navigationMapsResolvedLinksToFileAndExternalActions() throws {
+    @Test func navigationMapsResolvedLinksToFileAnchorAndExternalActions() throws {
         let fileURL = try #require(WorkspaceMarkdownNavigation.url(
             baseFilePath: "docs/guide.md",
             destination: "notes/%E6%8C%87%E5%8D%97.md#part"
         ))
         #expect(WorkspaceMarkdownNavigation.action(for: fileURL) == .openFile(path: "docs/notes/指南.md"))
+
+        let anchorURL = try #require(WorkspaceMarkdownNavigation.url(
+            baseFilePath: "docs/guide.md",
+            destination: "#%E5%B0%8F%E8%8A%82-1"
+        ))
+        #expect(WorkspaceMarkdownNavigation.action(for: anchorURL) == .scrollToAnchor(id: "小节-1"))
+
+        #expect(WorkspaceMarkdownNavigation.url(
+            baseFilePath: "docs/guide.md",
+            destination: "#"
+        ) == nil)
 
         let externalURL = try #require(URL(string: "https://example.com/a?x=1"))
         #expect(WorkspaceMarkdownNavigation.url(
@@ -232,5 +308,32 @@ struct WorkspaceMarkdownTests {
         #expect(WorkspaceMarkdownNavigation.action(
             for: URL(string: "mailto:user@example.com")!
         ) == .ignore)
+    }
+
+    @Test func anchorNavigationResolvesDuplicateSlugsAndInvokesScrollCallback() {
+        let markdown = """
+        # 标题
+
+        ## 标题
+
+        ## 指南
+        """
+        var scrolled: [String] = []
+        #expect(WorkspaceMarkdownAnchorNavigation.scrollToAnchor(
+            anchorID: "标题-1",
+            in: markdown
+        ) { scrolled.append($0) })
+        #expect(WorkspaceMarkdownAnchorNavigation.scrollToAnchor(
+            anchorID: "指南",
+            in: markdown
+        ) { scrolled.append($0) })
+        #expect(scrolled == ["标题-1", "指南"])
+
+        var unexpected = false
+        #expect(!WorkspaceMarkdownAnchorNavigation.scrollToAnchor(
+            anchorID: "不存在",
+            in: markdown
+        ) { _ in unexpected = true })
+        #expect(!unexpected)
     }
 }

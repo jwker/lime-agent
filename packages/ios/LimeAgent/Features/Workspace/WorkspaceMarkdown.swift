@@ -7,6 +7,7 @@ struct WorkspaceMarkdownImage: Equatable, Sendable {
 
 enum WorkspaceMarkdownLink: Equatable, Sendable {
     case workspace(path: String)
+    case anchor(id: String)
     case external(URL)
     case unhandled
 }
@@ -34,10 +35,32 @@ enum WorkspaceMarkdownURL {
         }
         return path
     }
+
+    static func anchorURL(id: String) -> URL? {
+        var components = URLComponents()
+        components.scheme = scheme
+        components.host = "anchor"
+        components.queryItems = [URLQueryItem(name: "id", value: id)]
+        return components.url
+    }
+
+    static func anchorId(from url: URL) -> String? {
+        guard url.scheme == scheme, url.host == "anchor" else { return nil }
+        guard
+            let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+            let item = components.queryItems?.first(where: { $0.name == "id" }),
+            let id = item.value,
+            !id.isEmpty
+        else {
+            return nil
+        }
+        return id
+    }
 }
 
 enum WorkspaceMarkdownURLAction: Equatable, Sendable {
     case openFile(path: String)
+    case scrollToAnchor(id: String)
     case openExternal(URL)
     case ignore
 }
@@ -52,17 +75,38 @@ enum WorkspaceMarkdownNavigation {
             return url
         case .workspace(let path):
             return WorkspaceMarkdownURL.fileURL(path: path)
+        case .anchor(let id):
+            return WorkspaceMarkdownURL.anchorURL(id: id)
         case .unhandled:
             return nil
         }
     }
 
     static func action(for url: URL) -> WorkspaceMarkdownURLAction {
+        if let id = WorkspaceMarkdownURL.anchorId(from: url) {
+            return .scrollToAnchor(id: id)
+        }
         if let path = WorkspaceMarkdownURL.filePath(from: url) {
             return .openFile(path: path)
         }
         guard MarkdownLinkPolicy.isAllowed(url) else { return .ignore }
         return .openExternal(url)
+    }
+}
+
+
+enum WorkspaceMarkdownAnchorNavigation {
+    static func scrollToAnchor(
+        anchorID: String,
+        in markdown: String,
+        using scroll: (String) -> Void
+    ) -> Bool {
+        let blocks = MarkdownParser.parse(markdown, parseImages: true)
+        guard let slug = MarkdownHeadingSlugger.resolveAnchor(anchorID, in: blocks) else {
+            return false
+        }
+        scroll(slug)
+        return true
     }
 }
 
@@ -74,7 +118,7 @@ enum WorkspaceMarkdownResolver {
     ) -> WorkspaceMarkdownImage? {
         guard
             !source.isEmpty,
-            !isExternalReference(source),
+            !MarkdownLinkPolicy.isExternalReference(source),
             !source.hasPrefix("/")
         else {
             return nil
@@ -96,13 +140,20 @@ enum WorkspaceMarkdownResolver {
         baseFilePath: String,
         destination: String
     ) -> WorkspaceMarkdownLink {
-        if destination.isEmpty || destination.hasPrefix("#") {
+        if destination.isEmpty {
             return .unhandled
+        }
+        if destination.hasPrefix("#") {
+            let raw = String(destination.dropFirst())
+            guard !raw.isEmpty else { return .unhandled }
+            let decoded = raw.removingPercentEncoding ?? raw
+            guard !decoded.isEmpty else { return .unhandled }
+            return .anchor(id: decoded)
         }
         if let url = MarkdownLinkPolicy.externalURL(for: destination) {
             return .external(url)
         }
-        if isExternalReference(destination) {
+        if MarkdownLinkPolicy.isExternalReference(destination) {
             return .unhandled
         }
         if destination.hasPrefix("/") || destination.hasPrefix("?") {
@@ -170,18 +221,25 @@ enum WorkspaceMarkdownResolver {
 
         func collect(_ inlines: [MarkdownInline]) {
             for inline in inlines {
-                // Only top-level images are rendered as images; nested images
-                // inside emphasis or links remain inline text and are not fetched.
-                guard case .image(_, let source, _) = inline else { continue }
-                guard let target = resolveImage(
-                    baseFilePath: baseFilePath,
-                    source: source,
-                    agentId: agentId
-                ) else {
+                switch inline {
+                case .image(_, let source, _):
+                    guard let target = resolveImage(
+                        baseFilePath: baseFilePath,
+                        source: source,
+                        agentId: agentId
+                    ) else {
+                        continue
+                    }
+                    guard seen.insert(target.path).inserted else { continue }
+                    targets.append(target)
+                case .emphasis(let children),
+                     .strong(let children),
+                     .strikethrough(let children),
+                     .link(let children, _, _):
+                    collect(children)
+                case .text, .softBreak, .hardBreak, .code:
                     continue
                 }
-                guard seen.insert(target.path).inserted else { continue }
-                targets.append(target)
             }
         }
 
@@ -220,27 +278,5 @@ enum WorkspaceMarkdownResolver {
             return raw
         }
         return String(raw[..<separator])
-    }
-
-    private static func isExternalReference(_ value: String) -> Bool {
-        if value.hasPrefix("//") {
-            return true
-        }
-        guard let colon = value.firstIndex(of: ":") else { return false }
-        let scheme = value[..<colon]
-        guard let first = scheme.unicodeScalars.first, isASCIIAlpha(first) else {
-            return false
-        }
-        return scheme.unicodeScalars.allSatisfy { scalar in
-            isASCIIAlpha(scalar)
-                || (48...57).contains(scalar.value)
-                || scalar.value == 43
-                || scalar.value == 45
-                || scalar.value == 46
-        }
-    }
-
-    private static func isASCIIAlpha(_ scalar: Unicode.Scalar) -> Bool {
-        (65...90).contains(scalar.value) || (97...122).contains(scalar.value)
     }
 }

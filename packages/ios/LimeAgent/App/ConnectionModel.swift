@@ -16,6 +16,7 @@ final class ConnectionModel {
 
     private let token: String
     private let session: URLSession
+    let remoteImageLoader: RemoteImageLoader
 
     init(
         serverAddress: String,
@@ -25,6 +26,7 @@ final class ConnectionModel {
         self.serverAddress = serverAddress
         self.token = token
         self.session = session
+        self.remoteImageLoader = RemoteImageLoader(session: session)
     }
 
     var baseURL: URL? {

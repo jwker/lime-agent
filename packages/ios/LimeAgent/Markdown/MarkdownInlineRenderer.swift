@@ -12,6 +12,29 @@ enum MarkdownLinkPolicy {
         guard let scheme = url.scheme?.lowercased() else { return false }
         return scheme == "http" || scheme == "https"
     }
+
+    static func isExternalReference(_ value: String) -> Bool {
+        value.hasPrefix("//") || hasScheme(value)
+    }
+
+    static func hasScheme(_ value: String) -> Bool {
+        guard let colon = value.firstIndex(of: ":") else { return false }
+        let scheme = value[..<colon]
+        guard let first = scheme.unicodeScalars.first, isASCIIAlpha(first) else {
+            return false
+        }
+        return scheme.unicodeScalars.allSatisfy { scalar in
+            isASCIIAlpha(scalar)
+                || (48...57).contains(scalar.value)
+                || scalar.value == 43
+                || scalar.value == 45
+                || scalar.value == 46
+        }
+    }
+
+    private static func isASCIIAlpha(_ scalar: Unicode.Scalar) -> Bool {
+        (65...90).contains(scalar.value) || (97...122).contains(scalar.value)
+    }
 }
 
 enum MarkdownInlineRenderer {
@@ -124,32 +147,16 @@ enum MarkdownInlineRenderer {
                 let linkURL = style.resolveLink(destination)
                 let linkStyle = linkURL.map { style.overriding(linkURL: $0) } ?? style
                 append(text, to: &result, style: linkStyle)
-            case .image(let alt, let source, let title):
-                let titleSuffix = title.map { " \"\($0)\"" } ?? ""
+            case .image(let alt, _, _):
                 appendText(
-                    "![\(plainText(for: alt))](\(source)\(titleSuffix))",
+                    MarkdownImagePolicy.fallbackText(
+                        alt: MarkdownInlineText.plainText(for: alt)
+                    ),
                     to: &result,
                     style: style
                 )
             }
         }
-    }
-
-    private static func plainText(for inlines: [MarkdownInline]) -> String {
-        var result = ""
-        for inline in inlines {
-            switch inline {
-            case .text(let text), .code(let text):
-                result.append(text)
-            case .softBreak, .hardBreak:
-                result.append("\n")
-            case .emphasis(let children), .strong(let children), .strikethrough(let children):
-                result.append(plainText(for: children))
-            case .link(let text, _, _), .image(let text, _, _):
-                result.append(plainText(for: text))
-            }
-        }
-        return result
     }
 
     private static func appendText(

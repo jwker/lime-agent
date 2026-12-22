@@ -4,10 +4,19 @@ struct ChatView: View {
     static let userMessageMarkdownSurface: MarkdownSurface = .chatUser
     static let assistantMessageMarkdownSurface: MarkdownSurface = .chatAssistant
 
+    @MainActor
+    static func markdownOptions(imageLoader: RemoteImageLoader) -> MarkdownRenderOptions {
+        var options = MarkdownRenderOptions()
+        options.parseImages = true
+        options.remoteImageLoader = imageLoader
+        return options
+    }
+
     let agentId: String
     let agentName: String
     let sessionId: String?
     let agentIcon: String?
+    let remoteImageLoader: RemoteImageLoader
     let onSelectSession: (String?) -> Void
     let onOpenAgentDetail: () -> Void
     let onOpenFiles: () -> Void
@@ -38,6 +47,7 @@ struct ChatView: View {
         self.agentName = agentName
         self.sessionId = sessionId
         self.agentIcon = agentIcon
+        self.remoteImageLoader = connection.remoteImageLoader
         self.onSelectSession = onSelectSession
         self.onOpenAgentDetail = onOpenAgentDetail
         self.onOpenFiles = onOpenFiles
@@ -222,6 +232,7 @@ struct ChatView: View {
                         ChatItemRow(
                             item: item,
                             canRetry: model.canRetry(errorId: item.id),
+                            remoteImageLoader: remoteImageLoader,
                             onRetry: { model.retry(errorId: item.id) },
                             onProcessToggle: { suspendAutoFollowForProcessToggle() }
                         )
@@ -413,8 +424,13 @@ private enum ScrollTarget: Hashable {
 private struct ChatItemRow: View {
     let item: DisplayItem
     let canRetry: Bool
+    let remoteImageLoader: RemoteImageLoader
     let onRetry: () -> Void
     let onProcessToggle: () -> Void
+
+    private var markdownOptions: MarkdownRenderOptions {
+        ChatView.markdownOptions(imageLoader: remoteImageLoader)
+    }
 
     var body: some View {
         Group {
@@ -425,7 +441,8 @@ private struct ChatItemRow: View {
                     HuggingWidthLayout {
                         MarkdownView(
                             text: message.text,
-                            surface: ChatView.userMessageMarkdownSurface
+                            surface: ChatView.userMessageMarkdownSurface,
+                            options: markdownOptions
                         )
                     }
                     .padding(.horizontal, 14)
@@ -441,12 +458,13 @@ private struct ChatItemRow: View {
                         .fill(LimeTheme.accent)
                     )
                 }
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .contain)
                 .accessibilityLabel("用户消息：\(message.text)")
             case .assistantMessage(let message):
                 MarkdownView(
                     text: message.text,
-                    surface: ChatView.assistantMessageMarkdownSurface
+                    surface: ChatView.assistantMessageMarkdownSurface,
+                    options: markdownOptions
                 )
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 4)

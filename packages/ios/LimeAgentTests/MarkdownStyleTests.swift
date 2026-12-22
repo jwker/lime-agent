@@ -16,6 +16,10 @@ struct MarkdownStyleTests {
         #expect(style.codeHeaderPaddingHorizontal == 12)
         #expect(style.codeHeaderPaddingVertical == 7)
         #expect(style.listItemSpacing == 3)
+        #expect(style.tableCellPaddingHorizontal == 8)
+        #expect(style.tableCellPaddingVertical == 8)
+        #expect(style.tableMinColumnWidth == 72)
+        #expect(style.tableCornerRadius == 12)
 
         let expectedSizes: [CGFloat] = [21, 18.75, 16.5, 15, 13.8, 13.8]
         for (index, expected) in expectedSizes.enumerated() {
@@ -34,6 +38,14 @@ struct MarkdownStyleTests {
         #expect(style.blockSpacing == 14)
         #expect(style.codeFontSize == 13)
         #expect(style.listItemSpacing == 5)
+        #expect(style.tableCellPaddingHorizontal == 10)
+        #expect(style.tableCellPaddingVertical == 10)
+        #expect(style.tableMinColumnWidth == 88)
+        #expect(style.tableCornerRadius == 14)
+        #expect(style.tableCellPaddingHorizontal > MarkdownStyle.compact.tableCellPaddingHorizontal)
+        #expect(style.tableCellPaddingVertical > MarkdownStyle.compact.tableCellPaddingVertical)
+        #expect(style.tableMinColumnWidth > MarkdownStyle.compact.tableMinColumnWidth)
+        #expect(style.tableCornerRadius > MarkdownStyle.compact.tableCornerRadius)
         #expect(style.codePaddingHorizontal > MarkdownStyle.compact.codePaddingHorizontal)
         #expect(style.codePaddingVertical > MarkdownStyle.compact.codePaddingVertical)
         #expect(
@@ -103,6 +115,22 @@ struct MarkdownStyleTests {
             #expect(close(scaled.listNestedIndent, style.listNestedIndent * 1.5))
             #expect(close(scaled.blockquoteBarWidth, style.blockquoteBarWidth * 1.5))
             #expect(close(scaled.blockquoteIndent, style.blockquoteIndent * 1.5))
+            #expect(close(
+                scaled.tableCellPaddingHorizontal,
+                style.tableCellPaddingHorizontal * 1.5
+            ))
+            #expect(close(
+                scaled.tableCellPaddingVertical,
+                style.tableCellPaddingVertical * 1.5
+            ))
+            #expect(close(
+                scaled.tableMinColumnWidth,
+                style.tableMinColumnWidth * 1.5
+            ))
+            #expect(close(
+                scaled.tableCornerRadius,
+                style.tableCornerRadius * 1.5
+            ))
             for level in 1...6 {
                 #expect(close(
                     scaled.heading(level: level).fontSize,

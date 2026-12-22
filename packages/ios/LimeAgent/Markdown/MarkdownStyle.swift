@@ -29,6 +29,10 @@ struct MarkdownStyle: Equatable, Sendable {
     let listNestedIndent: CGFloat
     let blockquoteBarWidth: CGFloat
     let blockquoteIndent: CGFloat
+    let tableCellPaddingHorizontal: CGFloat
+    let tableCellPaddingVertical: CGFloat
+    let tableMinColumnWidth: CGFloat
+    let tableCornerRadius: CGFloat
     let headings: [MarkdownHeadingStyle]
 
     static let compact = MarkdownStyle(
@@ -49,6 +53,10 @@ struct MarkdownStyle: Equatable, Sendable {
         listNestedIndent: 19,
         blockquoteBarWidth: 3,
         blockquoteIndent: 12,
+        tableCellPaddingHorizontal: 8,
+        tableCellPaddingVertical: 8,
+        tableMinColumnWidth: 72,
+        tableCornerRadius: 12,
         headings: [
             MarkdownHeadingStyle(fontSize: 21, weight: .bold, usesSecondaryColor: false),
             MarkdownHeadingStyle(fontSize: 18.75, weight: .bold, usesSecondaryColor: false),
@@ -77,6 +85,10 @@ struct MarkdownStyle: Equatable, Sendable {
         listNestedIndent: 24,
         blockquoteBarWidth: 3,
         blockquoteIndent: 16,
+        tableCellPaddingHorizontal: 10,
+        tableCellPaddingVertical: 10,
+        tableMinColumnWidth: 88,
+        tableCornerRadius: 14,
         headings: [
             MarkdownHeadingStyle(fontSize: 28, weight: .bold, usesSecondaryColor: false),
             MarkdownHeadingStyle(fontSize: 23.2, weight: .bold, usesSecondaryColor: false),
@@ -156,6 +168,10 @@ struct MarkdownStyle: Equatable, Sendable {
             listNestedIndent: listNestedIndent * scale,
             blockquoteBarWidth: blockquoteBarWidth * scale,
             blockquoteIndent: blockquoteIndent * scale,
+            tableCellPaddingHorizontal: tableCellPaddingHorizontal * scale,
+            tableCellPaddingVertical: tableCellPaddingVertical * scale,
+            tableMinColumnWidth: tableMinColumnWidth * scale,
+            tableCornerRadius: tableCornerRadius * scale,
             headings: headings.map { heading in
                 MarkdownHeadingStyle(
                     fontSize: heading.fontSize * scale,
