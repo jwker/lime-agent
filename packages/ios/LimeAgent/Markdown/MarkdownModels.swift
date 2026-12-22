@@ -8,6 +8,12 @@ enum MarkdownParserLimits {
     static let maxNestingDepth = 24
 }
 
+enum MarkdownTableAlignment: Equatable, Sendable {
+    case left
+    case center
+    case right
+}
+
 indirect enum MarkdownInline: Equatable, Sendable {
     case text(String)
     case softBreak
@@ -16,8 +22,8 @@ indirect enum MarkdownInline: Equatable, Sendable {
     case emphasis([MarkdownInline])
     case strong([MarkdownInline])
     case strikethrough([MarkdownInline])
-    case link(text: [MarkdownInline], destination: String)
-    case image(alt: [MarkdownInline], source: String)
+    case link(text: [MarkdownInline], destination: String, title: String? = nil)
+    case image(alt: [MarkdownInline], source: String, title: String? = nil)
 }
 
 indirect enum MarkdownBlock: Equatable, Sendable {
@@ -27,6 +33,7 @@ indirect enum MarkdownBlock: Equatable, Sendable {
     case blockquote([MarkdownBlock])
     case codeBlock(MarkdownCodeBlock)
     case thematicBreak
+    case table(MarkdownTable)
 }
 
 struct MarkdownList: Equatable, Sendable {
@@ -47,4 +54,10 @@ struct MarkdownListItem: Equatable, Sendable {
 struct MarkdownCodeBlock: Equatable, Sendable {
     let language: String?
     let code: String
+}
+
+struct MarkdownTable: Equatable, Sendable {
+    let alignments: [MarkdownTableAlignment?]
+    let header: [[MarkdownInline]]
+    let rows: [[[MarkdownInline]]]
 }

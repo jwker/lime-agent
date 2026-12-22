@@ -17,9 +17,10 @@
 		1A7DC6B331DF3C50DA8480FC /* LimeAgentApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 445A62EF08B024C0CF294688 /* LimeAgentApp.swift */; };
 		1AD3FE27121142595912C33E /* AgentAvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41B8D6AE654D3720E561D2E2 /* AgentAvatarView.swift */; };
 		230B46C0A16E43BC5F3E19D5 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5F9715B59E48DF116D452D1 /* SettingsView.swift */; };
+		23FEB1B888FC3CA4C733EE7B /* MarkdownParityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3A95FBB9A441FBF66CC8784 /* MarkdownParityTests.swift */; };
+		28404C4FB5C35B2666110754 /* Markdown in Frameworks */ = {isa = PBXBuildFile; productRef = 393F77C05929DF73A4BB958A /* Markdown */; };
 		2898BB3A3BBBA90789F779DF /* WorkspaceHTMLPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71D2C4E018A17B3535CE65A6 /* WorkspaceHTMLPreviewView.swift */; };
 		2F64526F467FABEACB04E2D1 /* MarkdownInlineRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78FEE2FDEB634C11A56ED991 /* MarkdownInlineRenderer.swift */; };
-		32B2359F939393340153CB36 /* MarkdownBlockParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53E2784211DBC304925F2F33 /* MarkdownBlockParser.swift */; };
 		34510054F1B2B5CA4D5FAF8B /* LimeClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00AB8666B8179F917C310C9 /* LimeClientTests.swift */; };
 		34EB7E88A17F8993356B1781 /* ChatStreamingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5D16E5818ED4B1A28794DA6 /* ChatStreamingTests.swift */; };
 		36950D04C4869716DA7FCF9B /* AgentActionSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E3DBDC8B8330551253188F8 /* AgentActionSheets.swift */; };
@@ -77,7 +78,6 @@
 		9EA3947D091619E49AF79095 /* SessionListModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36846CBB9174708D1AFE5875 /* SessionListModel.swift */; };
 		A321359F7FFBEB2AFFC50170 /* LimeError.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC74EECAC77C5A3D917696AE /* LimeError.swift */; };
 		A4C6E74D216A62AEDB38F007 /* RelativeTimeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 347276AD2B9DE56A0690DA0C /* RelativeTimeTests.swift */; };
-		A9BA773AAB9A473B283F186E /* MarkdownInlineParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 588A365B755DAC5DC25B38AE /* MarkdownInlineParser.swift */; };
 		ACC336EBDD7AD99B25CDD9D7 /* APIModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80E1D8E0C7D8F00BCD4C97EB /* APIModels.swift */; };
 		ACE5EA9ABC0B51BA83194AAA /* ChatModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E7381648A2A4A010249ACB3 /* ChatModel.swift */; };
 		AD24C4215D9F84DFE6B7C811 /* ProcessItemPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76BDEC3FD7243583CFCC9A35 /* ProcessItemPresentation.swift */; };
@@ -109,6 +109,7 @@
 		F0495CA619840C4CA2D1EEA0 /* AppVersion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38D445010C7712B8BC364E60 /* AppVersion.swift */; };
 		F1FC32BB9FF5DECF380C4F02 /* MarkdownView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81E17674BB77E6407A91329B /* MarkdownView.swift */; };
 		FEDF5B555C7BF7C490601727 /* MarkdownParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA9F15DA3F130BD0D2D96003 /* MarkdownParserTests.swift */; };
+		FF32C128EDECC590AF7BF230 /* MarkdownDocumentAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3D1F168953B8CAF861433CF /* MarkdownDocumentAdapter.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -149,11 +150,9 @@
 		445A62EF08B024C0CF294688 /* LimeAgentApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LimeAgentApp.swift; sourceTree = "<group>"; };
 		4F0A906DD65D4523EF345BAC /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		539380F15C4F0CB1E9CB5AA5 /* ChatHistoryModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatHistoryModels.swift; sourceTree = "<group>"; };
-		53E2784211DBC304925F2F33 /* MarkdownBlockParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownBlockParser.swift; sourceTree = "<group>"; };
 		5685B11F6C15EFD4D9EB7DF0 /* ServerRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerRegistry.swift; sourceTree = "<group>"; };
 		57AD551429BC244315D72EF0 /* ChatSessionSidebarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSessionSidebarTests.swift; sourceTree = "<group>"; };
 		57C653BCA4F2AF542B57CC9A /* ServerAddress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerAddress.swift; sourceTree = "<group>"; };
-		588A365B755DAC5DC25B38AE /* MarkdownInlineParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownInlineParser.swift; sourceTree = "<group>"; };
 		59E1F2CC2F06937C6EEDEBEB /* RelativeTime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelativeTime.swift; sourceTree = "<group>"; };
 		5C90A8217F686A8D1DC2ED60 /* Timestamp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Timestamp.swift; sourceTree = "<group>"; };
 		5DEE7594FADF2DEC31386DD6 /* ServerListStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerListStore.swift; sourceTree = "<group>"; };
@@ -199,6 +198,7 @@
 		BB49E6ED7263A3705B2864EA /* AgentListDetailTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentListDetailTests.swift; sourceTree = "<group>"; };
 		BC74EECAC77C5A3D917696AE /* LimeError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LimeError.swift; sourceTree = "<group>"; };
 		BE00CFB9028FF0D56997C218 /* ChatSessionSidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSessionSidebarView.swift; sourceTree = "<group>"; };
+		C3A95FBB9A441FBF66CC8784 /* MarkdownParityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownParityTests.swift; sourceTree = "<group>"; };
 		C477FC7858DBC19C4C560A88 /* AgentFormModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentFormModel.swift; sourceTree = "<group>"; };
 		C5225512400B4AB732116C89 /* SseParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SseParser.swift; sourceTree = "<group>"; };
 		C70E6B69B1086A0313FC8276 /* WorkspaceMarkdownPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceMarkdownPreview.swift; sourceTree = "<group>"; };
@@ -214,6 +214,7 @@
 		DDE1D9E809EB9E16464D564A /* DesignAdaptationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignAdaptationTests.swift; sourceTree = "<group>"; };
 		DEA0DF304D42825C942A957D /* WorkspaceFileModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceFileModel.swift; sourceTree = "<group>"; };
 		DF8563767D696A9B44A7AD1A /* LimeAgentTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = LimeAgentTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		E3D1F168953B8CAF861433CF /* MarkdownDocumentAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownDocumentAdapter.swift; sourceTree = "<group>"; };
 		E5E97D97A33965F1C2CA3411 /* ChatComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatComposerView.swift; sourceTree = "<group>"; };
 		EC973EAD8BE26544DCED9EF9 /* ChatRecoveryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatRecoveryTests.swift; sourceTree = "<group>"; };
 		EE2644F35260471BED378AA2 /* LoginModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginModelTests.swift; sourceTree = "<group>"; };
@@ -228,6 +229,17 @@
 		FB2FE0136EDB38494DCFEE7E /* AgentFormTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentFormTests.swift; sourceTree = "<group>"; };
 		FDF92DFBF16CCAEEFDCE4ED0 /* TaskScope.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskScope.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		BE2BC000330C3A174169766B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				28404C4FB5C35B2666110754 /* Markdown in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		0C1BB0539A05E3F6DA4E2721 /* Networking */ = {
@@ -373,6 +385,7 @@
 				8DD247327D87F0FBBFBF95A5 /* DirectModelTests.swift */,
 				A00AB8666B8179F917C310C9 /* LimeClientTests.swift */,
 				EE2644F35260471BED378AA2 /* LoginModelTests.swift */,
+				C3A95FBB9A441FBF66CC8784 /* MarkdownParityTests.swift */,
 				CA9F15DA3F130BD0D2D96003 /* MarkdownParserTests.swift */,
 				0E1E5A41C51C8A0EB2D6139B /* ProcessItemPresentationTests.swift */,
 				347276AD2B9DE56A0690DA0C /* RelativeTimeTests.swift */,
@@ -450,8 +463,7 @@
 		EBAB1C97866993F3B1699998 /* Markdown */ = {
 			isa = PBXGroup;
 			children = (
-				53E2784211DBC304925F2F33 /* MarkdownBlockParser.swift */,
-				588A365B755DAC5DC25B38AE /* MarkdownInlineParser.swift */,
+				E3D1F168953B8CAF861433CF /* MarkdownDocumentAdapter.swift */,
 				78FEE2FDEB634C11A56ED991 /* MarkdownInlineRenderer.swift */,
 				DA4B0D2A8A50EEB253E40318 /* MarkdownModels.swift */,
 				0A90258323EC3D8952C589CB /* MarkdownParser.swift */,
@@ -496,6 +508,7 @@
 			buildPhases = (
 				923263569F6E129866AD5476 /* Sources */,
 				6DB5AEDC149457A92A7142DD /* Resources */,
+				BE2BC000330C3A174169766B /* Frameworks */,
 			);
 			buildRules = (
 			);
@@ -503,6 +516,7 @@
 			);
 			name = LimeAgent;
 			packageProductDependencies = (
+				393F77C05929DF73A4BB958A /* Markdown */,
 			);
 			productName = LimeAgent;
 			productReference = C9AFEE9B027BBC0F6C1DC148 /* LimeAgent.app */;
@@ -536,6 +550,9 @@
 			);
 			mainGroup = 192E2227560E5D4A2992EC88;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				97AF09A2DA5A18D12A01CBA7 /* XCRemoteSwiftPackageReference "swift-markdown" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = ECE054DC2DF23B3519090194 /* Products */;
 			projectDirPath = "";
@@ -579,6 +596,7 @@
 				4BFDD32FF791C2464F8A55E5 /* DirectModelTests.swift in Sources */,
 				34510054F1B2B5CA4D5FAF8B /* LimeClientTests.swift in Sources */,
 				77ADEFBE9AD4367238FA66F0 /* LoginModelTests.swift in Sources */,
+				23FEB1B888FC3CA4C733EE7B /* MarkdownParityTests.swift in Sources */,
 				FEDF5B555C7BF7C490601727 /* MarkdownParserTests.swift in Sources */,
 				53E66A2320C108DD580438AE /* ProcessItemPresentationTests.swift in Sources */,
 				A4C6E74D216A62AEDB38F007 /* RelativeTimeTests.swift in Sources */,
@@ -635,8 +653,7 @@
 				5450D13F1A87E7A8076BF5D1 /* LoadFailure.swift in Sources */,
 				948DE8EC6A6CD3B203F6FD9E /* LoginModel.swift in Sources */,
 				995FBE00A6A479AFC7492492 /* LoginView.swift in Sources */,
-				32B2359F939393340153CB36 /* MarkdownBlockParser.swift in Sources */,
-				A9BA773AAB9A473B283F186E /* MarkdownInlineParser.swift in Sources */,
+				FF32C128EDECC590AF7BF230 /* MarkdownDocumentAdapter.swift in Sources */,
 				2F64526F467FABEACB04E2D1 /* MarkdownInlineRenderer.swift in Sources */,
 				691C04E509D6A69F05AA4096 /* MarkdownModels.swift in Sources */,
 				391E60B8757396273B5CFBC9 /* MarkdownParser.swift in Sources */,
@@ -915,6 +932,25 @@
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		97AF09A2DA5A18D12A01CBA7 /* XCRemoteSwiftPackageReference "swift-markdown" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/swiftlang/swift-markdown.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.9.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		393F77C05929DF73A4BB958A /* Markdown */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 97AF09A2DA5A18D12A01CBA7 /* XCRemoteSwiftPackageReference "swift-markdown" */;
+			productName = Markdown;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = A1482D92759AFB031E3C791B /* Project object */;
 }

@@ -102,12 +102,17 @@ enum MarkdownInlineRenderer {
                 append(children, to: &result, style: style.overriding(weight: .bold))
             case .strikethrough(let children):
                 append(children, to: &result, style: style.overriding(isStrikethrough: true))
-            case .link(let text, let destination):
+            case .link(let text, let destination, _):
                 let linkURL = style.resolveLink(destination)
                 let linkStyle = linkURL.map { style.overriding(linkURL: $0) } ?? style
                 append(text, to: &result, style: linkStyle)
-            case .image(let alt, let source):
-                appendText("![\(plainText(for: alt))](\(source))", to: &result, style: style)
+            case .image(let alt, let source, let title):
+                let titleSuffix = title.map { " \"\($0)\"" } ?? ""
+                appendText(
+                    "![\(plainText(for: alt))](\(source)\(titleSuffix))",
+                    to: &result,
+                    style: style
+                )
             }
         }
     }
@@ -122,7 +127,7 @@ enum MarkdownInlineRenderer {
                 result.append("\n")
             case .emphasis(let children), .strong(let children), .strikethrough(let children):
                 result.append(plainText(for: children))
-            case .link(let text, _), .image(let text, _):
+            case .link(let text, _, _), .image(let text, _, _):
                 result.append(plainText(for: text))
             }
         }

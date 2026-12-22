@@ -1,19 +1,13 @@
 import Foundation
 
 enum MarkdownParser {
+    /// `parseImages` is retained for call-site compatibility. Images are always
+    /// parsed as inline nodes; the renderer decides whether to load them.
     static func parse(_ text: String, parseImages: Bool = false) -> [MarkdownBlock] {
+        _ = parseImages
         let normalized = normalizeLineEndings(text)
         do {
-            let lines = normalized
-                .split(separator: "\n", omittingEmptySubsequences: false)
-                .map(String.init)
-            var engine = MarkdownParserEngine(
-                lines: lines,
-                depth: 0,
-                allowBlockquotes: true,
-                parseImages: parseImages
-            )
-            return try engine.parseDocument()
+            return try MarkdownDocumentAdapter.parse(normalized)
         } catch {
             guard !normalized.isEmpty else { return [] }
             return [.paragraph([.text(normalized)])]

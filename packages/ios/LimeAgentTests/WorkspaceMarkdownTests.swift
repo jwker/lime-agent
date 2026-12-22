@@ -4,7 +4,7 @@ import Testing
 
 @Suite("Workspace markdown")
 struct WorkspaceMarkdownTests {
-    @Test func parserParsesImagesOnlyWhenEnabled() {
+    @Test func parserAlwaysRetainsImagesAndTables() {
         let markdown = """
         ![图](images/pic.png) 和 [链接](docs/readme.md)
 
@@ -14,21 +14,22 @@ struct WorkspaceMarkdownTests {
         | - | - |
         """
 
-        #expect(MarkdownParser.parse(markdown) == [
-            .paragraph([.text("![图](images/pic.png) 和 "), .link(text: [.text("链接")], destination: "docs/readme.md")]),
-            .paragraph([.text("<script>alert(1)</script>")]),
-            .paragraph([.text("| a | b |"), .softBreak, .text("| - | - |")]),
-        ])
-
-        #expect(MarkdownParser.parse(markdown, parseImages: true) == [
+        let expected: [MarkdownBlock] = [
             .paragraph([
-                .image(alt: [.text("图")], source: "images/pic.png"),
+                .image(alt: [.text("图")], source: "images/pic.png", title: nil),
                 .text(" 和 "),
-                .link(text: [.text("链接")], destination: "docs/readme.md"),
+                .link(text: [.text("链接")], destination: "docs/readme.md", title: nil),
             ]),
             .paragraph([.text("<script>alert(1)</script>")]),
-            .paragraph([.text("| a | b |"), .softBreak, .text("| - | - |")]),
-        ])
+            .table(MarkdownTable(
+                alignments: [nil, nil],
+                header: [[.text("a")], [.text("b")]],
+                rows: []
+            )),
+        ]
+
+        #expect(MarkdownParser.parse(markdown) == expected)
+        #expect(MarkdownParser.parse(markdown, parseImages: true) == expected)
     }
 
     @Test func parserFallbackKeepsUnsupportedMarkdownReadable() {
@@ -181,17 +182,18 @@ struct WorkspaceMarkdownTests {
         ])
     }
 
-    @Test func nestedImagesRemainReadableTextAndAreNotFetched() {
+    @Test func nestedImagesAreParsedAsNodesButNotFetched() {
         let markdown = "[![badge](badge.svg)](https://example.com) 和 **![x](a.png)**"
 
         #expect(MarkdownParser.parse(markdown, parseImages: true) == [
             .paragraph([
                 .link(
-                    text: [.image(alt: [.text("badge")], source: "badge.svg")],
-                    destination: "https://example.com"
+                    text: [.image(alt: [.text("badge")], source: "badge.svg", title: nil)],
+                    destination: "https://example.com",
+                    title: nil
                 ),
                 .text(" 和 "),
-                .strong([.image(alt: [.text("x")], source: "a.png")]),
+                .strong([.image(alt: [.text("x")], source: "a.png", title: nil)]),
             ]),
         ])
         #expect(WorkspaceMarkdownResolver.imageTargets(

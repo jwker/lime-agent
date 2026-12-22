@@ -133,6 +133,8 @@ private struct MarkdownBlockView: View {
             MarkdownCodeBlockView(block: codeBlock)
         case .thematicBreak:
             MarkdownThematicBreakView()
+        case .table(let table):
+            MarkdownTableView(table: table, textColor: textColor, options: options)
         }
     }
 
@@ -155,7 +157,7 @@ private struct MarkdownBlockView: View {
             return MarkdownBlockLayout(top: isFirst ? 0 : 1, bottom: isLast ? 0 : 9)
         case .thematicBreak:
             return MarkdownBlockLayout(top: isFirst ? 0 : 3, bottom: isLast ? 0 : 9)
-        case .paragraph, .list, .blockquote:
+        case .paragraph, .list, .blockquote, .table:
             return MarkdownBlockLayout(top: 0, bottom: isLast ? 0 : 9)
         }
     }
@@ -208,7 +210,7 @@ private struct MarkdownParagraphView: View {
 
 private enum MarkdownInlineSegment {
     case text([MarkdownInline])
-    case image(alt: [MarkdownInline], source: String)
+    case image(alt: [MarkdownInline], source: String, title: String?)
 }
 
 private struct MarkdownInlineFlowView: View {
@@ -234,12 +236,12 @@ private struct MarkdownInlineFlowView: View {
         var result: [MarkdownInlineSegment] = []
         var buffer: [MarkdownInline] = []
         for inline in content {
-            if case .image(let alt, let source) = inline {
+            if case .image(let alt, let source, let title) = inline {
                 if !buffer.isEmpty {
                     result.append(.text(buffer))
                     buffer = []
                 }
-                result.append(.image(alt: alt, source: source))
+                result.append(.image(alt: alt, source: source, title: title))
             } else {
                 buffer.append(inline)
             }
@@ -255,11 +257,11 @@ private struct MarkdownInlineFlowView: View {
         switch segment {
         case .text(let inlines):
             textView(inlines)
-        case .image(let alt, let source):
+        case .image(let alt, let source, let title):
             if let imageBuilder = options.imageBuilder {
                 imageBuilder(source)
             } else {
-                textView([.image(alt: alt, source: source)])
+                textView([.image(alt: alt, source: source, title: title)])
             }
         }
     }
@@ -422,6 +424,43 @@ private struct MarkdownCodeBlockView: View {
         UIPasteboard.general.string = block.code
         isCopied = true
         LimeAccessibility.announce("已复制")
+    }
+}
+
+private struct MarkdownTableView: View {
+    let table: MarkdownTable
+    let textColor: Color
+    let options: MarkdownRenderOptions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            rowView(table.header)
+            ForEach(Array(table.rows.enumerated()), id: \.offset) { _, row in
+                rowView(row)
+            }
+        }
+    }
+
+    private func rowView(_ cells: [[MarkdownInline]]) -> some View {
+        MarkdownInlineFlowView(
+            content: joinedCells(cells),
+            fontSize: MarkdownInlineRenderer.Style.bodyFontSize,
+            weight: .regular,
+            textColor: textColor,
+            lineSpacing: 5,
+            options: options
+        )
+    }
+
+    private func joinedCells(_ cells: [[MarkdownInline]]) -> [MarkdownInline] {
+        var result: [MarkdownInline] = []
+        for (index, cell) in cells.enumerated() {
+            if index > 0 {
+                result.append(.text(" | "))
+            }
+            result.append(contentsOf: cell)
+        }
+        return result
     }
 }
 

@@ -171,8 +171,8 @@ enum WorkspaceMarkdownResolver {
         func collect(_ inlines: [MarkdownInline]) {
             for inline in inlines {
                 // Only top-level images are rendered as images; nested images
-                // inside emphasis or links degrade to readable text.
-                guard case .image(_, let source) = inline else { continue }
+                // inside emphasis or links remain inline text and are not fetched.
+                guard case .image(_, let source, _) = inline else { continue }
                 guard let target = resolveImage(
                     baseFilePath: baseFilePath,
                     source: source,
@@ -199,6 +199,12 @@ enum WorkspaceMarkdownResolver {
                     }
                 case .blockquote(let children):
                     collect(children)
+                case .table(let table):
+                    for row in [table.header] + table.rows {
+                        for cell in row {
+                            collect(cell)
+                        }
+                    }
                 case .codeBlock, .thematicBreak:
                     continue
                 }

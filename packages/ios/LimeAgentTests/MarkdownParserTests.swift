@@ -47,7 +47,7 @@ struct MarkdownParserTests {
         ])
     }
 
-    @Test func parsesInlineFormattingAndUnsupportedImages() {
+    @Test func parsesInlineFormattingAndImages() {
         let markdown = """
         **加粗** *斜体* ~~删除~~ `code` `**原样**`
         [链接](https://example.com/a?x=1&y=2) 和 [相对](/docs/readme.md) 和 ![图](https://example.com/a.png)
@@ -68,7 +68,8 @@ struct MarkdownParserTests {
                 .link(text: [.text("链接")], destination: "https://example.com/a?x=1&y=2"),
                 .text(" 和 "),
                 .link(text: [.text("相对")], destination: "/docs/readme.md"),
-                .text(" 和 ![图](https://example.com/a.png)"),
+                .text(" 和 "),
+                .image(alt: [.text("图")], source: "https://example.com/a.png", title: nil),
             ]),
         ])
     }
@@ -153,9 +154,17 @@ struct MarkdownParserTests {
 
         #expect(MarkdownParser.parse(markdown) == [
             .paragraph([
-                .link(text: [.text("标题")], destination: "https://example.com/a_(b)"),
+                .link(
+                    text: [.text("标题")],
+                    destination: "https://example.com/a_(b)",
+                    title: "提示"
+                ),
                 .text(" 和 "),
-                .link(text: [.text("尖括号")], destination: "https://example.com/a b"),
+                .link(
+                    text: [.text("尖括号")],
+                    destination: "https://example.com/a b",
+                    title: nil
+                ),
             ]),
         ])
     }
@@ -283,41 +292,135 @@ struct MarkdownParserTests {
         ])
     }
 
-    @Test func degradesUnsupportedSyntaxToReadableText() {
+    @Test func keepsInlineHTMLAsLiteralText() {
+        let markdown = "前 <span class=\"x\">**后**</span> 尾"
+
+        #expect(MarkdownParser.parse(markdown) == [
+            .paragraph([
+                .text("前 <span class=\"x\">"),
+                .strong([.text("后")]),
+                .text("</span> 尾"),
+            ]),
+        ])
+    }
+
+    @Test func parsesTablesAndNestedBlockquotes() {
         let markdown = """
         | 名称 | 值 |
         | --- | --- |
         | a | b |
 
+        > 外层
+        > > 内层
+        """
+
+        #expect(MarkdownParser.parse(markdown) == [
+            .table(MarkdownTable(
+                alignments: [nil, nil],
+                header: [[.text("名称")], [.text("值")]],
+                rows: [[[.text("a")], [.text("b")]]]
+            )),
+            .blockquote([
+                .paragraph([.text("外层")]),
+                .blockquote([
+                    .paragraph([.text("内层")]),
+                ]),
+            ]),
+        ])
+    }
+
+    @Test func degradesFootnotesAndTaskListsToReadableText() {
+        let markdown = """
         脚注[^1]
 
         [^1]: 说明
 
         - [ ] 未完成
         - [x] 已完成
-
-        > 外层
-        > > 内层
         """
 
-        let blocks = MarkdownParser.parse(markdown)
-        #expect(blocks == [
-            .paragraph([
-                .text("| 名称 | 值 |"),
-                .softBreak,
-                .text("| --- | --- |"),
-                .softBreak,
-                .text("| a | b |"),
-            ]),
+        #expect(MarkdownParser.parse(markdown) == [
             .paragraph([.text("脚注[^1]")]),
             .paragraph([.text("[^1]: 说明")]),
             .list(MarkdownList(kind: .unordered, items: [
                 MarkdownListItem(content: [.text("[ ] 未完成")], children: []),
                 MarkdownListItem(content: [.text("[x] 已完成")], children: []),
             ])),
+        ])
+    }
+
+    @Test func leavesFootnoteDefinitionsInsideCodeBlocksUntouched() {
+        let markdown = """
+        > ```
+        > [^1]: 引用内代码
+
+        - 项目
+          ```
+          [^1]: 列表内代码
+          ```
+
+        [^2]: 正文脚注
+        """
+
+        #expect(MarkdownParser.parse(markdown) == [
             .blockquote([
-                .paragraph([.text("外层"), .softBreak, .text("> 内层")]),
+                .codeBlock(MarkdownCodeBlock(language: nil, code: "[^1]: 引用内代码")),
             ]),
+            .list(MarkdownList(kind: .unordered, items: [
+                MarkdownListItem(
+                    content: [.text("项目")],
+                    children: [
+                        .codeBlock(MarkdownCodeBlock(language: nil, code: "[^1]: 列表内代码")),
+                    ]
+                ),
+            ])),
+            .paragraph([.text("[^2]: 正文脚注")]),
+        ])
+    }
+
+    @Test func preservesLiteralPunctuationWithoutSmartReplacements() {
+        let markdown = "\"直引号\" 和 '单引号' 和 -- 和 ... 和 (c)"
+
+        #expect(MarkdownParser.parse(markdown) == [
+            .paragraph([.text(markdown)]),
+        ])
+    }
+
+    @Test func linkifiesBareURLsOutsideCodeAndExistingLinks() {
+        let markdown = """
+        https://example.com/a，见 https://example.com/b.
+        `https://example.com/c`
+        [https://example.com/d](https://example.com/e)
+
+        ```text
+        https://example.com/f
+        ```
+        """
+
+        #expect(MarkdownParser.parse(markdown) == [
+            .paragraph([
+                .link(
+                    text: [.text("https://example.com/a")],
+                    destination: "https://example.com/a",
+                    title: nil
+                ),
+                .text("，见 "),
+                .link(
+                    text: [.text("https://example.com/b")],
+                    destination: "https://example.com/b",
+                    title: nil
+                ),
+                .text("."),
+                .softBreak,
+                .code("https://example.com/c"),
+                .softBreak,
+                .link(
+                    text: [.text("https://example.com/d")],
+                    destination: "https://example.com/e",
+                    title: nil
+                ),
+            ]),
+            .codeBlock(MarkdownCodeBlock(language: "text", code: "https://example.com/f")),
         ])
     }
 
@@ -351,29 +454,55 @@ struct MarkdownParserTests {
         let value = 1
         ```
         """
-
+        let heading = MarkdownBlock.heading(level: 2, content: [.text("更新")])
+        let firstItem = MarkdownListItem(
+            content: [.text("已完成 "), .strong([.text("事项")])],
+            children: []
+        )
+        let secondItem = MarkdownListItem(content: [.text("下一项")], children: [])
         let prefixes = [
-            "## 更",
-            "## 更新\n\n- 已完成 **事",
+            "## 更新",
+            "## 更新\n\n- 已完成 **事项**",
+            "## 更新\n\n- 已完成 **事项**\n- 下一项",
             "## 更新\n\n- 已完成 **事项**\n- 下一项\n\n```swift\nlet value = 1",
             completed,
         ]
-        for prefix in prefixes {
+        let expected: [[MarkdownBlock]] = [
+            [heading],
+            [
+                heading,
+                .list(MarkdownList(kind: .unordered, items: [firstItem])),
+            ],
+            [
+                heading,
+                .list(MarkdownList(kind: .unordered, items: [firstItem, secondItem])),
+            ],
+            [
+                heading,
+                .list(MarkdownList(kind: .unordered, items: [firstItem, secondItem])),
+                .codeBlock(MarkdownCodeBlock(language: "swift", code: "let value = 1")),
+            ],
+            [
+                heading,
+                .list(MarkdownList(kind: .unordered, items: [firstItem, secondItem])),
+                .codeBlock(MarkdownCodeBlock(language: "swift", code: "let value = 1")),
+            ],
+        ]
+        for (index, prefix) in prefixes.enumerated() {
             let first = MarkdownParser.parse(prefix)
             let second = MarkdownParser.parse(prefix)
             #expect(first == second)
+            #expect(first == expected[index], "前缀 \(index) 的解析结构不应变化")
         }
 
-        #expect(MarkdownParser.parse(prefixes[2]) == [
-            .heading(level: 2, content: [.text("更新")]),
-            .list(MarkdownList(kind: .unordered, items: [
-                MarkdownListItem(content: [
-                    .text("已完成 "),
-                    .strong([.text("事项")]),
-                ], children: []),
-                MarkdownListItem(content: [.text("下一项")], children: []),
-            ])),
-            .codeBlock(MarkdownCodeBlock(language: "swift", code: "let value = 1")),
-        ])
+        let unclosedFenceStart = "## 更新\n\n- 已完成 **事项**\n- 下一项\n\n```swift\n"
+        let fenceBody = "let value = 1"
+        for endIndex in 1...fenceBody.count {
+            let code = String(fenceBody.prefix(endIndex))
+            let blocks = MarkdownParser.parse(unclosedFenceStart + code)
+            #expect(blocks == expected[2] + [
+                .codeBlock(MarkdownCodeBlock(language: "swift", code: code)),
+            ])
+        }
     }
 }
