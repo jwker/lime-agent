@@ -162,7 +162,7 @@ struct MarkdownParserTests {
                 .text(" 和 "),
                 .link(
                     text: [.text("尖括号")],
-                    destination: "https://example.com/a b",
+                    destination: "https://example.com/a%20b",
                     title: nil
                 ),
             ]),

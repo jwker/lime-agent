@@ -36,6 +36,18 @@ describe("共享 Markdown 渲染子集", () => {
     expect(html).not.toContain("<a ");
   });
 
+  it("原始 HTML 仅文本展示，任务列表勾选标记降级为可读文本", () => {
+    const html = renderChatMarkdown(
+      '<script>alert("x")</script>\n\n- [x] 已完成\n- [ ] 未完成',
+    );
+
+    expect(html).not.toContain("<script");
+    expect(html).toContain("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;");
+    expect(html).not.toContain('type="checkbox"');
+    expect(html).toContain("[x] 已完成");
+    expect(html).toContain("[ ] 未完成");
+  });
+
   it("共享夹具包含唯一用例且顶层字段完整", () => {
     expect(fixture.version).toBe(1);
     expect(fixture.cases.length).toBeGreaterThan(0);

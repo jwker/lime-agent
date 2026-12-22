@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { mount } from "@vue/test-utils";
+import ChatMarkdown from "../src/components/ChatMarkdown.vue";
 import { renderChatHtml as renderHtml } from "./markdown-test-utils.js";
 
 describe("Markdown 代码块渲染", () => {
@@ -45,6 +47,30 @@ describe("Markdown 代码块渲染", () => {
     expect(
       indentedBlock?.querySelectorAll("button.md-copy-btn"),
     ).toHaveLength(1);
+  });
+
+  it("流式未闭合代码围栏在增量文本中稳定按代码块渲染", async () => {
+    const wrapper = mount(ChatMarkdown, {
+      props: { text: "## 更新" },
+    });
+
+    expect(wrapper.find("h2").text()).toBe("更新");
+    expect(wrapper.find(".md-code-block").exists()).toBe(false);
+
+    await wrapper.setProps({ text: "## 更新\n\n```swift\nlet" });
+    let block = wrapper.find(".md-code-block");
+    expect(block.exists()).toBe(true);
+    expect(block.find(".md-code-lang").text()).toBe("swift");
+    expect(block.find("pre > code").text()).toBe("let");
+    expect(block.find("button.md-copy-btn").text()).toBe("复制");
+
+    await wrapper.setProps({ text: "## 更新\n\n```swift\nlet value = 1" });
+    block = wrapper.find(".md-code-block");
+    expect(wrapper.findAll(".md-code-block")).toHaveLength(1);
+    expect(block.find(".md-code-lang").text()).toBe("swift");
+    expect(block.find("pre > code").text()).toBe("let value = 1");
+    expect(wrapper.find("h2").text()).toBe("更新");
+    wrapper.unmount();
   });
 
   it("转义代码内容与围栏语言信息，不引入可执行标记", () => {

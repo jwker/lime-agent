@@ -31,40 +31,30 @@ const markdown = new MarkdownIt(markdownOptions);
 
 const footnoteDefinitionPattern =
   /^((?: {0,3}(?:>|[-*+]|\d{1,9}[.)])[ \t]*)*(?: {0,3}))\[\^[^\]]+\]:/;
-const fenceOpeningPattern = /^ {0,3}(`{3,}|~{3,})(.*)$/;
-const fenceClosingPattern = /^ {0,3}(`{3,}|~{3,})\s*$/;
+
+function codeLineIndexes(source: string): Set<number> {
+  const lines = new Set<number>();
+  for (const token of markdown.parse(source, {})) {
+    if (token.type !== "fence" && token.type !== "code_block") continue;
+    const start = token.map?.[0];
+    const end = token.map?.[1];
+    if (start === undefined || end === undefined) continue;
+    for (let line = start; line < end; line += 1) {
+      lines.add(line);
+    }
+  }
+  return lines;
+}
 
 // markdown-it treats `[^1]: ...` as a link reference definition by default,
-// which swallows footnote text. Escape definition lines outside code fences so
+// which swallows footnote text. Escape definition lines outside code blocks so
 // footnotes stay literal, readable paragraphs like the shared subset requires.
 function escapeFootnoteDefinitions(source: string): string {
-  let fence: { marker: "`" | "~"; length: number } | null = null;
+  const codeLines = codeLineIndexes(source);
   return source
     .split(/\r\n|\r|\n/)
-    .map((line) => {
-      if (fence !== null) {
-        const closing = fenceClosingPattern.exec(line);
-        if (
-          closing?.[1] !== undefined &&
-          closing[1][0] === fence.marker &&
-          closing[1].length >= fence.length
-        ) {
-          fence = null;
-        }
-        return line;
-      }
-      const opening = fenceOpeningPattern.exec(line);
-      if (opening?.[1] !== undefined) {
-        const marker = opening[1][0];
-        const info = opening[2] ?? "";
-        if (marker === "~" || !info.includes("`")) {
-          fence = {
-            marker: marker === "~" ? "~" : "`",
-            length: opening[1].length,
-          };
-          return line;
-        }
-      }
+    .map((line, index) => {
+      if (codeLines.has(index)) return line;
       const definition = footnoteDefinitionPattern.exec(line);
       if (definition?.[1] !== undefined) {
         const prefix = definition[1];

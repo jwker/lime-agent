@@ -204,6 +204,35 @@ struct WorkspaceMarkdownTests {
         ])
     }
 
+    @Test func parsedDestinationsResolveWorkspaceImagesAndLinksAfterEncoding() {
+        let markdown = """
+        ![图](<images/图 1.png>)
+
+        [指南](<指南 1.md>)
+        """
+
+        #expect(WorkspaceMarkdownResolver.imageTargets(
+            in: markdown,
+            baseFilePath: "docs/guide.md",
+            agentId: "demo"
+        ) == [
+            WorkspaceMarkdownImage(
+                path: "docs/images/图 1.png",
+                previewUrl: "/api/agents/demo/workspace/preview/docs/images/%E5%9B%BE%201.png"
+            ),
+        ])
+        guard case .paragraph(let inlines) = MarkdownParser.parse(markdown).last,
+              case .link(_, let destination, _)? = inlines.last
+        else {
+            Issue.record("应解析出链接节点")
+            return
+        }
+        #expect(WorkspaceMarkdownResolver.resolveLink(
+            baseFilePath: "docs/guide.md",
+            destination: destination
+        ) == .workspace(path: "docs/指南 1.md"))
+    }
+
     @Test func nestedImagesAreParsedAndCollectedAsTargets() {
         let markdown = "[![badge](badge.svg)](https://example.com) 和 **![x](a.png)**"
 

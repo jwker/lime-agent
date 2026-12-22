@@ -8,7 +8,15 @@ enum MarkdownDocumentAdapter {
     ]
 
     static func parse(_ source: String) throws -> [MarkdownBlock] {
-        let prepared = escapeFootnoteDefinitions(source)
+        let codeLines = codeLineIndexes(in: source)
+        let escapedFootnotes = escapeFootnoteDefinitions(
+            source,
+            codeLineIndexes: codeLines
+        )
+        let prepared = escapeTaskListMarkers(
+            escapedFootnotes,
+            codeLineIndexes: codeLines
+        )
         let document = Document(parsing: prepared, options: parseOptions)
         return try convertBlocks(document.children, depth: 0)
     }
@@ -259,7 +267,9 @@ enum MarkdownDocumentAdapter {
         if let link = markup as? Link {
             result.append(.link(
                 text: try convertChildren(of: link, allowLinks: false, depth: depth),
-                destination: link.destination ?? "",
+                destination: MarkdownURLNormalizer.normalizeDestination(
+                    link.destination ?? ""
+                ),
                 title: normalizedTitle(link.title)
             ))
             return
@@ -267,7 +277,9 @@ enum MarkdownDocumentAdapter {
         if let image = markup as? Image {
             result.append(.image(
                 alt: try convertChildren(of: image, allowLinks: false, depth: depth),
-                source: image.source ?? "",
+                source: MarkdownURLNormalizer.normalizeDestination(
+                    image.source ?? ""
+                ),
                 title: normalizedTitle(image.title)
             ))
             return
@@ -352,8 +364,8 @@ enum MarkdownDocumentAdapter {
                 appendTextNode(String(text[cursor..<urlRange.lowerBound]), to: &result)
             }
             result.append(.link(
-                text: [.text(trimmed)],
-                destination: trimmed,
+                text: [.text(MarkdownURLNormalizer.displayText(trimmed))],
+                destination: MarkdownURLNormalizer.normalizeDestination(trimmed),
                 title: nil
             ))
             cursor = urlRange.upperBound
@@ -419,40 +431,83 @@ enum MarkdownDocumentAdapter {
         return result
     }
 
+    private static let blockPrefixTokenPattern =
+        #" {0,3}(?:>|[-+*]|\d{1,9}[.)])[ \t]*"#
+
     private static let footnoteDefinitionRegex = try! NSRegularExpression(
-        pattern: #"^((?: {0,3}(?:>|[-*+]|\d{1,9}[.)])[ \t]*)*(?: {0,3}))\[\^[^\]]+\]:"#
+        pattern: #"^((?:"# + blockPrefixTokenPattern + #")*(?: {0,3}))\[\^[^\]]+\]:"#
     )
 
-    private static func escapeFootnoteDefinitions(_ source: String) -> String {
+    private static let taskListMarkerRegex = try! NSRegularExpression(
+        pattern: #"^((?:"# + blockPrefixTokenPattern + #")+)\[([ xX])\](?=[ \t]|$)"#
+    )
+
+    private static let listMarkerInPrefixRegex = try! NSRegularExpression(
+        pattern: #"(?:[-+*]|\d{1,9}[.)])"#
+    )
+
+    private static func mapLinesOutsideCode(
+        _ source: String,
+        codeLineIndexes: Set<Int>,
+        _ transform: (String) -> String
+    ) -> String {
         var lines = source
             .split(separator: "\n", omittingEmptySubsequences: false)
             .map(String.init)
-        let candidates = lines.indices.filter { index in
-            let line = lines[index]
-            return footnoteDefinitionRegex.firstMatch(
-                in: line,
-                range: NSRange(line.startIndex..., in: line)
-            ) != nil
-        }
-        guard !candidates.isEmpty else { return source }
-
-        let codeLines = codeBlockLines(in: source)
-        for index in candidates where !codeLines.contains(index + 1) {
-            let line = lines[index]
-            guard let match = footnoteDefinitionRegex.firstMatch(
-                in: line,
-                range: NSRange(line.startIndex..., in: line)
-            ), let prefixRange = Range(match.range(at: 1), in: line) else {
-                continue
-            }
-            lines[index] = String(line[..<prefixRange.upperBound])
-                + "\\"
-                + String(line[prefixRange.upperBound...])
+        for index in lines.indices where !codeLineIndexes.contains(index) {
+            lines[index] = transform(lines[index])
         }
         return lines.joined(separator: "\n")
     }
 
-    private static func codeBlockLines(in source: String) -> Set<Int> {
+    private static func escapeFootnoteDefinitions(
+        _ source: String,
+        codeLineIndexes: Set<Int>
+    ) -> String {
+        mapLinesOutsideCode(source, codeLineIndexes: codeLineIndexes) { line in
+            guard let match = footnoteDefinitionRegex.firstMatch(
+                in: line,
+                range: NSRange(line.startIndex..., in: line)
+            ), let prefixRange = Range(match.range(at: 1), in: line) else {
+                return line
+            }
+            return String(line[..<prefixRange.upperBound])
+                + "\\"
+                + String(line[prefixRange.upperBound...])
+        }
+    }
+
+    private static func escapeTaskListMarkers(
+        _ source: String,
+        codeLineIndexes: Set<Int>
+    ) -> String {
+        mapLinesOutsideCode(source, codeLineIndexes: codeLineIndexes) { line in
+            let nsLine = line as NSString
+            let fullRange = NSRange(location: 0, length: nsLine.length)
+            guard let match = taskListMarkerRegex.firstMatch(
+                in: line,
+                range: fullRange
+            ) else {
+                return line
+            }
+            let prefix = nsLine.substring(with: match.range(at: 1))
+            let prefixRange = NSRange(location: 0, length: (prefix as NSString).length)
+            // A blockquote-only prefix such as `> [x]` is ordinary text, not a task item.
+            guard listMarkerInPrefixRegex.firstMatch(
+                in: prefix,
+                range: prefixRange
+            ) != nil else {
+                return line
+            }
+            let bracketLocation = match.range.location + match.range(at: 1).length
+            return nsLine.replacingCharacters(
+                in: NSRange(location: bracketLocation, length: 1),
+                with: "\\["
+            )
+        }
+    }
+
+    private static func codeLineIndexes(in source: String) -> Set<Int> {
         let document = Document(parsing: source, options: [.disableSmartOpts])
         var lines = Set<Int>()
         var stack: [Markup] = Array(document.children)
@@ -461,7 +516,7 @@ enum MarkdownDocumentAdapter {
                 let start = range.lowerBound.line
                 let end = range.upperBound.line
                 if start > 0, start <= end {
-                    lines.formUnion(start...end)
+                    lines.formUnion((start - 1)...(end - 1))
                 }
             }
             stack.append(contentsOf: Array(markup.children))

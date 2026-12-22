@@ -218,7 +218,7 @@ afterEach(() => {
 describe("安全 Markdown 渲染", () => {
   it("禁用原始 HTML，链接安全打开，代码块使用等宽 pre/code", () => {
     const html = renderChatMarkdown(
-      '<script>alert("x")</script>\n\n[站点](https://example.com)\n\n```\nconst a = 1;\n```\n\n[x](javascript:alert(1))',
+      '<script>alert("x")</script>\n\n[站点](https://example.com)\n\n```\nconst a = 1;\n```\n\n[x](javascript:alert(1))\n\n[本地](file:///tmp/a.txt)',
     );
 
     expect(html).not.toContain("<script>");
@@ -228,6 +228,7 @@ describe("安全 Markdown 渲染", () => {
     expect(html).toContain('rel="noopener noreferrer"');
     expect(html).toContain("<pre><code>const a = 1;");
     expect(html).not.toContain('href="javascript:');
+    expect(html).not.toContain('href="file:');
   });
 
   it("格式化会话时间为本地时间", () => {
