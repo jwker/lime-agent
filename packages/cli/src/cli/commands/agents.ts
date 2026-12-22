@@ -14,7 +14,7 @@ export async function agentsCommand(ctx: CoreContext): Promise<void> {
       agents.map((agent) => [
         agent.id,
         agent.name,
-        agent.model,
+        agent.model ?? "",
         agent.description,
       ]),
     ),

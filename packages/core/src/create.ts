@@ -9,6 +9,11 @@ import {
   rm,
 } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
+import {
+  builtInAgentReadOnlyError,
+  isBuiltInAgentId,
+  listBuiltInAgents,
+} from "./builtin-agents.js";
 import type { CoreContext } from "./context.js";
 import {
   type AgentConfig,
@@ -72,9 +77,12 @@ export async function copyAgent(
   targetId: string,
   name?: string,
 ): Promise<AgentConfig> {
-  await ensureRoot(ctx);
+  if (isBuiltInAgentId(sourceId)) {
+    throw builtInAgentReadOnlyError(sourceId);
+  }
   validateAgentId(sourceId);
   validateAgentId(targetId);
+  await ensureRoot(ctx);
 
   if (sourceId === targetId) {
     throw new LimeError(`不能把 Agent "${sourceId}" 复制到它自己。`, {
@@ -122,8 +130,8 @@ async function createAgentInternal(
   input: CreateAgentInput,
   source?: ResourceSource,
 ): Promise<AgentConfig> {
-  await ensureRoot(ctx);
   validateAgentId(input.id);
+  await ensureRoot(ctx);
 
   const targetPath = agentDir(ctx, input.id);
   await assertAgentAbsent(targetPath, input.id);
@@ -336,6 +344,9 @@ export async function removeAgent(
   ctx: CoreContext,
   id: string,
 ): Promise<string> {
+  if (isBuiltInAgentId(id)) {
+    throw builtInAgentReadOnlyError(id);
+  }
   await ensureRoot(ctx);
   validateAgentId(id);
 
@@ -373,12 +384,22 @@ export async function removeAgent(
 }
 
 export async function listAgents(ctx: CoreContext): Promise<AgentSummary[]> {
+  const builtIns: AgentSummary[] = listBuiltInAgents().map((agent) => ({
+    id: agent.id,
+    name: agent.name,
+    description: agent.description,
+    icon: agent.icon,
+    builtIn: true,
+    readOnly: true,
+    feature: agent.feature,
+  }));
+
   let entries;
   try {
     entries = await readdir(agentsDir(ctx), { withFileTypes: true });
   } catch (error) {
     if (isErrno(error, "ENOENT")) {
-      return [];
+      return builtIns;
     }
     throw new LimeError(
       `读取 Agent 列表失败：${errorMessage(error)}`,
@@ -392,7 +413,11 @@ export async function listAgents(ctx: CoreContext): Promise<AgentSummary[]> {
 
   const summaries: AgentSummary[] = [];
   for (const entry of entries) {
-    if (!entry.isDirectory() || entry.name.startsWith(".")) {
+    if (
+      !entry.isDirectory() ||
+      entry.name.startsWith(".") ||
+      isBuiltInAgentId(entry.name)
+    ) {
       continue;
     }
 
@@ -413,7 +438,7 @@ export async function listAgents(ctx: CoreContext): Promise<AgentSummary[]> {
   }
 
   summaries.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return summaries;
+  return [...builtIns, ...summaries];
 }
 
 async function assertAgentAbsent(target: string, id: string): Promise<void> {

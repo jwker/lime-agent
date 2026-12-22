@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
+import {
+  builtInAgentIdReservedError,
+  builtInAgentNoConfigError,
+  isBuiltInAgentId,
+  type BuiltInAgentFeature,
+} from "./builtin-agents.js";
 import type { CoreContext } from "./context.js";
 import { LimeError, errorMessage, isLimeError } from "./errors.js";
 import { agentDir, isInside } from "./paths.js";
@@ -64,8 +70,11 @@ export interface AgentSummary {
   id: string;
   name: string;
   description: string;
-  model: string;
+  model?: string;
   icon?: string;
+  builtIn?: boolean;
+  readOnly?: boolean;
+  feature?: BuiltInAgentFeature;
 }
 
 export const AGENT_ID_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
@@ -176,6 +185,10 @@ export function validateAgentId(id: unknown): void {
       code: "INVALID_AGENT_ID",
       hint: `不能使用以下保留字：${RESERVED_SUBCOMMANDS.join("、")}。`,
     });
+  }
+
+  if (isBuiltInAgentId(id)) {
+    throw builtInAgentIdReservedError(id);
   }
 }
 
@@ -428,6 +441,9 @@ export async function loadAgent(
   ctx: CoreContext,
   id: string,
 ): Promise<LoadedAgent> {
+  if (isBuiltInAgentId(id)) {
+    throw builtInAgentNoConfigError(id);
+  }
   validateAgentId(id);
   const agentPath = agentDir(ctx, id);
   return loadAgentFromDir(agentPath, id);

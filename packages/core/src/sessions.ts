@@ -99,13 +99,26 @@ export async function listSessions(
     }
   }
 
-  sessions.sort((a, b) => {
-    if (a.createdAt !== b.createdAt) {
-      return a.createdAt < b.createdAt ? 1 : -1;
-    }
-    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-  });
+  sessions.sort(compareSessionSummaries);
   return sessions;
+}
+
+export async function listSessionsInDirectory(
+  dir: string,
+): Promise<SessionSummary[]> {
+  const sessions = await listSessionsInDir(dir);
+  sessions.sort(compareSessionSummaries);
+  return sessions;
+}
+
+function compareSessionSummaries(
+  a: SessionSummary,
+  b: SessionSummary,
+): number {
+  if (a.createdAt !== b.createdAt) {
+    return a.createdAt < b.createdAt ? 1 : -1;
+  }
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
 async function listSessionsInDir(dir: string): Promise<SessionSummary[]> {

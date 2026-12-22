@@ -23,6 +23,18 @@ export const routes: RouteRecordRaw[] = [
     component: SessionHomeView,
   },
   {
+    path: "/agents/direct-model",
+    redirect: "/agents/direct-model/chat",
+  },
+  {
+    path: "/agents/direct-model/edit",
+    redirect: "/agents/direct-model/chat",
+  },
+  {
+    path: "/agents/direct-model/files",
+    redirect: "/agents/direct-model/chat",
+  },
+  {
     path: "/agents/:id/chat",
     name: "agent-chat",
     component: ChatView,

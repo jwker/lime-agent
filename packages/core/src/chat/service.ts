@@ -1,7 +1,31 @@
+import { rm } from "node:fs/promises";
 import type { CoreContext } from "../context.js";
+import {
+  isBuiltInAgentId,
+  isDirectModelAgentId,
+} from "../builtin-agents.js";
+import {
+  createDirectSessionFile,
+  directSessionFilePath,
+  ensureDirectModelDirs,
+  listDirectSessions,
+  readDirectCompletedMessages,
+} from "../direct-model/store.js";
+import {
+  PiDirectModelRuntime,
+  type DirectModelContextMessage,
+  type DirectModelRuntime,
+} from "../direct-model/runtime.js";
+import { createDirectTurnHandle } from "../direct-model/turn.js";
 import { LimeError, errorMessage } from "../errors.js";
 import { createRunLogger, type RunLogger } from "../logs.js";
-import { logsDir } from "../paths.js";
+import { resolveDefaultModel } from "../model-defaults.js";
+import {
+  directModelDir,
+  directModelLogsDir,
+  directModelSessionsDir,
+  logsDir,
+} from "../paths.js";
 import { resolveUserPiDir } from "../runtime/launch-config.js";
 import {
   listSessions,
@@ -44,6 +68,7 @@ export interface ChatServiceOptions {
   env?: NodeJS.ProcessEnv;
   userConfigDir?: string;
   now?: () => Date;
+  directModelRuntime?: DirectModelRuntime;
 }
 
 export class ChatService {
@@ -52,6 +77,7 @@ export class ChatService {
   private readonly env?: NodeJS.ProcessEnv;
   private readonly userConfigDir?: string;
   private readonly now: () => Date;
+  private readonly directModelRuntime: DirectModelRuntime;
   private readonly activeRuns = new Map<string, TurnRecord>();
   private readonly reservedKeys = new Set<string>();
   private readonly reservationWaiters = new Map<string, Set<() => void>>();
@@ -66,6 +92,8 @@ export class ChatService {
       this.userConfigDir = options.userConfigDir;
     }
     this.now = options.now ?? (() => new Date());
+    this.directModelRuntime =
+      options.directModelRuntime ?? new PiDirectModelRuntime();
   }
 
   get chatDriver(): ChatDriver {
@@ -87,6 +115,9 @@ export class ChatService {
         if (this.activeRuns.has(key)) {
           return this.cancelTurn(agentId, sessionId);
         }
+      }
+      if (isBuiltInAgentId(agentId)) {
+        return false;
       }
       await loadChatScope(this.ctx, agentId);
       return false;
@@ -131,6 +162,10 @@ export class ChatService {
     let sessionId = input.sessionId;
     if (sessionId !== undefined) {
       validateSessionId(sessionId);
+    }
+
+    if (isDirectModelAgentId(input.agentId)) {
+      return this.startDirectTurn(input);
     }
 
     let key: string | undefined;
@@ -296,6 +331,197 @@ export class ChatService {
         }
         if (turn !== undefined && !turn.hasStarted()) {
           turn.discardBeforeStart();
+        }
+        releaseReservation();
+      }
+      throw sanitizeChatError(error, sanitizeOptions);
+    }
+  }
+
+  private async startDirectTurn(
+    input: StartChatTurnInput,
+  ): Promise<ChatTurn> {
+    const env = this.env ?? process.env;
+    const userConfigDir = this.userConfigDir ?? resolveUserPiDir(env);
+    const sanitizeOptions: SanitizeChatErrorOptions = {
+      env,
+      paths: [
+        this.ctx.root,
+        directModelDir(this.ctx),
+        directModelSessionsDir(this.ctx),
+        directModelLogsDir(this.ctx),
+        this.userConfigDir,
+        userConfigDir,
+      ],
+    };
+
+    let sessionId = input.sessionId;
+    let key: string | undefined;
+    let released = false;
+    let ownsReservation = false;
+    const releaseReservation = (): void => {
+      if (!ownsReservation || released) return;
+      released = true;
+      if (key !== undefined) {
+        this.reservedKeys.delete(key);
+        this.notifyReservationWaiters(key);
+      }
+      if (sessionId !== undefined) {
+        const ids = this.reservedIdsByAgent.get(input.agentId);
+        if (ids !== undefined) {
+          ids.delete(sessionId);
+          if (ids.size === 0) {
+            this.reservedIdsByAgent.delete(input.agentId);
+          }
+        }
+      }
+    };
+
+    let logger: RunLogger | undefined;
+    let loggerStarted = false;
+    let turn: TurnRecord | undefined;
+    let activeRecorded = false;
+    let createdSessionPath: string | undefined;
+
+    try {
+      if (sessionId !== undefined) {
+        key = runKey(input.agentId, sessionId);
+        this.reserveKey(key, input.agentId, sessionId);
+        ownsReservation = true;
+      }
+      this.ensureOpen();
+
+      let sessionPath: string | undefined;
+      if (sessionId !== undefined) {
+        const sessions = await listDirectSessions(this.ctx);
+        sessionPath = findChatSession(sessions, sessionId).path;
+      }
+
+      const defaultModel = resolveDefaultModel(env);
+      if (defaultModel === undefined) {
+        throw new LimeError("未配置默认模型，无法开始直连对话。", {
+          code: "DIRECT_MODEL_NOT_CONFIGURED",
+          hint: "设置 LIME_DEFAULT_MODEL，或在 pi 的 settings.json 中配置 defaultProvider 和 defaultModel。",
+        });
+      }
+      const model = await this.directModelRuntime.resolveModel(defaultModel, {
+        env,
+        userConfigDir,
+      });
+      this.ensureOpen();
+
+      await ensureDirectModelDirs(this.ctx);
+      if (sessionPath === undefined) {
+        const sessions = await listDirectSessions(this.ctx);
+        const existingIds = new Set(sessions.map((entry) => entry.id));
+        for (const id of this.reservedIdsByAgent.get(input.agentId) ?? []) {
+          existingIds.add(id);
+        }
+        sessionId = newSessionId(input.agentId, existingIds, this.now());
+        key = runKey(input.agentId, sessionId);
+        this.reserveKey(key, input.agentId, sessionId);
+        ownsReservation = true;
+        sessionPath = directSessionFilePath(this.ctx, sessionId);
+        await createDirectSessionFile(this.ctx, sessionId, this.now());
+        createdSessionPath = sessionPath;
+      }
+      this.ensureOpen();
+
+      const previousMessages = await readDirectCompletedMessages(sessionPath);
+      const messages: DirectModelContextMessage[] = [
+        ...previousMessages,
+        { role: "user", content: input.message },
+      ];
+      const startedAt = this.now();
+      logger = createRunLogger(directModelLogsDir(this.ctx));
+      const runId = logger.runId;
+      const userItem: UserMessageItem = {
+        type: "user_message",
+        id: `${runId}:user`,
+        text: input.message,
+        createdAt: startedAt.toISOString(),
+      };
+      await logger.start({
+        mode: "web",
+        agentId: input.agentId,
+        sessionId,
+        cwd: directModelDir(this.ctx),
+        projectTrust: "ignore",
+      });
+      loggerStarted = true;
+      this.ensureOpen();
+
+      if (sessionId === undefined || key === undefined) {
+        throw new LimeError("无法分配会话 id。", {
+          code: "CHAT_TURN_START_FAILED",
+        });
+      }
+      const currentSessionId: string = sessionId;
+      const currentKey: string = key;
+      const currentLogger = logger;
+      turn = new TurnRecord({
+        runId,
+        agentId: input.agentId,
+        sessionId: currentSessionId,
+        sessionPath,
+        logger: currentLogger,
+        userItem,
+        sanitizeOptions,
+        onFinished: () => {
+          if (this.activeRuns.get(currentKey) === turn) {
+            this.activeRuns.delete(currentKey);
+          }
+          releaseReservation();
+        },
+      });
+
+      const currentTurn = turn;
+      this.activeRuns.set(currentKey, turn);
+      activeRecorded = true;
+      this.notifyReservationWaiters(currentKey);
+      const handle = createDirectTurnHandle({
+        sessionPath,
+        runId,
+        userMessage: input.message,
+        model,
+        messages,
+        runtime: this.directModelRuntime,
+        env: this.env,
+        userConfigDir,
+        sanitizeOptions,
+        now: this.now,
+        notify: (event) => {
+          currentTurn.onDriverEvent(event);
+        },
+      });
+      turn.setHandle(handle);
+      turn.start();
+      Promise.resolve(handle.done).then(
+        () => turn?.handleDone(),
+        (error) => turn?.handleDone(error),
+      );
+      return turn;
+    } catch (error) {
+      if (turn === undefined || !turn.hasStarted()) {
+        if (loggerStarted && logger !== undefined) {
+          try {
+            await logger.finish({ exitCode: 1 });
+          } catch {
+            // 准备阶段失败时优先保留原始错误。
+          }
+        }
+        if (activeRecorded && key !== undefined) {
+          this.activeRuns.delete(key);
+        }
+        if (turn !== undefined && !turn.hasStarted()) {
+          turn.discardBeforeStart();
+        }
+        if (createdSessionPath !== undefined) {
+          try {
+            await rm(createdSessionPath, { force: true });
+          } catch {
+            // 清理未完成的新会话失败时不覆盖原始错误。
+          }
         }
         releaseReservation();
       }

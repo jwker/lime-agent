@@ -6,6 +6,7 @@ import type {
 } from "../api/chat-types.js";
 import { describeError, type ErrorDescription } from "../api/errors.js";
 import { agentFilesPath } from "../lib/agent-paths.js";
+import AgentAvatar from "./AgentAvatar.vue";
 import AppMoreMenu from "./AppMoreMenu.vue";
 
 const props = withDefaults(
@@ -16,6 +17,7 @@ const props = withDefaults(
     status: ChatLoadStatus;
     error: ErrorDescription | null;
     pickingAgent?: boolean;
+    hideFiles?: boolean;
     renameSession: (
       session: ChatSessionSummary,
       name: string | null,
@@ -23,6 +25,7 @@ const props = withDefaults(
   }>(),
   {
     pickingAgent: false,
+    hideFiles: false,
   },
 );
 
@@ -35,7 +38,9 @@ defineEmits<{
 const SESSION_NAME_MAX_LENGTH = 80;
 
 const filesHref = computed(() =>
-  props.currentAgentId === null || props.currentAgentId.length === 0
+  props.hideFiles ||
+  props.currentAgentId === null ||
+  props.currentAgentId.length === 0
     ? null
     : agentFilesPath(props.currentAgentId),
 );
@@ -188,28 +193,30 @@ function handleInputKeydown(event: KeyboardEvent): void {
       >
         新建会话
       </button>
-      <a
-        v-if="filesHref"
-        class="btn chat-sidebar-files"
-        :href="filesHref"
-        target="_blank"
-        rel="noopener"
-        aria-label="文件"
-        title="文件预览"
-        data-files-link
-      >
-        文件
-      </a>
-      <button
-        v-else
-        class="btn chat-sidebar-files"
-        type="button"
-        disabled
-        aria-label="文件"
-        data-files-link
-      >
-        文件
-      </button>
+      <template v-if="!hideFiles">
+        <a
+          v-if="filesHref"
+          class="btn chat-sidebar-files"
+          :href="filesHref"
+          target="_blank"
+          rel="noopener"
+          aria-label="文件"
+          title="文件预览"
+          data-files-link
+        >
+          文件
+        </a>
+        <button
+          v-else
+          class="btn chat-sidebar-files"
+          type="button"
+          disabled
+          aria-label="文件"
+          data-files-link
+        >
+          文件
+        </button>
+      </template>
       <AppMoreMenu />
     </div>
 
@@ -330,7 +337,14 @@ function handleInputKeydown(event: KeyboardEvent): void {
                 >
                   <span class="chat-session-name">{{ session.name }}</span>
                   <span class="chat-session-meta">
-                    <span class="chat-session-agent">{{ session.agent.name }}</span>
+                    <span class="chat-session-agent-wrap">
+                      <AgentAvatar
+                        :id="session.agent.id"
+                        :icon="session.agent.icon"
+                        :size="16"
+                      />
+                      <span class="chat-session-agent">{{ session.agent.name }}</span>
+                    </span>
                     <span
                       v-if="session.running"
                       class="chat-session-running"

@@ -15,6 +15,7 @@ import AgentForm from "../components/AgentForm.vue";
 import MobileBackLink from "../components/MobileBackLink.vue";
 import NoticeWarn from "../components/NoticeWarn.vue";
 import { useAgentShell } from "../composables/useAgentShell.js";
+import { isDirectModelAgentId } from "../lib/agent-paths.js";
 import { goBackOr } from "../lib/navigation.js";
 
 const route = useRoute();
@@ -60,6 +61,10 @@ async function load(): Promise<void> {
   saveError.value = null;
   saveSuccess.value = "";
   syncNotice.value = null;
+  if (isDirectModelAgentId(id)) {
+    void router.replace(`/agents/${encodeURIComponent(id)}/chat`);
+    return;
+  }
   try {
     const [metaResponse, detailResponse] = await Promise.all([
       apiRequest<AgentMeta>("/api/meta"),

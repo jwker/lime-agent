@@ -1,10 +1,14 @@
 import type { Hono } from "hono";
 import {
+  DIRECT_MODEL_AGENT,
+  DIRECT_MODEL_AGENT_ID,
+  builtInAgentReadOnlyError,
   copyAgent,
   createAgent,
   listAgents,
   loadAgent,
   removeAgent,
+  isBuiltInAgentId,
   syncAgent,
   updateAgent,
   type AgentConfig,
@@ -53,6 +57,10 @@ export function registerAgentRoutes(app: Hono, ctx: CoreContext): void {
     return c.json({ agents });
   });
 
+  app.get(`/api/agents/${DIRECT_MODEL_AGENT_ID}`, (c) => {
+    return c.json({ agent: DIRECT_MODEL_AGENT });
+  });
+
   app.post("/api/agents", async (c) => {
     const body = await readJsonBody(c);
     const input = parseCreateAgentBody(body);
@@ -66,6 +74,10 @@ export function registerAgentRoutes(app: Hono, ctx: CoreContext): void {
   });
 
   app.patch("/api/agents/:id", async (c) => {
+    const id = c.req.param("id");
+    if (isBuiltInAgentId(id)) {
+      throw builtInAgentReadOnlyError(id);
+    }
     const body = await readJsonBody(c);
     const input = parseUpdateAgentBody(body);
     const result = await updateAgent(ctx, c.req.param("id"), input);
@@ -85,11 +97,15 @@ export function registerAgentRoutes(app: Hono, ctx: CoreContext): void {
   });
 
   app.post("/api/agents/:id/copy", async (c) => {
+    const sourceId = c.req.param("id");
+    if (isBuiltInAgentId(sourceId)) {
+      throw builtInAgentReadOnlyError(sourceId);
+    }
     const body = await readJsonBody(c);
     const input = parseCopyAgentBody(body);
     const config = await copyAgent(
       ctx,
-      c.req.param("id"),
+      sourceId,
       input.targetId,
       input.name,
     );

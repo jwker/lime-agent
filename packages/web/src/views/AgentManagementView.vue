@@ -59,6 +59,13 @@ function removeAgent(id: string): void {
   agents.value = agents.value.filter((agent) => agent.id !== id);
 }
 
+function agentEntryPath(agent: AgentSummary): string {
+  const id = encodeURIComponent(agent.id);
+  return agent.builtIn === true || agent.readOnly === true
+    ? `/agents/${id}/chat`
+    : `/agents/${id}`;
+}
+
 function updateAgentSummary(config: AgentConfig): void {
   agents.value = agents.value.map((agent) => {
     if (agent.id !== config.id) return agent;
@@ -173,14 +180,22 @@ onUnmounted(() => {
             <RouterLink
               class="agents-nav-item"
               :class="{ 'is-active': agent.id === currentAgentId }"
-              :to="`/agents/${encodeURIComponent(agent.id)}`"
+              :to="agentEntryPath(agent)"
               :aria-current="agent.id === currentAgentId ? 'page' : undefined"
               :data-agent-nav-id="agent.id"
+              :data-built-in-agent="agent.builtIn === true ? 'true' : undefined"
             >
               <AgentAvatar :id="agent.id" :icon="agent.icon" :size="30" />
               <span class="agents-nav-text">
                 <span class="agents-nav-name">{{ agent.name }}</span>
                 <span class="agents-nav-id mono">{{ agent.id }}</span>
+                <span
+                  v-if="agent.builtIn === true"
+                  class="agents-nav-desc"
+                  data-agent-description
+                >
+                  {{ agent.description }}
+                </span>
               </span>
             </RouterLink>
           </li>

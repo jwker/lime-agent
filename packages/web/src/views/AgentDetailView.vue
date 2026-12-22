@@ -11,6 +11,7 @@ import MobileBackLink from "../components/MobileBackLink.vue";
 import NoticeWarn from "../components/NoticeWarn.vue";
 import { useAgentShell } from "../composables/useAgentShell.js";
 import { useCopyArchiveActions } from "../composables/useCopyArchiveActions.js";
+import { isDirectModelAgentId } from "../lib/agent-paths.js";
 
 const KIND_LABELS: Record<string, string> = {
   conversational: "对话型",
@@ -54,6 +55,10 @@ async function load(): Promise<void> {
   error.value = null;
   syncError.value = null;
   syncSuccess.value = "";
+  if (isDirectModelAgentId(id)) {
+    void router.replace(`/agents/${encodeURIComponent(id)}/chat`);
+    return;
+  }
   try {
     const response = await apiRequest<AgentDetailResponse>(
       `/api/agents/${encodeURIComponent(id)}`,

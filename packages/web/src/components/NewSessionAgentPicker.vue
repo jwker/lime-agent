@@ -75,10 +75,20 @@ defineEmits<{
           class="new-session-picker-item"
           type="button"
           :data-pick-agent-id="agent.id"
+          :data-built-in-agent="agent.builtIn === true ? 'true' : undefined"
           @click="$emit('select', agent)"
         >
           <AgentAvatar :id="agent.id" :icon="agent.icon" :size="30" />
-          <span class="new-session-picker-name">{{ agent.name }}</span>
+          <span class="new-session-picker-text">
+            <span class="new-session-picker-name">{{ agent.name }}</span>
+            <span
+              v-if="agent.builtIn === true"
+              class="new-session-picker-desc"
+              data-agent-description
+            >
+              {{ agent.description }}
+            </span>
+          </span>
         </button>
       </li>
     </ul>

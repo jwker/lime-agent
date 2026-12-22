@@ -1480,6 +1480,13 @@ body.avatars-mark .avatar.has-img svg {
   gap: 6px;
 }
 
+.chat-session-agent-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
 .chat-session-running {
   display: inline-flex;
   align-items: center;
@@ -4878,9 +4885,24 @@ kbd {
   background: var(--surface-soft);
 }
 
+.new-session-picker-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
 .new-session-picker-name {
   min-width: 0;
   font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.new-session-picker-desc {
+  min-width: 0;
+  color: var(--ink-3);
+  font-size: 11px;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
@@ -7322,6 +7344,13 @@ kbd {
 .agents-nav-id {
   color: var(--ink-3);
   font-size: 11px;
+}
+
+.agents-nav-desc {
+  color: var(--ink-3);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .agents-main {

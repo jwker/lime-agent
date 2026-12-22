@@ -1,5 +1,9 @@
 import { Hono } from "hono";
-import type { ChatService, CoreContext } from "@lime/core";
+import type {
+  ChatService,
+  CoreContext,
+  DirectModelRuntime,
+} from "@lime/core";
 import { authMiddleware } from "./middleware/auth.js";
 import { createStaticMiddleware } from "./http/static.js";
 import { apiError, handleApiError } from "./http/errors.js";
@@ -17,6 +21,7 @@ export interface ApiAppOptions {
   env?: NodeJS.ProcessEnv;
   chatDriver?: ChatRouteOptions["driver"];
   chatService?: ChatService;
+  directModelRuntime?: DirectModelRuntime;
 }
 
 export function createApiApp(options: ApiAppOptions): Hono {
@@ -46,6 +51,9 @@ export function createApiApp(options: ApiAppOptions): Hono {
       ? {}
       : { service: options.chatService }),
     ...(options.env === undefined ? {} : { env: options.env }),
+    ...(options.directModelRuntime === undefined
+      ? {}
+      : { directModelRuntime: options.directModelRuntime }),
   });
 
   app.all("/api", (c) => apiError(c, 404, "NOT_FOUND", "接口不存在。"));

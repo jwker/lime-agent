@@ -7,6 +7,10 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import {
+  builtInAgentReadOnlyError,
+  isBuiltInAgentId,
+} from "./builtin-agents.js";
 import type { CoreContext } from "./context.js";
 import {
   type AgentConfig,
@@ -47,6 +51,9 @@ export function buildSettings(
 }
 
 export async function syncAgent(ctx: CoreContext, id: string): Promise<void> {
+  if (isBuiltInAgentId(id)) {
+    throw builtInAgentReadOnlyError(id);
+  }
   const loaded = await loadAgent(ctx, id);
   await ensureDirs(ctx, id);
   await syncAgentAt(loaded.agentPath, loaded.config);

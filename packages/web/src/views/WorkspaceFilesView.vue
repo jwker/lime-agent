@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { ApiError, apiRequest } from "../api/client.js";
 import { describeError, type ErrorDescription } from "../api/errors.js";
+import { isDirectModelAgentId } from "../lib/agent-paths.js";
 import {
   renderWorkspaceMarkdown,
   type WorkspaceMarkdownLinkResolution,
@@ -277,6 +278,10 @@ async function loadAgent(): Promise<void> {
   const seq = ++loadGeneration;
   agentStatus.value = "loading";
   agentError.value = null;
+  if (isDirectModelAgentId(id)) {
+    void router.replace(`/agents/${encodeURIComponent(id)}/chat`);
+    return;
+  }
   try {
     const response = await apiRequest<AgentDetailResponse>(
       `/api/agents/${encodeURIComponent(id)}`,

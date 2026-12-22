@@ -1,0 +1,489 @@
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { nextTick } from "vue";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createMemoryHistory,
+  createRouter,
+  type Router,
+} from "vue-router";
+import type { AgentSummary } from "../src/api/types.js";
+import { routes as appRoutes } from "../src/router.js";
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+const directSummary: AgentSummary = {
+  id: "direct-model",
+  name: "直连模型",
+  description: "直接调用大模型，不加载工具、技能或系统提示词",
+  icon: "💬",
+  builtIn: true,
+  readOnly: true,
+  feature: "direct-model",
+};
+
+const writerSummary: AgentSummary = {
+  id: "writer",
+  name: "写作助手",
+  description: "写作助手描述",
+  model: "anthropic/claude-sonnet-5",
+};
+
+const directSession = {
+  id: "d1",
+  name: "旧直连会话",
+  nameSource: "default",
+  createdAt: "2026-12-20T10:00:00",
+  running: false,
+  agent: { id: "direct-model", name: "直连模型", icon: "💬" },
+};
+
+const encoder = new TextEncoder();
+
+function streamEvent(event: Record<string, unknown>): string {
+  return `event: ${String(event.type)}\ndata: ${JSON.stringify(event)}\n\n`;
+}
+
+function sseResponse() {
+  let controller!: ReadableStreamDefaultController<Uint8Array>;
+  const stream = new ReadableStream<Uint8Array>({
+    start(next) {
+      controller = next;
+    },
+  });
+  const response = new Response(stream, {
+    status: 200,
+    headers: { "Content-Type": "text/event-stream; charset=utf-8" },
+  });
+  return {
+    response,
+    enqueue(event: Record<string, unknown>) {
+      controller.enqueue(encoder.encode(streamEvent(event)));
+    },
+    close() {
+      try {
+        controller.close();
+      } catch {
+        // 客户端已在 turn_end 后取消读取。
+      }
+    },
+  };
+}
+
+type Handler = (
+  url: string,
+  method: string,
+  init?: RequestInit,
+) => Response | Promise<Response>;
+
+function mockFetch(handlers: Record<string, Handler>): ReturnType<typeof vi.fn> {
+  const fetchMock = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      const method = init?.method ?? "GET";
+      const key = `${method} ${url}`;
+      const handler = handlers[key];
+      if (handler === undefined) {
+        throw new Error(`unexpected request ${key}`);
+      }
+      return handler(url, method, init);
+    },
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+function calledUrls(fetchMock: ReturnType<typeof vi.fn>): string[] {
+  return fetchMock.mock.calls.map(([input]) => String(input));
+}
+
+const wrappers: VueWrapper[] = [];
+
+async function mountApp(path: string): Promise<{
+  wrapper: VueWrapper;
+  router: Router;
+}> {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: appRoutes,
+  });
+  await router.push(path);
+  await router.isReady();
+  const wrapper = mount(
+    { template: "<RouterView />" },
+    { global: { plugins: [router] }, attachTo: document.body },
+  );
+  wrappers.push(wrapper);
+  await flushPromises();
+  return { wrapper, router };
+}
+
+beforeEach(() => {
+  window.localStorage.clear();
+  window.localStorage.setItem("lime.token", "test-token");
+});
+
+afterEach(() => {
+  for (const wrapper of wrappers.splice(0)) {
+    wrapper.unmount();
+  }
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("直连模型：首页与会话列表", () => {
+  it("首页全局会话显示直连模型名称与 💬 图标", async () => {
+    mockFetch({
+      "GET /api/chat/sessions": () =>
+        jsonResponse({ sessions: [directSession] }),
+    });
+    const { wrapper } = await mountApp("/");
+    const item = wrapper.find(".chat-session-item");
+    expect(item.find(".chat-session-agent").text()).toBe("直连模型");
+    expect(item.find(".chat-session-agent-wrap .avatar").text()).toBe("💬");
+  });
+
+  it("新会话选择器把直连模型放首位并显示 💬、名称、描述，点击进入直连对话", async () => {
+    const fetchMock = mockFetch({
+      "GET /api/chat/sessions": () =>
+        jsonResponse({ sessions: [directSession] }),
+      "GET /api/agents": () =>
+        jsonResponse({ agents: [directSummary, writerSummary] }),
+    });
+    const { wrapper, router } = await mountApp("/");
+    await wrapper.find("[data-new-session]").trigger("click");
+    await flushPromises();
+
+    const items = wrapper.findAll(".new-session-picker-item");
+    expect(items).toHaveLength(2);
+    expect(items[0]!.attributes("data-pick-agent-id")).toBe("direct-model");
+    expect(items[0]!.find(".avatar").text()).toBe("💬");
+    expect(items[0]!.find(".new-session-picker-name").text()).toBe("直连模型");
+    expect(items[0]!.find("[data-agent-description]").text()).toBe(
+      "直接调用大模型，不加载工具、技能或系统提示词",
+    );
+    expect(items[1]!.attributes("data-pick-agent-id")).toBe("writer");
+
+    await items[0]!.trigger("click");
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe("/agents/direct-model/chat");
+    expect(wrapper.find("[data-direct-model='true']").exists()).toBe(true);
+    expect(wrapper.find("[data-new-session]").exists()).toBe(true);
+    expect(wrapper.find(".chat-composer textarea").exists()).toBe(true);
+    expect(wrapper.find("[data-files-link]").exists()).toBe(false);
+    expect(wrapper.find("[data-agent-panel-toggle]").exists()).toBe(false);
+    expect(calledUrls(fetchMock)).not.toContain("/api/agents/direct-model");
+  });
+});
+
+describe("直连模型：Agent 管理与路由", () => {
+  it("Agent 管理列表直连模型在首位，展示描述和 💬，点击进入对话而非详情", async () => {
+    const fetchMock = mockFetch({
+      "GET /api/agents": () =>
+        jsonResponse({ agents: [directSummary, writerSummary] }),
+      "GET /api/chat/sessions": () => jsonResponse({ sessions: [] }),
+    });
+    const { wrapper, router } = await mountApp("/agents");
+
+    const navItems = wrapper.findAll("[data-agent-nav-id]");
+    expect(navItems).toHaveLength(2);
+    const direct = navItems[0]!;
+    expect(direct.attributes("data-agent-nav-id")).toBe("direct-model");
+    expect(direct.find(".avatar").text()).toBe("💬");
+    expect(direct.text()).toContain("直连模型");
+    expect(direct.find("[data-agent-description]").text()).toBe(
+      "直接调用大模型，不加载工具、技能或系统提示词",
+    );
+    expect(direct.attributes("href")).toBe("/agents/direct-model/chat");
+    expect(navItems[1]!.attributes("href")).toBe("/agents/writer");
+
+    await direct.trigger("click");
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe("/agents/direct-model/chat");
+    expect(calledUrls(fetchMock)).not.toContain("/api/agents/direct-model");
+    expect(calledUrls(fetchMock)).not.toContain("/api/meta");
+    expect(wrapper.find("[data-agent-panel-toggle]").exists()).toBe(false);
+    expect(wrapper.find("[data-files-link]").exists()).toBe(false);
+  });
+
+  it.each([
+    "/agents/direct-model",
+    "/agents/direct-model/edit",
+    "/agents/direct-model/files",
+  ])("访问 %s 重定向到直连对话且不请求编辑/详情配置", async (path) => {
+    const fetchMock = mockFetch({
+      "GET /api/chat/sessions": () => jsonResponse({ sessions: [] }),
+    });
+    const { wrapper, router } = await mountApp(path);
+
+    expect(router.currentRoute.value.path).toBe("/agents/direct-model/chat");
+    expect(wrapper.find("[data-direct-model='true']").exists()).toBe(true);
+    expect(wrapper.find("[data-agent-panel-toggle]").exists()).toBe(false);
+    expect(wrapper.find("[data-files-link]").exists()).toBe(false);
+    expect(wrapper.find(".chat-composer textarea").exists()).toBe(true);
+    expect(calledUrls(fetchMock)).not.toContain("/api/agents/direct-model");
+    expect(calledUrls(fetchMock)).not.toContain("/api/meta");
+    expect(
+      calledUrls(fetchMock).some((url) => url.includes("/workspace/")),
+    ).toBe(false);
+  });
+});
+
+describe("直连模型：对话页", () => {
+  it("历史只显示 user/assistant/error，不渲染 thinking/tool_call，并支持重命名", async () => {
+    const fetchMock = mockFetch({
+      "GET /api/chat/sessions": () =>
+        jsonResponse({ sessions: [directSession] }),
+      "GET /api/agents/direct-model/chat/sessions/d1/messages": () =>
+        jsonResponse({
+          items: [
+            {
+              type: "user_message",
+              id: "u1",
+              text: "历史问题",
+              createdAt: "2026-12-20T10:00:00",
+            },
+            { type: "thinking", id: "t1", text: "不应显示的思考" },
+            {
+              type: "tool_call",
+              id: "c1",
+              name: "read",
+              status: "completed",
+              input: '{"path":"a.txt"}',
+              output: "secret",
+            },
+            {
+              type: "assistant_message",
+              id: "a1",
+              text: "历史回答",
+            },
+            { type: "error", id: "e1", message: "一次错误" },
+          ],
+          running: false,
+        }),
+      "PATCH /api/agents/direct-model/chat/sessions/d1": () =>
+        jsonResponse({
+          session: {
+            id: "d1",
+            name: "新直连会话",
+            nameSource: "custom",
+          },
+        }),
+    });
+    const { wrapper } = await mountApp("/agents/direct-model/chat/d1");
+
+    expect(wrapper.find('[data-item-type="user_message"]').text()).toContain(
+      "历史问题",
+    );
+    expect(wrapper.find('[data-item-type="assistant_message"]').text()).toContain(
+      "历史回答",
+    );
+    expect(wrapper.find('[data-item-type="error"]').text()).toContain("一次错误");
+    expect(wrapper.find('[data-item-type="thinking"]').exists()).toBe(false);
+    expect(wrapper.find('[data-item-type="tool_call"]').exists()).toBe(false);
+    expect(wrapper.find(".process-item").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("不应显示的思考");
+    expect(wrapper.find("[data-agent-panel-toggle]").exists()).toBe(false);
+    expect(wrapper.find("[data-files-link]").exists()).toBe(false);
+    expect(
+      wrapper
+        .findAll("a")
+        .some((link) =>
+          ["/edit", "/files"].some((suffix) =>
+            (link.attributes("href") ?? "").includes(suffix),
+          ),
+        ),
+    ).toBe(false);
+
+    const item = wrapper.find(".chat-session-item");
+    expect(item.find(".chat-session-agent-wrap .avatar").text()).toBe("💬");
+    expect(item.find(".chat-session-agent").text()).toBe("直连模型");
+
+    await wrapper.find("[data-rename-session]").trigger("click");
+    await nextTick();
+    const input = wrapper.find<HTMLInputElement>("[data-session-name-input]");
+    await input.setValue("新直连会话");
+    await flushPromises();
+    await wrapper.find("[data-save-session-name]").trigger("click");
+    await flushPromises();
+
+    expect(
+      fetchMock.mock.calls.some(
+        ([inputArg, init]) =>
+          String(inputArg) === "/api/agents/direct-model/chat/sessions/d1" &&
+          (init as RequestInit | undefined)?.method === "PATCH" &&
+          JSON.parse(String((init as RequestInit).body)).name ===
+            "新直连会话",
+      ),
+    ).toBe(true);
+    expect(wrapper.find(".chat-session-name").text()).toBe("新直连会话");
+  });
+
+  it("发送直连消息只携带 message，流式展示回答并过滤非直连事件", async () => {
+    let stream: ReturnType<typeof sseResponse> | undefined;
+    const fetchMock = mockFetch({
+      "GET /api/chat/sessions": () => jsonResponse({ sessions: [] }),
+      "POST /api/agents/direct-model/chat/messages": () => {
+        stream = sseResponse();
+        return stream.response;
+      },
+    });
+    const { wrapper, router } = await mountApp("/agents/direct-model/chat");
+
+    await wrapper.find(".chat-composer textarea").setValue("你好");
+    await wrapper.find("[data-send-message]").trigger("click");
+    await flushPromises();
+
+    const postCall = fetchMock.mock.calls.find(
+      ([inputArg, init]) =>
+        String(inputArg) === "/api/agents/direct-model/chat/messages" &&
+        (init as RequestInit | undefined)?.method === "POST",
+    );
+    expect(postCall).toBeDefined();
+    expect(JSON.parse(String((postCall![1] as RequestInit).body))).toEqual({
+      message: "你好",
+    });
+
+    stream!.enqueue({
+      type: "turn_start",
+      runId: "r1",
+      sessionId: "d-new",
+      userItem: {
+        type: "user_message",
+        id: "r1:user",
+        text: "你好",
+        createdAt: "2026-12-20T10:00:00",
+      },
+    });
+    await flushPromises();
+    await nextTick();
+    expect(router.currentRoute.value.path).toBe("/agents/direct-model/chat/d-new");
+
+    stream!.enqueue({
+      type: "item_start",
+      item: { type: "thinking", id: "think-1", text: "" },
+    });
+    stream!.enqueue({
+      type: "item_delta",
+      itemId: "think-1",
+      delta: "不可见思考",
+    });
+    stream!.enqueue({
+      type: "item_start",
+      item: {
+        type: "tool_call",
+        id: "tool-1",
+        name: "read",
+        status: "running",
+      },
+    });
+    stream!.enqueue({
+      type: "item_start",
+      item: { type: "assistant_message", id: "a1", text: "" },
+    });
+    stream!.enqueue({
+      type: "item_delta",
+      itemId: "a1",
+      delta: "直连回答",
+    });
+    stream!.enqueue({
+      type: "item_end",
+      item: { type: "assistant_message", id: "a1", text: "直连回答" },
+    });
+    stream!.enqueue({
+      type: "turn_end",
+      runId: "r1",
+      status: "completed",
+    });
+    stream!.close();
+    await flushPromises();
+    await nextTick();
+
+    expect(wrapper.text()).toContain("直连回答");
+    expect(wrapper.text()).not.toContain("不可见思考");
+    expect(wrapper.find('[data-item-type="thinking"]').exists()).toBe(false);
+    expect(wrapper.find('[data-item-type="tool_call"]').exists()).toBe(false);
+    expect(wrapper.find("[data-stop-turn]").exists()).toBe(false);
+    expect(wrapper.find("[data-agent-panel-toggle]").exists()).toBe(false);
+    expect(wrapper.find("[data-files-link]").exists()).toBe(false);
+    expect(calledUrls(fetchMock)).not.toContain("/api/agents/direct-model");
+  });
+
+  it("直连会话发送后可停止并调用取消接口", async () => {
+    let stream: ReturnType<typeof sseResponse> | undefined;
+    const fetchMock = mockFetch({
+      "GET /api/chat/sessions": () =>
+        jsonResponse({ sessions: [directSession] }),
+      "GET /api/agents/direct-model/chat/sessions/d1/messages": () =>
+        jsonResponse({ items: [], running: false }),
+      "POST /api/agents/direct-model/chat/messages": () => {
+        stream = sseResponse();
+        return stream.response;
+      },
+      "POST /api/agents/direct-model/chat/sessions/d1/cancel": () =>
+        jsonResponse({ cancelled: true }),
+    });
+    const { wrapper } = await mountApp("/agents/direct-model/chat/d1");
+
+    await wrapper.find(".chat-composer textarea").setValue("请停止");
+    await wrapper.find("[data-send-message]").trigger("click");
+    await flushPromises();
+
+    const stop = wrapper.find("[data-stop-turn]");
+    expect(stop.exists()).toBe(true);
+    await stop.trigger("click");
+    await flushPromises();
+
+    expect(
+      fetchMock.mock.calls.some(
+        ([inputArg, init]) =>
+          String(inputArg) ===
+            "/api/agents/direct-model/chat/sessions/d1/cancel" &&
+          (init as RequestInit | undefined)?.method === "POST",
+      ),
+    ).toBe(true);
+
+    stream!.enqueue({
+      type: "turn_start",
+      runId: "r1",
+      sessionId: "d1",
+      userItem: {
+        type: "user_message",
+        id: "r1:user",
+        text: "请停止",
+        createdAt: "2026-12-20T10:00:00",
+      },
+    });
+    stream!.enqueue({
+      type: "turn_end",
+      runId: "r1",
+      status: "cancelled",
+    });
+    stream!.close();
+    await flushPromises();
+    await nextTick();
+
+    expect(wrapper.find("[data-stop-turn]").exists()).toBe(false);
+    const postCall = fetchMock.mock.calls.find(
+      ([inputArg, init]) =>
+        String(inputArg) === "/api/agents/direct-model/chat/messages" &&
+        (init as RequestInit | undefined)?.method === "POST",
+    );
+    expect(JSON.parse(String((postCall![1] as RequestInit).body))).toEqual({
+      sessionId: "d1",
+      message: "请停止",
+    });
+  });
+});

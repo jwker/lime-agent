@@ -70,6 +70,18 @@ export function logsDir(ctx: CoreContext, id: string): string {
   return join(agentDir(ctx, id), "logs");
 }
 
+export function directModelDir(ctx: CoreContext): string {
+  return join(ctx.root, "direct-model");
+}
+
+export function directModelSessionsDir(ctx: CoreContext): string {
+  return join(directModelDir(ctx), "sessions");
+}
+
+export function directModelLogsDir(ctx: CoreContext): string {
+  return join(directModelDir(ctx), "logs");
+}
+
 export function extensionsDir(ctx: CoreContext, id: string): string {
   return join(agentDir(ctx, id), "extensions");
 }

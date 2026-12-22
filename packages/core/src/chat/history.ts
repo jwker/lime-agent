@@ -1,7 +1,10 @@
 import { loadAgent, type AgentConfig } from "../config.js";
 import type { CoreContext } from "../context.js";
+import { isDirectModelAgentId } from "../builtin-agents.js";
 import { listAgents } from "../create.js";
+import { listDirectSessions } from "../direct-model/store.js";
 import { LimeError, errorMessage } from "../errors.js";
+import { directModelDir, directModelSessionsDir } from "../paths.js";
 import { resolveRunContext, type ResolvedRunContext } from "../run-context.js";
 import {
   listSessions,
@@ -50,7 +53,7 @@ export async function listChatSessions(
   options: ChatSessionQueryOptions = {},
 ): Promise<ChatSessionSummary[]> {
   const { workspace } = await resolveChatWorkspace(ctx, agentId);
-  const sessions = await listSessions(ctx, agentId, { cwd: workspace });
+  const sessions = await listScopedSessions(ctx, agentId, workspace);
   return sessions.map((session) =>
     toChatSessionSummary(
       session,
@@ -232,9 +235,20 @@ export async function resolveChatSession(
 ): Promise<ResolvedChatSession> {
   const { workspace, sessionDir } = await resolveChatWorkspace(ctx, agentId);
   validateSessionId(sessionId);
-  const sessions = await listSessions(ctx, agentId, { cwd: workspace });
+  const sessions = await listScopedSessions(ctx, agentId, workspace);
   const session = findChatSession(sessions, sessionId);
   return { workspace, sessionDir, sessionPath: session.path };
+}
+
+async function listScopedSessions(
+  ctx: CoreContext,
+  agentId: string,
+  workspace: string,
+): Promise<SessionSummary[]> {
+  if (isDirectModelAgentId(agentId)) {
+    return listDirectSessions(ctx);
+  }
+  return listSessions(ctx, agentId, { cwd: workspace });
 }
 
 export function sessionNotFound(sessionId: string): LimeError {
@@ -330,6 +344,12 @@ async function resolveChatWorkspace(
   ctx: CoreContext,
   agentId: string,
 ): Promise<{ workspace: string; sessionDir: string }> {
+  if (isDirectModelAgentId(agentId)) {
+    return {
+      workspace: directModelDir(ctx),
+      sessionDir: directModelSessionsDir(ctx),
+    };
+  }
   const { workspace, sessionDir } = await loadChatScope(ctx, agentId);
   return { workspace, sessionDir };
 }

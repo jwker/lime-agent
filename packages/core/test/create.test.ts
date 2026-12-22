@@ -334,8 +334,12 @@ describe("listAgents", () => {
 
     const agents = await listAgents(temp.ctx);
 
-    expect(agents.map((agent) => agent.id)).toEqual(["alpha", "beta"]);
-    expect(agents[0]).toEqual({
+    expect(agents.map((agent) => agent.id)).toEqual([
+      "direct-model",
+      "alpha",
+      "beta",
+    ]);
+    expect(agents[1]).toEqual({
       id: "alpha",
       name: "A",
       description: "",
@@ -343,8 +347,18 @@ describe("listAgents", () => {
     });
   });
 
-  it("数据目录不存在时返回空列表", async () => {
+  it("数据目录不存在时只返回内置 Agent", async () => {
     const temp = await createTempRoot();
-    expect(await listAgents(temp.ctx)).toEqual([]);
+    expect(await listAgents(temp.ctx)).toEqual([
+      {
+        id: "direct-model",
+        name: "直连模型",
+        description: "直接调用大模型，不加载工具、技能或系统提示词",
+        icon: "💬",
+        builtIn: true,
+        readOnly: true,
+        feature: "direct-model",
+      },
+    ]);
   });
 });

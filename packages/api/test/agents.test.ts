@@ -54,6 +54,15 @@ describe("Agent 查询接口", () => {
     expect(await response.json()).toEqual({
       agents: [
         {
+        id: "direct-model",
+        name: "直连模型",
+        description: "直接调用大模型，不加载工具、技能或系统提示词",
+        icon: "💬",
+        builtIn: true,
+        readOnly: true,
+        feature: "direct-model",
+      },
+        {
           id: "coder",
           name: "代码评审",
           description: "审查未提交改动。",
@@ -69,13 +78,25 @@ describe("Agent 查询接口", () => {
     });
   });
 
-  it("GET /api/agents 没有 Agent 时返回空数组", async () => {
+  it("GET /api/agents 没有用户 Agent 时只返回内置 Agent", async () => {
     const ctx = await tempContext();
     const app = createApiApp({ ctx, token: TOKEN });
     const response = await app.request("/api/agents", { headers: headers() });
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ agents: [] });
+    expect(await response.json()).toEqual({
+      agents: [
+        {
+        id: "direct-model",
+        name: "直连模型",
+        description: "直接调用大模型，不加载工具、技能或系统提示词",
+        icon: "💬",
+        builtIn: true,
+        readOnly: true,
+        feature: "direct-model",
+      },
+      ],
+    });
   });
 
   it("GET /api/agents 需要令牌", async () => {

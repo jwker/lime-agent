@@ -5,7 +5,7 @@ import { apiRequest } from "../api/client.js";
 import { describeError, type ErrorDescription } from "../api/errors.js";
 import type { AgentConfig, AgentDetailResponse } from "../api/types.js";
 import type { ChatSessionSummary } from "../api/chat-types.js";
-import { agentFilesPath } from "../lib/agent-paths.js";
+import { agentFilesPath, isDirectModelAgentId } from "../lib/agent-paths.js";
 import AgentAvatar from "../components/AgentAvatar.vue";
 import ChatComposer from "../components/ChatComposer.vue";
 import ChatMessageList from "../components/ChatMessageList.vue";
@@ -64,12 +64,24 @@ const sessionId = computed(() => {
   return raw.length > 0 ? raw : null;
 });
 const isNewSession = computed(() => sessionId.value === null);
+const isDirectModel = computed(() => isDirectModelAgentId(agentId.value));
+const visibleHistoryItems = computed(() =>
+  isDirectModel.value
+    ? historyItems.value.filter(
+        (item) => item.type !== "thinking" && item.type !== "tool_call",
+      )
+    : historyItems.value,
+);
 
 async function loadAgent(id: string): Promise<void> {
   const seq = ++agentSeq;
   agentStatus.value = "loading";
   agentError.value = null;
   agent.value = null;
+  if (isDirectModelAgentId(id)) {
+    agentStatus.value = "ready";
+    return;
+  }
   try {
     const response = await apiRequest<AgentDetailResponse>(
       `/api/agents/${encodeURIComponent(id)}`,
@@ -216,6 +228,7 @@ onUnmounted(() => {
   <div
     class="chat-page chat-session-page"
     :data-chat-running="running ? 'true' : 'false'"
+    :data-direct-model="isDirectModel ? 'true' : 'false'"
   >
     <div class="chat-body">
       <aside class="chat-sidebar" data-chat-sidebar aria-label="会话列表">
@@ -225,6 +238,7 @@ onUnmounted(() => {
           :sessions="sessions"
           :status="sessionsStatus"
           :error="sessionsError"
+          :hide-files="isDirectModel"
           :rename-session="renameSession"
           @new-session="startNewSession"
           @select="openSession"
@@ -253,7 +267,7 @@ onUnmounted(() => {
         <template v-else>
           <div class="chat-message-region">
             <ChatMessageList
-              :items="historyItems"
+              :items="visibleHistoryItems"
               :status="historyStatus"
               :error="historyError"
               :has-session="sessionId !== null"
@@ -267,7 +281,7 @@ onUnmounted(() => {
               @retry-error="handleRetryError"
             />
             <div
-              v-if="agent"
+              v-if="agent && !isDirectModel"
               ref="agentPanelRoot"
               class="chat-agent-panel-anchor"
             >

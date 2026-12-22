@@ -31,12 +31,31 @@ export interface AgentConfig {
   outputSchema?: Record<string, unknown>;
 }
 
+export type BuiltInAgentFeature = "direct-model";
+
 export interface AgentSummary {
   id: string;
   name: string;
   description: string;
-  model: string;
+  model?: string;
   icon?: string;
+  builtIn?: boolean;
+  readOnly?: boolean;
+  feature?: BuiltInAgentFeature;
+}
+
+export interface BuiltInAgentDescriptor {
+  id: string;
+  name: string;
+  description: string;
+  icon?: string;
+  builtIn: true;
+  readOnly: true;
+  feature: BuiltInAgentFeature;
+}
+
+export interface BuiltInAgentResponse {
+  agent: BuiltInAgentDescriptor;
 }
 
 export interface AgentTarget {

@@ -210,7 +210,15 @@ describe("Agent icon API 契约", () => {
     }
 
     const list = await app.request("/api/agents", { headers: headers() });
-    expect(await list.json()).toEqual({ agents: [] });
+    expect(await list.json()).toEqual({ agents: [{
+        id: "direct-model",
+        name: "直连模型",
+        description: "直接调用大模型，不加载工具、技能或系统提示词",
+        icon: "💬",
+        builtIn: true,
+        readOnly: true,
+        feature: "direct-model",
+      }] });
   });
 
   it("列表与详情仅在设置 icon 时带出该字段", async () => {

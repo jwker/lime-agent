@@ -1,7 +1,9 @@
 import type { Hono } from "hono";
 import {
   ChatService,
+  DirectModelDriver,
   LimeError,
+  isDirectModelAgentId,
   listAllChatSessions,
   listChatSessions,
   PiSdkDriver,
@@ -11,6 +13,7 @@ import {
   type ChatEvent,
   type ChatTurn,
   type CoreContext,
+  type DirectModelRuntime,
 } from "@lime/core";
 import { readJsonBody } from "../http/body.js";
 
@@ -18,6 +21,7 @@ export interface ChatRouteOptions {
   driver?: ChatDriver;
   service?: ChatService;
   env?: NodeJS.ProcessEnv;
+  directModelRuntime?: DirectModelRuntime;
 }
 
 export function registerChatRoutes(
@@ -31,8 +35,12 @@ export function registerChatRoutes(
       ctx,
       driver: options.driver ?? new PiSdkDriver(),
       ...(options.env === undefined ? {} : { env: options.env }),
+      ...(options.directModelRuntime === undefined
+        ? {}
+        : { directModelRuntime: options.directModelRuntime }),
     });
   const driver = options.driver ?? service.chatDriver;
+  const directDriver = new DirectModelDriver();
 
   const isRunning = (agentId: string, sessionId: string): boolean =>
     service.isRunning(agentId, sessionId);
@@ -52,11 +60,12 @@ export function registerChatRoutes(
   app.get("/api/agents/:id/chat/sessions/:sessionId/messages", async (c) => {
     const limit = parseHistoryLimit(c.req.query("limit"));
     const before = c.req.query("before");
+    const agentId = c.req.param("id");
     const result = await readChatHistory({
       ctx,
-      agentId: c.req.param("id"),
+      agentId,
       sessionId: c.req.param("sessionId"),
-      driver,
+      driver: isDirectModelAgentId(agentId) ? directDriver : driver,
       isRunning,
       ...(before === undefined ? {} : { before }),
       ...(limit === undefined ? {} : { limit }),

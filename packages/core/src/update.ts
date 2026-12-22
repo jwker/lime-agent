@@ -1,3 +1,7 @@
+import {
+  builtInAgentReadOnlyError,
+  isBuiltInAgentId,
+} from "./builtin-agents.js";
 import type { CoreContext } from "./context.js";
 import {
   assertResourcePaths,
@@ -100,6 +104,9 @@ export async function updateAgent(
   id: string,
   input: UpdateAgentInput,
 ): Promise<UpdateAgentResult> {
+  if (isBuiltInAgentId(id)) {
+    throw builtInAgentReadOnlyError(id);
+  }
   const loaded = await loadAgent(ctx, id);
 
   if (input.id !== undefined && input.id !== id) {

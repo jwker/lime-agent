@@ -284,7 +284,15 @@ describe("DELETE /api/agents/:id", () => {
     ).rejects.toThrow();
 
     const list = await app.request("/api/agents", { headers: headers() });
-    expect(await list.json()).toEqual({ agents: [] });
+    expect(await list.json()).toEqual({ agents: [{
+        id: "direct-model",
+        name: "直连模型",
+        description: "直接调用大模型，不加载工具、技能或系统提示词",
+        icon: "💬",
+        builtIn: true,
+        readOnly: true,
+        feature: "direct-model",
+      }] });
   });
 
   it("Agent 不存在返回 404，非法 id 返回 400", async () => {
