@@ -770,6 +770,162 @@ describe("WorkspaceFilesView Markdown 预览", () => {
       ),
     ).toBe(1);
   });
+
+  it("Markdown 预览支持代码复制、表格滚动、嵌套相对图片解析与图片安全降级", async () => {
+    const content = [
+      "# 综合文档",
+      "",
+      "```ts",
+      "const x = 1;",
+      "```",
+      "",
+      "```",
+      "plain block",
+      "```",
+      "",
+      "    indented block",
+      "",
+      "| 左 | 右 |",
+      "| :--- | ---: |",
+      "| ![表图](images/table.png) | 值 |",
+      "",
+      "- ![列表图](images/list.png)",
+      "",
+      "> ![引用图](images/quote.png)",
+      "",
+      "![远程](https://cdn.example.com/remote.png)",
+      "",
+      "![数据](data:image/png;base64,AAAA)",
+      "",
+      "![越界](../../secret.png)",
+      "",
+      "## 小节",
+      "",
+      "## 小节",
+      "",
+      "[跳转小节](#小节-1)",
+    ].join("\n");
+    const fetchMock = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": jsonResponse({
+        path: "",
+        entries: markdownEntries,
+      }),
+      "/api/agents/demo/workspace/file?path=readme.md": jsonResponse({
+        path: "readme.md",
+        name: "readme.md",
+        size: 500,
+        previewType: "markdown",
+        status: "ready",
+        content,
+      }),
+      "/api/agents/demo/workspace/preview-ticket": jsonResponse({
+        expiresAt: "2099-01-01T00:00:00.000Z",
+      }),
+    });
+    const { wrapper } = await mountFiles();
+
+    await wrapper.find('[data-tree-file="readme.md"]').trigger("click");
+    await flushPromises();
+
+    const markdown = wrapper.find("[data-preview-markdown]");
+    expect(markdown.exists()).toBe(true);
+    expect(markdown.find(".md-code-block .md-code-lang").text()).toBe("ts");
+    expect(markdown.find(".md-code-block pre > code").text()).toBe(
+      "const x = 1;",
+    );
+    const codeBlocks = markdown.findAll(".md-code-block");
+    expect(codeBlocks).toHaveLength(3);
+    expect(
+      codeBlocks.map((block) => block.find(".md-code-lang").text()),
+    ).toEqual(["ts", "text", "text"]);
+    expect(
+      codeBlocks.every((block) => block.find("button.md-copy-btn").exists()),
+    ).toBe(true);
+
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const originalClipboard = Object.getOwnPropertyDescriptor(
+      navigator,
+      "clipboard",
+    );
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    try {
+      await markdown.find("button.md-copy-btn").trigger("click");
+      await flushPromises();
+    } finally {
+      if (originalClipboard === undefined) {
+        Reflect.deleteProperty(navigator, "clipboard");
+      } else {
+        Object.defineProperty(navigator, "clipboard", originalClipboard);
+      }
+    }
+    expect(writeText).toHaveBeenCalledWith("const x = 1;");
+    expect(markdown.find("button.md-copy-btn").text()).toBe("已复制");
+
+    const tableScroll = markdown.find(".md-table-scroll");
+    expect(tableScroll.exists()).toBe(true);
+    expect(tableScroll.attributes("tabindex")).toBe("0");
+    expect(tableScroll.attributes("role")).toBe("region");
+    expect(tableScroll.attributes("aria-label")).toContain("表格");
+    expect(
+      markdown
+        .findAll(".md-table-scroll table thead th")
+        .map((header) => header.attributes("style")),
+    ).toEqual(["text-align:left", "text-align:right"]);
+
+    const images = markdown.findAll("img");
+    expect(images.map((image) => image.attributes("alt"))).toEqual([
+      "表图",
+      "列表图",
+      "引用图",
+      "远程",
+    ]);
+    expect(images.map((image) => image.attributes("src"))).toEqual([
+      "/api/agents/demo/workspace/preview/images/table.png",
+      "/api/agents/demo/workspace/preview/images/list.png",
+      "/api/agents/demo/workspace/preview/images/quote.png",
+      "https://cdn.example.com/remote.png",
+    ]);
+    const imageLinks = markdown.findAll("a.md-image-link");
+    expect(imageLinks).toHaveLength(4);
+    for (const [index, image] of images.entries()) {
+      const link = imageLinks[index];
+      expect(link.attributes("href")).toBe(image.attributes("src"));
+      expect(link.attributes("target")).toBe("_blank");
+      expect(link.attributes("rel")).toBe("noopener noreferrer");
+      expect(image.element.closest("a.md-image-link")).toBe(link.element);
+    }
+    expect(
+      markdown
+        .findAll(".md-image-fallback")
+        .map((fallback) => fallback.text()),
+    ).toEqual(["数据", "越界"]);
+    expect(
+      countCalls(
+        fetchMock,
+        "/api/agents/demo/workspace/preview-ticket",
+      ),
+    ).toBe(1);
+    expect(
+      markdown.findAll("h2").map((heading) => heading.attributes("id")),
+    ).toEqual(["小节", "小节-1"]);
+    const sectionLink = markdown
+      .findAll("a")
+      .find((link) => link.text() === "跳转小节");
+    expect(sectionLink?.attributes("href")).toBe("#%E5%B0%8F%E8%8A%82-1");
+
+    await markdown.find('img[alt="远程"]').trigger("error");
+    expect(
+      markdown
+        .findAll(".md-image-fallback")
+        .map((fallback) => fallback.text()),
+    ).toEqual(["远程", "数据", "越界"]);
+    expect(markdown.findAll("img")).toHaveLength(3);
+    expect(markdown.findAll("a.md-image-link")).toHaveLength(3);
+  });
 });
 
 describe("WorkspaceFilesView HTML 预览", () => {

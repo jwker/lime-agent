@@ -5,6 +5,10 @@ import { ApiError, apiRequest } from "../api/client.js";
 import { describeError, type ErrorDescription } from "../api/errors.js";
 import { isDirectModelAgentId } from "../lib/agent-paths.js";
 import {
+  handleMarkdownCopyClick,
+  handleMarkdownImageError,
+} from "../lib/markdown-interactions.js";
+import {
   renderWorkspaceMarkdown,
   type WorkspaceMarkdownLinkResolution,
 } from "../lib/markdown.js";
@@ -641,6 +645,7 @@ function retryFile(): void {
 }
 
 function handleMarkdownClick(event: MouseEvent): void {
+  if (handleMarkdownCopyClick(event)) return;
   const target = event.target;
   if (!(target instanceof Element)) return;
   const anchor = target.closest("a");
@@ -1040,6 +1045,7 @@ watch(
             class="files-markdown"
             data-preview-markdown
             @click="handleMarkdownClick"
+            @error.capture="handleMarkdownImageError"
             v-html="markdownHtml"
           ></div>
           <div

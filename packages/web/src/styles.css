@@ -8001,6 +8001,11 @@ kbd {
   -webkit-overflow-scrolling: touch;
 }
 
+:is(.chat-markdown, .files-markdown) .md-table-scroll:focus-visible {
+  outline: 2px solid var(--md-focus-ring-color);
+  outline-offset: 2px;
+}
+
 :is(.chat-markdown, .files-markdown) table {
   display: block;
   width: 100%;
@@ -8043,6 +8048,16 @@ kbd {
   height: auto;
   object-fit: contain;
   border-radius: 0;
+}
+
+:is(.chat-markdown, .files-markdown) .md-image-fallback {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 6px;
+  background: var(--md-inline-code-bg);
+  color: var(--md-quote-text-color);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
 }
 
 :is(.chat-markdown, .files-markdown) :is(a:has(> img), .md-image-link) {

@@ -85,6 +85,35 @@ function getWorkspaceMarkdownContext(
   return (env as WorkspaceMarkdownEnv | undefined)?.workspaceMarkdown;
 }
 
+function escapeHtml(value: string): string {
+  return markdown.utils.escapeHtml(value);
+}
+
+function renderCodeBlock(code: string, info: string): string {
+  const language = info.trim().split(/\s+/)[0] ?? "";
+  const label = language.length > 0 ? language : "text";
+  const escapedLabel = escapeHtml(label);
+  const codeClass =
+    language.length > 0 ? ` class="language-${escapedLabel}"` : "";
+  return `<div class="md-code-block"><div class="md-code-header"><span class="md-code-lang">${escapedLabel}</span><button type="button" class="md-copy-btn" aria-label="复制代码" aria-live="polite">复制</button></div><pre><code${codeClass}>${escapeHtml(code)}</code></pre></div>\n`;
+}
+
+markdown.renderer.rules.fence = (tokens, index) => {
+  const token = tokens[index];
+  return renderCodeBlock(token?.content ?? "", token?.info ?? "");
+};
+
+markdown.renderer.rules.code_block = (tokens, index) => {
+  const token = tokens[index];
+  return renderCodeBlock(token?.content ?? "", "");
+};
+
+markdown.renderer.rules.table_open = (tokens, index, options, env, self) =>
+  `<div class="md-table-scroll" role="region" aria-label="可横向滚动的表格" tabindex="0">${self.renderToken(tokens, index, options)}`;
+
+markdown.renderer.rules.table_close = (tokens, index, options, env, self) =>
+  `${self.renderToken(tokens, index, options)}</div>`;
+
 function slugifyHeading(text: string): string {
   return text
     .trim()
@@ -126,7 +155,63 @@ markdown.renderer.rules.heading_open = (
   return self.renderToken(tokens, index, options);
 };
 
-const defaultImageRule = markdown.renderer.rules.image;
+const IMAGE_FALLBACK_TEXT = "图片无法加载";
+export const IMAGE_FALLBACK_CLASS = "md-image-fallback";
+
+export function resolveImageFallbackText(altText: string): string {
+  return altText.trim().length > 0 ? altText : IMAGE_FALLBACK_TEXT;
+}
+
+function isAllowedRemoteImageSrc(src: string): boolean {
+  try {
+    const url = new URL(src);
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      url.hostname.length > 0
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isRelativeImageSrc(src: string): boolean {
+  return (
+    src.length > 0 &&
+    !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(src) &&
+    !src.startsWith("/") &&
+    !src.startsWith("#") &&
+    !src.startsWith("?")
+  );
+}
+
+function resolveImageSrc(
+  src: string,
+  context: WorkspaceMarkdownContext | undefined,
+): string | null {
+  if (isAllowedRemoteImageSrc(src)) return src;
+  if (context !== undefined && isRelativeImageSrc(src)) {
+    const resolved = context.resolveImageSrc(src);
+    if (resolved !== null) return resolved;
+  }
+  return null;
+}
+
+function isInsideLink(tokens: Token[], index: number): boolean {
+  let depth = 0;
+  for (let cursor = 0; cursor < index; cursor += 1) {
+    const type = tokens[cursor]?.type;
+    if (type === "link_open") {
+      depth += 1;
+    } else if (type === "link_close") {
+      depth = Math.max(0, depth - 1);
+    }
+  }
+  return depth > 0;
+}
+
+function renderImageFallback(altText: string): string {
+  return `<span class="${IMAGE_FALLBACK_CLASS}">${escapeHtml(resolveImageFallbackText(altText))}</span>`;
+}
 
 markdown.renderer.rules.image = (
   tokens,
@@ -136,18 +221,24 @@ markdown.renderer.rules.image = (
   self,
 ) => {
   const token = tokens[index];
-  const context = getWorkspaceMarkdownContext(env);
-  if (token !== undefined && context !== undefined) {
-    const src = token.attrGet("src");
-    if (src !== null) {
-      const resolved = context.resolveImageSrc(String(src));
-      if (resolved !== null) token.attrSet("src", resolved);
-    }
+  if (token === undefined) return "";
+  const altText = self.renderInlineAsText(token.children ?? [], options, env);
+  const rawSrc = token.attrGet("src");
+  const src = rawSrc === null ? "" : String(rawSrc);
+  const resolvedSrc = resolveImageSrc(src, getWorkspaceMarkdownContext(env));
+  if (resolvedSrc === null) {
+    return renderImageFallback(altText);
   }
-  if (defaultImageRule !== undefined) {
-    return defaultImageRule(tokens, index, options, env, self);
+
+  const escapedSrc = escapeHtml(resolvedSrc);
+  const rawTitle = token.attrGet("title");
+  const titleAttr =
+    rawTitle === null ? "" : ` title="${escapeHtml(String(rawTitle))}"`;
+  const image = `<img src="${escapedSrc}" alt="${escapeHtml(altText)}"${titleAttr}>`;
+  if (isInsideLink(tokens, index)) {
+    return image;
   }
-  return self.renderToken(tokens, index, options);
+  return `<a class="md-image-link" href="${escapedSrc}" target="_blank" rel="noopener noreferrer">${image}</a>`;
 };
 
 markdown.renderer.rules.link_open = (tokens, index, options, env, self) => {

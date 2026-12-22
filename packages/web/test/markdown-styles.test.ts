@@ -155,6 +155,9 @@ describe("Markdown 排版预设与样式回归", () => {
     const tableScroll = ruleFor(`${scoped} .md-table-scroll`);
     expect(tableScroll["overflow-x"]).toBe("auto");
     expect(tableScroll["margin"]).toBe("0 0 var(--md-block-gap)");
+    expect(ruleFor(`${scoped} .md-table-scroll:focus-visible`)["outline"]).toBe(
+      "2px solid var(--md-focus-ring-color)",
+    );
     expect(ruleFor(`${scoped} .md-table-scroll > table`)["display"]).toBe(
       "table",
     );
@@ -183,6 +186,10 @@ describe("Markdown 排版预设与样式回归", () => {
         "outline"
       ],
     ).toBe("2px solid var(--md-focus-ring-color)");
+    const imageFallback = ruleFor(`${scoped} .md-image-fallback`);
+    expect(imageFallback["display"]).toBe("inline-block");
+    expect(imageFallback["max-width"]).toBe("100%");
+    expect(imageFallback["background"]).toBe("var(--md-inline-code-bg)");
   });
 
   it("定义行内元素、代码块与预留代码头部样式", () => {
@@ -287,7 +294,7 @@ describe("Markdown 渲染结构", () => {
           "##### 五级标题",
           "###### 六级标题",
           "",
-          "正文 **加粗** *斜体* ~~删除~~ `行内代码` [链接](https://example.com) ![配图](pic.png)",
+          "正文 **加粗** *斜体* ~~删除~~ `行内代码` [链接](https://example.com) ![配图](https://example.com/pic.png)",
           "",
           "- 项目",
           "  - 子项目",
@@ -329,8 +336,11 @@ describe("Markdown 渲染结构", () => {
     expect(link.attributes("href")).toBe("https://example.com");
     expect(link.attributes("target")).toBe("_blank");
     expect(link.attributes("rel")).toBe("noopener noreferrer");
-    expect(wrapper.find("img").attributes("src")).toBe("pic.png");
+    expect(wrapper.find("img").attributes("src")).toBe(
+      "https://example.com/pic.png",
+    );
     expect(wrapper.find("img").attributes("alt")).toBe("配图");
+    expect(wrapper.find("a.md-image-link").attributes("target")).toBe("_blank");
 
     expect(wrapper.findAll("ul ul li")).toHaveLength(2);
     expect(wrapper.find("ul li ul li ul li").text()).toBe("孙项目");
@@ -345,6 +355,16 @@ describe("Markdown 渲染结构", () => {
     expect(codeBlock.exists()).toBe(true);
     expect(codeBlock.classes()).toContain("language-ts");
     expect(codeBlock.text()).toBe("const x = 1;");
+    expect(wrapper.find(".md-code-block .md-code-lang").text()).toBe("ts");
+    expect(
+      wrapper.find(".md-code-block .md-copy-btn").attributes("aria-label"),
+    ).toBe("复制代码");
+
+    const tableScroll = wrapper.find(".md-table-scroll");
+    expect(tableScroll.exists()).toBe(true);
+    expect(tableScroll.attributes("tabindex")).toBe("0");
+    expect(tableScroll.attributes("role")).toBe("region");
+    expect(tableScroll.attributes("aria-label")).toContain("表格");
 
     const headers = wrapper.findAll("table thead th");
     expect(headers.map((header) => header.text())).toEqual(["左", "中", "右"]);
