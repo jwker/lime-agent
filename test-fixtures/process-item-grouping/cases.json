@@ -1,0 +1,480 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "interleaved-thinking-and-tools",
+      "name": "思考与工具交替合并为一个过程组",
+      "running": false,
+      "items": [
+        { "type": "thinking", "id": "t1", "text": "先分析问题" },
+        {
+          "type": "tool_call",
+          "id": "tc1",
+          "name": "read",
+          "status": "completed",
+          "input": "{\"path\":\"src/a.ts\"}",
+          "startedAt": "2026-12-16T10:00:00.000Z",
+          "endedAt": "2026-12-16T10:00:00.400Z"
+        },
+        { "type": "thinking", "id": "t2", "text": "再确认" },
+        {
+          "type": "tool_call",
+          "id": "tc2",
+          "name": "bash",
+          "status": "completed",
+          "input": "{\"command\":\"ls\"}",
+          "output": "a.ts",
+          "startedAt": "2026-12-16T10:00:01.000Z",
+          "endedAt": "2026-12-16T10:00:02.200Z"
+        }
+      ],
+      "groups": [
+        {
+          "itemIds": ["t1", "tc1", "t2", "tc2"],
+          "thinkingCount": 2,
+          "toolCount": 2,
+          "duration": "2.2s",
+          "hasFailure": false,
+          "activeItemId": null
+        }
+      ]
+    },
+    {
+      "id": "boundaries-break-groups",
+      "name": "用户消息、助手消息与错误项结束当前过程组",
+      "running": false,
+      "items": [
+        {
+          "type": "user_message",
+          "id": "u1",
+          "text": "检查项目",
+          "createdAt": "2026-12-16T10:00:00.000Z"
+        },
+        { "type": "thinking", "id": "t1", "text": "第一步" },
+        {
+          "type": "tool_call",
+          "id": "tc1",
+          "name": "read",
+          "status": "completed",
+          "startedAt": "2026-12-16T10:00:00.000Z",
+          "endedAt": "2026-12-16T10:00:00.400Z"
+        },
+        { "type": "assistant_message", "id": "a1", "text": "中间回答" },
+        { "type": "thinking", "id": "t2", "text": "第二步" },
+        {
+          "type": "tool_call",
+          "id": "tc2",
+          "name": "bash",
+          "status": "failed",
+          "input": "{\"command\":\"false\"}",
+          "output": "退出码 1",
+          "startedAt": "2026-12-16T10:00:01.000Z",
+          "endedAt": "2026-12-16T10:00:01.500Z"
+        },
+        { "type": "error", "id": "e1", "message": "回合失败", "code": "MODEL_ERROR" },
+        { "type": "thinking", "id": "t3", "text": "第三步" },
+        {
+          "type": "user_message",
+          "id": "u2",
+          "text": "继续",
+          "createdAt": "2026-12-16T10:00:03.000Z"
+        },
+        { "type": "assistant_message", "id": "a2", "text": "完成" }
+      ],
+      "groups": [
+        {
+          "itemIds": ["t1", "tc1"],
+          "thinkingCount": 1,
+          "toolCount": 1,
+          "duration": "0.4s",
+          "hasFailure": false,
+          "activeItemId": null
+        },
+        {
+          "itemIds": ["t2", "tc2"],
+          "thinkingCount": 1,
+          "toolCount": 1,
+          "duration": "0.5s",
+          "hasFailure": true,
+          "activeItemId": null
+        },
+        {
+          "itemIds": ["t3"],
+          "thinkingCount": 1,
+          "toolCount": 0,
+          "duration": null,
+          "hasFailure": false,
+          "activeItemId": null
+        }
+      ]
+    },
+    {
+      "id": "single-process-item-group",
+      "name": "单个思考或工具项也形成过程组",
+      "running": false,
+      "items": [
+        {
+          "type": "user_message",
+          "id": "u1",
+          "text": "开始",
+          "createdAt": "2026-12-16T10:00:00.000Z"
+        },
+        { "type": "thinking", "id": "t1", "text": "只有思考" },
+        { "type": "assistant_message", "id": "a1", "text": "回答" },
+        {
+          "type": "tool_call",
+          "id": "tc1",
+          "name": "bash",
+          "status": "completed",
+          "startedAt": "2026-12-16T10:00:01.000Z",
+          "endedAt": "2026-12-16T10:00:01.300Z"
+        },
+        { "type": "error", "id": "e1", "message": "结束" }
+      ],
+      "groups": [
+        {
+          "itemIds": ["t1"],
+          "thinkingCount": 1,
+          "toolCount": 0,
+          "duration": null,
+          "hasFailure": false,
+          "activeItemId": null
+        },
+        {
+          "itemIds": ["tc1"],
+          "thinkingCount": 0,
+          "toolCount": 1,
+          "duration": "0.3s",
+          "hasFailure": false,
+          "activeItemId": null
+        }
+      ]
+    },
+    {
+      "id": "consecutive-groups",
+      "name": "相邻过程项组各自独立并保持顺序",
+      "running": false,
+      "items": [
+        { "type": "thinking", "id": "t1", "text": "组一" },
+        {
+          "type": "user_message",
+          "id": "u1",
+          "text": "打断",
+          "createdAt": "2026-12-16T10:00:00.000Z"
+        },
+        {
+          "type": "tool_call",
+          "id": "tc1",
+          "name": "read",
+          "status": "completed",
+          "startedAt": "2026-12-16T10:00:01.000Z",
+          "endedAt": "2026-12-16T10:00:01.200Z"
+        },
+        { "type": "assistant_message", "id": "a1", "text": "打断" },
+        { "type": "thinking", "id": "t2", "text": "组三" },
+        { "type": "error", "id": "e1", "message": "打断" },
+        {
+          "type": "tool_call",
+          "id": "tc2",
+          "name": "bash",
+          "status": "completed",
+          "startedAt": "2026-12-16T10:00:02.000Z",
+          "endedAt": "2026-12-16T10:00:02.800Z"
+        },
+        { "type": "thinking", "id": "t3", "text": "组四" }
+      ],
+      "groups": [
+        {
+          "itemIds": ["t1"],
+          "thinkingCount": 1,
+          "toolCount": 0,
+          "duration": null,
+          "hasFailure": false,
+          "activeItemId": null
+        },
+        {
+          "itemIds": ["tc1"],
+          "thinkingCount": 0,
+          "toolCount": 1,
+          "duration": "0.2s",
+          "hasFailure": false,
+          "activeItemId": null
+        },
+        {
+          "itemIds": ["t2"],
+          "thinkingCount": 1,
+          "toolCount": 0,
+          "duration": null,
+          "hasFailure": false,
+          "activeItemId": null
+        },
+        {
+          "itemIds": ["tc2", "t3"],
+          "thinkingCount": 1,
+          "toolCount": 1,
+          "duration": "0.8s",
+          "hasFailure": false,
+          "activeItemId": null
+        }
+      ]
+    },
+    {
+      "id": "running-tool-active",
+      "name": "运行中会话的最新工具为活跃项",
+      "running": true,
+      "items": [
+        {
+          "type": "user_message",
+          "id": "u1",
+          "text": "执行命令",
+          "createdAt": "2026-12-16T10:00:00.000Z"
+        },
+        { "type": "thinking", "id": "t1", "text": "需要运行命令" },
+        {
+          "type": "tool_call",
+          "id": "tc1",
+          "name": "bash",
+          "status": "running",
+          "input": "{\"command\":\"sleep 10\"}",
+          "startedAt": "2026-12-16T10:00:01.000Z"
+        }
+      ],
+      "groups": [
+        {
+          "itemIds": ["t1", "tc1"],
+          "thinkingCount": 1,
+          "toolCount": 1,
+          "duration": null,
+          "hasFailure": false,
+          "activeItemId": "tc1"
+        }
+      ]
+    },
+    {
+      "id": "running-thinking-active",
+      "name": "运行中会话末尾为思考时活跃项为思考条目",
+      "running": true,
+      "items": [
+        {
+          "type": "user_message",
+          "id": "u1",
+          "text": "继续分析",
+          "createdAt": "2026-12-16T10:00:00.000Z"
+        },
+        {
+          "type": "tool_call",
+          "id": "tc1",
+          "name": "read",
+          "status": "completed",
+          "startedAt": "2026-12-16T10:00:00.000Z",
+          "endedAt": "2026-12-16T10:00:00.400Z"
+        },
+        { "type": "thinking", "id": "t2", "text": "继续分析" }
+      ],
+      "groups": [
+        {
+          "itemIds": ["tc1", "t2"],
+          "thinkingCount": 1,
+          "toolCount": 1,
+          "duration": "0.4s",
+          "hasFailure": false,
+          "activeItemId": "t2"
+        }
+      ]
+    },
+    {
+      "id": "not-running-no-active",
+      "name": "非运行中会话不产生活跃项",
+      "running": false,
+      "items": [
+        {
+          "type": "tool_call",
+          "id": "tc1",
+          "name": "bash",
+          "status": "running",
+          "input": "{\"command\":\"ls\"}",
+          "startedAt": "2026-12-16T10:00:00.000Z"
+        }
+      ],
+      "groups": [
+        {
+          "itemIds": ["tc1"],
+          "thinkingCount": 0,
+          "toolCount": 1,
+          "duration": null,
+          "hasFailure": false,
+          "activeItemId": null
+        }
+      ]
+    },
+    {
+      "id": "failed-tool",
+      "name": "工具失败标记与跨度耗时",
+      "running": false,
+      "items": [
+        {
+          "type": "user_message",
+          "id": "u1",
+          "text": "检查",
+          "createdAt": "2026-12-16T10:00:00.000Z"
+        },
+        { "type": "thinking", "id": "t1", "text": "执行多个工具" },
+        {
+          "type": "tool_call",
+          "id": "tc1",
+          "name": "bash",
+          "status": "failed",
+          "input": "{\"command\":\"false\"}",
+          "output": "退出码 1",
+          "startedAt": "2026-12-16T10:00:00.000Z",
+          "endedAt": "2026-12-16T10:00:00.500Z"
+        },
+        {
+          "type": "tool_call",
+          "id": "tc2",
+          "name": "read",
+          "status": "completed",
+          "startedAt": "2026-12-16T10:00:01.000Z",
+          "endedAt": "2026-12-16T10:00:01.300Z"
+        },
+        {
+          "type": "tool_call",
+          "id": "tc3",
+          "name": "bash",
+          "status": "failed",
+          "startedAt": "2026-12-16T10:00:01.500Z",
+          "endedAt": "2026-12-16T10:00:02.000Z"
+        },
+        { "type": "assistant_message", "id": "a1", "text": "完成" }
+      ],
+      "groups": [
+        {
+          "itemIds": ["t1", "tc1", "tc2", "tc3"],
+          "thinkingCount": 1,
+          "toolCount": 3,
+          "duration": "2.0s",
+          "hasFailure": true,
+          "activeItemId": null
+        }
+      ]
+    },
+    {
+      "id": "timestamps-missing-and-out-of-order",
+      "name": "时间戳缺失或乱序时的耗时规则",
+      "running": false,
+      "items": [
+        {
+          "type": "tool_call",
+          "id": "tc1",
+          "name": "read",
+          "status": "completed",
+          "startedAt": "2026-12-16T10:00:00.000Z"
+        },
+        { "type": "assistant_message", "id": "a1", "text": "一" },
+        {
+          "type": "tool_call",
+          "id": "tc2",
+          "name": "bash",
+          "status": "completed",
+          "startedAt": "2026-12-16T10:00:03.000Z",
+          "endedAt": "2026-12-16T10:00:02.000Z"
+        },
+        { "type": "assistant_message", "id": "a2", "text": "二" },
+        { "type": "thinking", "id": "t3", "text": "乱序记录" },
+        {
+          "type": "tool_call",
+          "id": "tc3",
+          "name": "bash",
+          "status": "completed",
+          "startedAt": "2026-12-16T10:00:05.000Z",
+          "endedAt": "2026-12-16T10:00:05.300Z"
+        },
+        {
+          "type": "tool_call",
+          "id": "tc4",
+          "name": "read",
+          "status": "completed",
+          "startedAt": "2026-12-16T10:00:04.000Z",
+          "endedAt": "2026-12-16T10:00:05.800Z"
+        },
+        { "type": "assistant_message", "id": "a3", "text": "三" },
+        {
+          "type": "tool_call",
+          "id": "tc5",
+          "name": "bash",
+          "status": "completed"
+        }
+      ],
+      "groups": [
+        {
+          "itemIds": ["tc1"],
+          "thinkingCount": 0,
+          "toolCount": 1,
+          "duration": null,
+          "hasFailure": false,
+          "activeItemId": null
+        },
+        {
+          "itemIds": ["tc2"],
+          "thinkingCount": 0,
+          "toolCount": 1,
+          "duration": null,
+          "hasFailure": false,
+          "activeItemId": null
+        },
+        {
+          "itemIds": ["t3", "tc3", "tc4"],
+          "thinkingCount": 1,
+          "toolCount": 2,
+          "duration": "1.8s",
+          "hasFailure": false,
+          "activeItemId": null
+        },
+        {
+          "itemIds": ["tc5"],
+          "thinkingCount": 0,
+          "toolCount": 1,
+          "duration": null,
+          "hasFailure": false,
+          "activeItemId": null
+        }
+      ]
+    },
+    {
+      "id": "pagination-boundary-merge",
+      "name": "跨分页边界的相邻过程项合并为同一过程组",
+      "running": false,
+      "items": [
+        { "type": "thinking", "id": "t-old", "text": "更早页思考" },
+        {
+          "type": "tool_call",
+          "id": "tc-old",
+          "name": "read",
+          "status": "completed",
+          "startedAt": "2026-12-16T10:00:00.000Z",
+          "endedAt": "2026-12-16T10:00:00.500Z"
+        },
+        { "type": "thinking", "id": "t-new", "text": "当前页思考" },
+        {
+          "type": "tool_call",
+          "id": "tc-new",
+          "name": "bash",
+          "status": "completed",
+          "startedAt": "2026-12-16T10:00:01.000Z",
+          "endedAt": "2026-12-16T10:00:01.700Z"
+        },
+        { "type": "assistant_message", "id": "a1", "text": "回答" }
+      ],
+      "groups": [
+        {
+          "itemIds": ["t-old", "tc-old", "t-new", "tc-new"],
+          "thinkingCount": 2,
+          "toolCount": 2,
+          "duration": "1.7s",
+          "hasFailure": false,
+          "activeItemId": null
+        }
+      ]
+    }
+  ]
+}

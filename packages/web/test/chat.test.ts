@@ -1838,7 +1838,7 @@ describe("对话发送与流式显示", () => {
     expect(wrapper.find("[data-stop-turn]").exists()).toBe(false);
   });
 
-  it("流式显示思考和工具过程条目，并在工具结束时更新状态与输出", async () => {
+  it("流式显示思考和工具过程组，摘要展示活跃项并保持手动展开", async () => {
     let stream: ReturnType<typeof sseResponse> | undefined;
     const fetchMock = mockFetch({
       ...standardHandlers(),
@@ -1876,13 +1876,30 @@ describe("对话发送与流式显示", () => {
     });
     await flushPromises();
 
-    let thinkingRow = wrapper.find('[data-item-type="thinking"]');
-    expect(thinkingRow.exists()).toBe(true);
-    expect(
-      (thinkingRow.find("details.process-item").element as HTMLDetailsElement)
-        .open,
-    ).toBe(false);
-    expect(thinkingRow.find(".process-body").text()).toContain("先分析");
+    let thinkingGroup = wrapper.find(".chat-row-process-group");
+    expect(thinkingGroup.exists()).toBe(true);
+    expect(thinkingGroup.attributes("data-item-type")).toBe("process_group");
+    let thinkingSummary = thinkingGroup.find("button.process-group-summary");
+    expect(thinkingSummary.attributes("aria-expanded")).toBe("false");
+    expect(thinkingSummary.attributes("aria-label")).toContain("展开过程组");
+    expect(thinkingSummary.attributes("aria-label")).toContain("正在思考…");
+    expect(thinkingSummary.text()).toContain("过程");
+    expect(thinkingSummary.text()).toContain("思考 ×1");
+    expect(thinkingSummary.find(".process-group-active-text").text()).toBe(
+      "正在思考…",
+    );
+    expect(thinkingSummary.find(".spinner").exists()).toBe(true);
+    // 运行中默认折叠，不自动展开明细。
+    expect(thinkingGroup.find(".process-item").exists()).toBe(false);
+
+    await thinkingSummary.trigger("click");
+    expect(thinkingSummary.attributes("aria-expanded")).toBe("true");
+    expect(thinkingSummary.attributes("aria-label")).toContain("收起过程组");
+    expect(thinkingSummary.attributes("title")).toBe("收起过程明细");
+    const thinkingDetails = thinkingGroup.find("details.process-item");
+    expect(thinkingDetails.exists()).toBe(true);
+    expect((thinkingDetails.element as HTMLDetailsElement).open).toBe(false);
+    expect(thinkingDetails.find(".process-body").text()).toContain("先分析");
 
     stream!.enqueue({
       type: "item_end",
@@ -1910,17 +1927,31 @@ describe("对话发送与流式显示", () => {
     });
     await flushPromises();
 
-    let toolRow = wrapper.find('[data-item-type="tool_call"]');
-    expect(toolRow.exists()).toBe(true);
-    expect(toolRow.find('[data-tool-status="running"]').exists()).toBe(true);
-    expect(toolRow.find(".spinner").exists()).toBe(true);
-    expect(toolRow.find(".process-name").text()).toBe("bash");
-    expect(toolRow.find(".process-meta").text()).toContain("ls");
-    expect(toolRow.find("[data-tool-output]").exists()).toBe(false);
-    expect(
-      (toolRow.find("details.process-item").element as HTMLDetailsElement)
-        .open,
-    ).toBe(false);
+    const groups = wrapper.findAll(".chat-row-process-group");
+    expect(groups).toHaveLength(2);
+    thinkingGroup = groups[0]!;
+    const toolGroup = groups[1]!;
+    // 手动展开的思考组在流式新增过程项与后续分组后保持展开。
+    expect(thinkingGroup.find("button.process-group-summary").attributes("aria-expanded")).toBe(
+      "true",
+    );
+
+    let toolSummary = toolGroup.find("button.process-group-summary");
+    expect(toolSummary.attributes("aria-expanded")).toBe("false");
+    expect(toolSummary.text()).toContain("工具 ×1");
+    expect(toolSummary.find(".process-group-active-text").text()).toBe(
+      "bash · ls 运行中",
+    );
+    expect(toolSummary.find(".spinner").exists()).toBe(true);
+    expect(toolGroup.find(".process-item").exists()).toBe(false);
+
+    await toolSummary.trigger("click");
+    let toolDetails = toolGroup.find("details.process-item");
+    expect(toolDetails.attributes("data-tool-status")).toBe("running");
+    expect(toolDetails.find(".process-name").text()).toBe("bash");
+    expect(toolDetails.find(".process-meta").text()).toContain("ls");
+    expect(toolDetails.find("[data-tool-output]").exists()).toBe(false);
+    expect((toolDetails.element as HTMLDetailsElement).open).toBe(false);
 
     stream!.enqueue({
       type: "item_end",
@@ -1937,17 +1968,22 @@ describe("对话发送与流式显示", () => {
     });
     await flushPromises();
 
-    expect(wrapper.findAll('[data-item-type="tool_call"]')).toHaveLength(1);
-    toolRow = wrapper.find('[data-item-type="tool_call"]');
-    expect(toolRow.find('[data-tool-status="completed"]').exists()).toBe(true);
-    expect(toolRow.find(".process-status").text()).toContain("完成");
-    expect(toolRow.find(".process-status").text()).toContain("0.4s");
-    await toolRow.find("summary").trigger("click");
-    expect(toolRow.find("[data-tool-input]").text()).toBe('{"command":"ls"}');
-    expect(toolRow.find("[data-tool-output]").text()).toBe("a.txt\nb.txt");
+    const updatedGroups = wrapper.findAll(".chat-row-process-group");
+    const updatedToolGroup = updatedGroups[1]!;
+    toolSummary = updatedToolGroup.find("button.process-group-summary");
+    expect(toolSummary.find(".process-group-active").exists()).toBe(false);
+    expect(toolSummary.find(".spinner").exists()).toBe(false);
+    expect(toolSummary.find(".process-group-stats").text()).toContain("0.4s");
+    toolDetails = updatedToolGroup.find("details.process-item");
+    expect(toolDetails.attributes("data-tool-status")).toBe("completed");
+    expect(toolDetails.find(".process-status").text()).toContain("完成");
+    expect(toolDetails.find(".process-status").text()).toContain("0.4s");
+    await toolDetails.find("summary").trigger("click");
+    expect(toolDetails.find("[data-tool-input]").text()).toBe('{"command":"ls"}');
+    expect(toolDetails.find("[data-tool-output]").text()).toBe("a.txt\nb.txt");
 
-    thinkingRow = wrapper.find('[data-item-type="thinking"]');
-    expect(thinkingRow.find(".process-body").text()).toBe("先分析完成");
+    thinkingGroup = updatedGroups[0]!;
+    expect(thinkingGroup.find(".process-body").text()).toBe("先分析完成");
     expect(
       wrapper
         .findAll(".chat-row[data-item-type]")
@@ -1956,9 +1992,9 @@ describe("对话发送与流式显示", () => {
       "user_message",
       "assistant_message",
       "user_message",
-      "thinking",
+      "process_group",
       "assistant_message",
-      "tool_call",
+      "process_group",
     ]);
 
     stream!.enqueue({
@@ -2213,7 +2249,7 @@ describe("过程条目展示", () => {
     (_, index) => `输出行 ${index}`,
   ).join("\n");
 
-  it("默认折叠，摘要显示图标、名称、摘要与状态耗时，展开显示完整思考或输入输出", async () => {
+  it("默认展开含失败的过程组，摘要展示失败与统计，展开项显示思考或输入输出", async () => {
     const readInput = JSON.stringify({ path: "src/a.ts" }, null, 2);
     const processItems = [
       {
@@ -2274,23 +2310,38 @@ describe("过程条目展示", () => {
       wrapper
         .findAll(".chat-row[data-item-type]")
         .map((row) => row.attributes("data-item-type")),
-    ).toEqual([
-      "user_message",
-      "thinking",
-      "tool_call",
-      "tool_call",
-      "tool_call",
-      "assistant_message",
-    ]);
+    ).toEqual(["user_message", "process_group", "assistant_message"]);
 
-    const details = wrapper.findAll("details.process-item");
+    const group = wrapper.find(".chat-row-process-group");
+    const summary = group.find("button.process-group-summary");
+    expect(summary.element.tagName).toBe("BUTTON");
+    expect(summary.attributes("aria-expanded")).toBe("true");
+    expect(summary.attributes("aria-label")).toContain("收起过程组");
+    expect(summary.attributes("aria-label")).toContain("思考 ×1");
+    expect(summary.attributes("aria-label")).toContain("工具 ×3");
+    expect(summary.attributes("aria-label")).toContain("1 项失败");
+    expect(summary.attributes("title")).toBe("收起过程明细");
+    expect(summary.text()).toContain("过程");
+    expect(summary.find(".process-group-stats").text()).toContain("思考 ×1");
+    expect(summary.find(".process-group-stats").text()).toContain("工具 ×3");
+    expect(summary.find(".process-group-failure").text()).toContain(
+      "1 项失败",
+    );
+    expect(summary.find(".process-group-failure .icon").exists()).toBe(true);
+    // 存在运行中工具时省略总耗时；非运行中会话不产生活跃项。
+    expect(summary.find(".process-group-stats").text()).not.toContain("s");
+    expect(summary.find(".process-group-active").exists()).toBe(false);
+    expect(summary.find(".spinner").exists()).toBe(false);
+
+    const details = group.findAll("details.process-item");
     expect(details).toHaveLength(4);
     for (const item of details) {
       expect((item.element as HTMLDetailsElement).open).toBe(false);
     }
 
-    const thinkingRow = wrapper.find('[data-item-type="thinking"]');
-    const thinkingDetails = thinkingRow.find("details.process-item");
+    const thinkingDetails = group.find(
+      'details.process-item[data-process-item="t1"]',
+    );
     expect(thinkingDetails.find(".process-chevron").exists()).toBe(true);
     expect(thinkingDetails.find(".process-kind").exists()).toBe(true);
     expect(thinkingDetails.find(".process-name").text()).toBe("思考");
@@ -2299,9 +2350,10 @@ describe("过程条目展示", () => {
     expect((thinkingDetails.element as HTMLDetailsElement).open).toBe(true);
     expect(thinkingDetails.find(".thinking-body").text()).toBe("完整的思考内容");
 
-    const toolRows = wrapper.findAll('[data-item-type="tool_call"]');
-    const completed = toolRows[0]!;
-    expect(completed.find('[data-tool-status="completed"]').exists()).toBe(true);
+    const completed = group.find(
+      'details.process-item[data-process-item="tc1"]',
+    );
+    expect(completed.attributes("data-tool-status")).toBe("completed");
     expect(completed.find(".process-name").text()).toBe("read");
     expect(completed.find(".process-meta").text()).toContain("src/a.ts");
     expect(completed.find(".process-status").classes()).toEqual(
@@ -2317,17 +2369,27 @@ describe("过程条目展示", () => {
     expect(completed.find("[data-tool-output]").text()).toContain("输出行 199");
     expect(completed.find("[data-tool-output]").text()).toContain("[图片]");
 
-    const failed = toolRows[1]!;
-    expect(failed.find('[data-tool-status="failed"]').exists()).toBe(true);
+    const failed = group.find(
+      'details.process-item[data-process-item="tc2"]',
+    );
+    expect(failed.attributes("data-tool-status")).toBe("failed");
+    expect(failed.classes()).toContain("is-failed");
     expect(failed.find(".process-status").classes()).toEqual(
       expect.arrayContaining(["is-failed"]),
     );
     expect(failed.find(".process-status").text()).toContain("失败");
+    expect(failed.find(".process-status").text()).toContain("1.0s");
     await failed.find("summary").trigger("click");
+    expect(failed.findAll(".io-label").map((label) => label.text())).toEqual([
+      "输入",
+      "错误",
+    ]);
     expect(failed.find("[data-tool-output]").text()).toBe("命令失败：退出码 1");
 
-    const running = toolRows[2]!;
-    expect(running.find('[data-tool-status="running"]').exists()).toBe(true);
+    const running = group.find(
+      'details.process-item[data-process-item="tc3"]',
+    );
+    expect(running.attributes("data-tool-status")).toBe("running");
     expect(running.find(".process-status").classes()).toEqual(
       expect.arrayContaining(["is-running"]),
     );
@@ -2335,6 +2397,501 @@ describe("过程条目展示", () => {
     expect(running.find(".spinner").exists()).toBe(true);
     expect(running.find(".process-meta").text()).toContain("sleep 10");
     expect(running.find("[data-tool-output]").exists()).toBe(false);
+  });
+});
+
+describe("过程组展示与状态", () => {
+  const encoder = new TextEncoder();
+
+  function streamEvent(event: Record<string, unknown>): string {
+    return `event: ${String(event.type)}\ndata: ${JSON.stringify(event)}\n\n`;
+  }
+
+  function sseResponse() {
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({
+      start(next) {
+        controller = next;
+      },
+    });
+    const response = new Response(stream, {
+      status: 200,
+      headers: { "Content-Type": "text/event-stream; charset=utf-8" },
+    });
+    return {
+      response,
+      enqueue(event: Record<string, unknown>) {
+        controller.enqueue(encoder.encode(streamEvent(event)));
+      },
+      close() {
+        controller.close();
+      },
+    };
+  }
+
+  it("连续过程项合并为一个摘要条，非过程项保持独立行并展示统计耗时", async () => {
+    const items = [
+      {
+        type: "user_message",
+        id: "u1",
+        text: "检查",
+        createdAt: "2026-12-16T10:00:00.000Z",
+      },
+      { type: "thinking", id: "t1", text: "先思考" },
+      {
+        type: "tool_call",
+        id: "tc1",
+        name: "read",
+        status: "completed",
+        input: '{"path":"src/a.ts"}',
+        startedAt: "2026-12-16T10:00:00.000Z",
+        endedAt: "2026-12-16T10:00:00.400Z",
+      },
+      {
+        type: "tool_call",
+        id: "tc2",
+        name: "bash",
+        status: "completed",
+        input: '{"command":"ls"}',
+        output: "a.ts",
+        startedAt: "2026-12-16T10:00:01.000Z",
+        endedAt: "2026-12-16T10:00:02.000Z",
+      },
+      {
+        type: "assistant_message",
+        id: "a1",
+        text: "回答",
+      },
+      { type: "error", id: "e1", message: "模型调用失败。", code: "MODEL_ERROR" },
+      {
+        type: "tool_call",
+        id: "tc3",
+        name: "bash",
+        status: "completed",
+        startedAt: "2026-12-16T10:00:02.500Z",
+        endedAt: "2026-12-16T10:00:03.000Z",
+      },
+    ];
+    mockFetch({
+      ...standardHandlers(),
+      "/api/agents/demo/chat/sessions/s1/messages": jsonResponse({
+        items,
+        running: false,
+      }),
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+
+    const rows = wrapper.findAll(".chat-row[data-item-type]");
+    expect(rows.map((row) => row.attributes("data-item-type"))).toEqual([
+      "user_message",
+      "process_group",
+      "assistant_message",
+      "error",
+      "process_group",
+    ]);
+    expect(wrapper.findAll(".chat-row")).toHaveLength(5);
+
+    const firstGroup = rows[1]!;
+    const summary = firstGroup.find("button.process-group-summary");
+    expect(summary.attributes("aria-expanded")).toBe("false");
+    expect(summary.attributes("aria-label")).toBe(
+      "展开过程组：过程，思考 ×1，工具 ×2，2.0s",
+    );
+    expect(summary.attributes("title")).toBe("展开过程明细");
+    expect(summary.attributes("type")).toBe("button");
+    expect(summary.find(".process-group-label").text()).toBe("过程");
+    expect(summary.find(".process-group-sep").text()).toBe("·");
+    expect(summary.find(".process-group-stats").text()).toBe(
+      "思考 ×1 · 工具 ×2 · 2.0s",
+    );
+    const hintId = summary.attributes("aria-describedby");
+    expect(hintId).toBe("process-group-hint-t1");
+    expect(firstGroup.find(`#${hintId}`).text()).toBe("展开过程明细");
+    (summary.element as HTMLButtonElement).focus();
+    expect(document.activeElement).toBe(summary.element);
+    expect(firstGroup.find(".process-item").exists()).toBe(false);
+
+    await summary.trigger("click");
+    expect(summary.attributes("aria-expanded")).toBe("true");
+    expect(summary.attributes("aria-label")).toBe(
+      "收起过程组：过程，思考 ×1，工具 ×2，2.0s",
+    );
+    expect(summary.attributes("title")).toBe("收起过程明细");
+    expect(firstGroup.find(`#${hintId}`).text()).toBe("收起过程明细");
+    const groupItems = firstGroup.findAll(".process-group-items details.process-item");
+    expect(groupItems).toHaveLength(3);
+    expect(groupItems.map((item) => item.attributes("data-process-item"))).toEqual([
+      "t1",
+      "tc1",
+      "tc2",
+    ]);
+    expect(groupItems.map((item) => item.find(".process-name").text())).toEqual([
+      "思考",
+      "read",
+      "bash",
+    ]);
+    for (const item of groupItems) {
+      expect(item.find("summary").element.tagName).toBe("SUMMARY");
+    }
+    expect(firstGroup.find("img").exists()).toBe(false);
+
+    const secondGroup = rows[4]!;
+    expect(secondGroup.find("button.process-group-summary").attributes("aria-expanded")).toBe(
+      "false",
+    );
+    expect(secondGroup.find(".process-group-stats").text()).toBe(
+      "工具 ×1 · 0.5s",
+    );
+  });
+
+  it("运行中摘要显示活跃工具或正在思考，且不自动展开明细", async () => {
+    const runningToolItems = [
+      {
+        type: "user_message",
+        id: "u1",
+        text: "执行",
+        createdAt: "2026-12-16T10:00:00.000Z",
+      },
+      { type: "thinking", id: "t1", text: "准备命令" },
+      {
+        type: "tool_call",
+        id: "tc1",
+        name: "bash",
+        status: "running",
+        input: '{"command":"sleep 10"}',
+        startedAt: "2026-12-16T10:00:01.000Z",
+      },
+    ];
+    mockFetch({
+      ...standardHandlers(),
+      "/api/agents/demo/chat/sessions/s1/messages": jsonResponse({
+        items: runningToolItems,
+        running: true,
+      }),
+    });
+    const first = await mountChat("/agents/demo/chat/s1");
+
+    const toolGroup = first.wrapper.find(".chat-row-process-group");
+    const toolSummary = toolGroup.find("button.process-group-summary");
+    expect(toolSummary.attributes("aria-expanded")).toBe("false");
+    expect(toolSummary.find(".process-group-stats").text()).toBe(
+      "思考 ×1 · 工具 ×1",
+    );
+    expect(toolSummary.find(".process-group-active-text").text()).toBe(
+      "bash · sleep 10 运行中",
+    );
+    expect(toolSummary.find(".spinner").exists()).toBe(true);
+    expect(toolGroup.find(".process-item").exists()).toBe(false);
+
+    const runningThinkingItems = [
+      {
+        type: "user_message",
+        id: "u2",
+        text: "分析",
+        createdAt: "2026-12-16T10:00:00.000Z",
+      },
+      {
+        type: "tool_call",
+        id: "tc2",
+        name: "read",
+        status: "completed",
+        startedAt: "2026-12-16T10:00:00.000Z",
+        endedAt: "2026-12-16T10:00:00.400Z",
+      },
+      { type: "thinking", id: "t2", text: "继续分析" },
+    ];
+    mockFetch({
+      ...standardHandlers(),
+      "/api/agents/demo/chat/sessions/s1/messages": jsonResponse({
+        items: runningThinkingItems,
+        running: true,
+      }),
+    });
+    const second = await mountChat("/agents/demo/chat/s1");
+    const thinkingGroup = second.wrapper.find(".chat-row-process-group");
+    const thinkingSummary = thinkingGroup.find("button.process-group-summary");
+    expect(thinkingSummary.attributes("aria-expanded")).toBe("false");
+    expect(thinkingSummary.find(".process-group-stats").text()).toBe(
+      "思考 ×1 · 工具 ×1 · 0.4s",
+    );
+    expect(thinkingSummary.find(".process-group-active-text").text()).toBe(
+      "正在思考…",
+    );
+    expect(thinkingSummary.find(".spinner").exists()).toBe(true);
+    expect(thinkingGroup.find(".process-item").exists()).toBe(false);
+  });
+
+  it("手动展开的过程组在流式新增过程项重新分组后保持展开", async () => {
+    let stream: ReturnType<typeof sseResponse> | undefined;
+    mockFetch({
+      ...standardHandlers(),
+      "/api/agents/demo/chat/messages": () => {
+        stream = sseResponse();
+        return stream.response;
+      },
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+    const textarea = wrapper.find(".chat-composer textarea");
+    await textarea.setValue("开始");
+    await textarea.trigger("keydown", { key: "Enter" });
+    await flushPromises();
+
+    stream!.enqueue({
+      type: "turn_start",
+      runId: "r-manual",
+      sessionId: "s1",
+      userItem: {
+        type: "user_message",
+        id: "r-manual:user",
+        text: "开始",
+        createdAt: "2026-12-16T10:02:00",
+      },
+    });
+    stream!.enqueue({
+      type: "item_start",
+      item: {
+        type: "tool_call",
+        id: "tc-live-1",
+        name: "bash",
+        status: "running",
+        input: '{"command":"ls"}',
+        startedAt: "2026-12-16T10:02:01.000Z",
+      },
+    });
+    await flushPromises();
+
+    const group = () => wrapper.find(".chat-row-process-group");
+    let summary = group().find("button.process-group-summary");
+    expect(summary.attributes("aria-expanded")).toBe("false");
+    await summary.trigger("click");
+    expect(summary.attributes("aria-expanded")).toBe("true");
+
+    stream!.enqueue({
+      type: "item_end",
+      item: {
+        type: "tool_call",
+        id: "tc-live-1",
+        name: "bash",
+        status: "completed",
+        input: '{"command":"ls"}',
+        output: "a.txt",
+        startedAt: "2026-12-16T10:02:01.000Z",
+        endedAt: "2026-12-16T10:02:01.400Z",
+      },
+    });
+    await flushPromises();
+    expect(summary.attributes("aria-expanded")).toBe("true");
+
+    stream!.enqueue({
+      type: "item_start",
+      item: {
+        type: "tool_call",
+        id: "tc-live-2",
+        name: "read",
+        status: "running",
+        input: '{"path":"b.txt"}',
+        startedAt: "2026-12-16T10:02:02.000Z",
+      },
+    });
+    await flushPromises();
+
+    expect(wrapper.findAll(".chat-row-process-group")).toHaveLength(1);
+    summary = group().find("button.process-group-summary");
+    expect(summary.attributes("aria-expanded")).toBe("true");
+    expect(summary.find(".process-group-stats").text()).toContain("工具 ×2");
+    expect(summary.find(".process-group-active-text").text()).toBe(
+      "read · b.txt 运行中",
+    );
+    const itemRows = group().findAll("details.process-item");
+    expect(itemRows).toHaveLength(2);
+    expect(itemRows.map((item) => item.attributes("data-process-item"))).toEqual([
+      "tc-live-1",
+      "tc-live-2",
+    ]);
+  });
+
+  it("含失败过程组流式默认展开，手动折叠后新失败不会被强制重新展开", async () => {
+    let stream: ReturnType<typeof sseResponse> | undefined;
+    mockFetch({
+      ...standardHandlers(),
+      "/api/agents/demo/chat/messages": () => {
+        stream = sseResponse();
+        return stream.response;
+      },
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+    const textarea = wrapper.find(".chat-composer textarea");
+    await textarea.setValue("运行工具");
+    await textarea.trigger("keydown", { key: "Enter" });
+    await flushPromises();
+
+    stream!.enqueue({
+      type: "turn_start",
+      runId: "r-fail",
+      sessionId: "s1",
+      userItem: {
+        type: "user_message",
+        id: "r-fail:user",
+        text: "运行工具",
+        createdAt: "2026-12-16T10:03:00",
+      },
+    });
+    stream!.enqueue({
+      type: "item_start",
+      item: {
+        type: "tool_call",
+        id: "tc-fail-1",
+        name: "bash",
+        status: "running",
+        input: '{"command":"false"}',
+        startedAt: "2026-12-16T10:03:01.000Z",
+      },
+    });
+    stream!.enqueue({
+      type: "item_end",
+      item: {
+        type: "tool_call",
+        id: "tc-fail-1",
+        name: "bash",
+        status: "failed",
+        input: '{"command":"false"}',
+        output: "退出码 1",
+        startedAt: "2026-12-16T10:03:01.000Z",
+        endedAt: "2026-12-16T10:03:01.200Z",
+      },
+    });
+    await flushPromises();
+
+    let group = wrapper.find(".chat-row-process-group");
+    let summary = group.find("button.process-group-summary");
+    expect(summary.attributes("aria-expanded")).toBe("true");
+    expect(summary.find(".process-group-failure").text()).toContain("1 项失败");
+    expect(group.find("details.process-item").exists()).toBe(true);
+
+    await summary.trigger("click");
+    expect(summary.attributes("aria-expanded")).toBe("false");
+    expect(group.find(".process-item").exists()).toBe(false);
+
+    stream!.enqueue({
+      type: "item_start",
+      item: {
+        type: "tool_call",
+        id: "tc-fail-2",
+        name: "bash",
+        status: "running",
+        input: '{"command":"false"}',
+        startedAt: "2026-12-16T10:03:02.000Z",
+      },
+    });
+    await flushPromises();
+    group = wrapper.find(".chat-row-process-group");
+    summary = group.find("button.process-group-summary");
+    expect(summary.attributes("aria-expanded")).toBe("false");
+    expect(group.find(".process-item").exists()).toBe(false);
+
+    stream!.enqueue({
+      type: "item_end",
+      item: {
+        type: "tool_call",
+        id: "tc-fail-2",
+        name: "bash",
+        status: "failed",
+        input: '{"command":"false"}',
+        output: "退出码 1",
+        startedAt: "2026-12-16T10:03:02.000Z",
+        endedAt: "2026-12-16T10:03:02.300Z",
+      },
+    });
+    await flushPromises();
+    group = wrapper.find(".chat-row-process-group");
+    summary = group.find("button.process-group-summary");
+    expect(summary.attributes("aria-expanded")).toBe("false");
+    expect(summary.find(".process-group-failure").text()).toContain("2 项失败");
+    expect(group.find(".process-item").exists()).toBe(false);
+    expect(summary.find(".process-group-stats").text()).toContain("工具 ×2");
+  });
+
+  it("加载更早历史时跨分页边界合并过程组并更新统计，保留手动展开状态", async () => {
+    const recentPage = [
+      { type: "thinking", id: "t2", text: "当前页思考" },
+      {
+        type: "tool_call",
+        id: "tc2",
+        name: "bash",
+        status: "completed",
+        startedAt: "2026-12-16T10:00:01.000Z",
+        endedAt: "2026-12-16T10:00:01.700Z",
+      },
+      { type: "assistant_message", id: "a1", text: "回答" },
+    ];
+    const earlierPage = [
+      {
+        type: "user_message",
+        id: "u1",
+        text: "更早问题",
+        createdAt: "2026-12-16T10:00:00.000Z",
+      },
+      { type: "thinking", id: "t1", text: "更早思考" },
+      {
+        type: "tool_call",
+        id: "tc1",
+        name: "read",
+        status: "completed",
+        startedAt: "2026-12-16T10:00:00.000Z",
+        endedAt: "2026-12-16T10:00:00.500Z",
+      },
+    ];
+    mockFetch({
+      ...standardHandlers(),
+      "/api/agents/demo/chat/sessions/s1/messages": (url) => {
+        if (url.includes("before=cursor-1")) {
+          return jsonResponse({ items: earlierPage, running: false });
+        }
+        return jsonResponse({
+          items: recentPage,
+          nextCursor: "cursor-1",
+          running: false,
+        });
+      },
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+
+    let group = wrapper.find(".chat-row-process-group");
+    let summary = group.find("button.process-group-summary");
+    expect(summary.attributes("aria-expanded")).toBe("false");
+    expect(summary.find(".process-group-stats").text()).toBe(
+      "思考 ×1 · 工具 ×1 · 0.7s",
+    );
+    await summary.trigger("click");
+    expect(summary.attributes("aria-expanded")).toBe("true");
+
+    await wrapper.find("[data-load-earlier]").trigger("click");
+    await flushPromises();
+    await nextTick();
+
+    const rows = wrapper.findAll(".chat-row[data-item-type]");
+    expect(rows.map((row) => row.attributes("data-item-type"))).toEqual([
+      "user_message",
+      "process_group",
+      "assistant_message",
+    ]);
+    expect(wrapper.findAll(".chat-row-process-group")).toHaveLength(1);
+    group = wrapper.find(".chat-row-process-group");
+    summary = group.find("button.process-group-summary");
+    expect(group.find(".process-group").attributes("data-process-group")).toBe(
+      "t1",
+    );
+    expect(summary.attributes("aria-expanded")).toBe("true");
+    expect(summary.find(".process-group-stats").text()).toBe(
+      "思考 ×2 · 工具 ×2 · 1.7s",
+    );
+    const itemRows = group.findAll("details.process-item");
+    expect(itemRows.map((item) => item.attributes("data-process-item"))).toEqual([
+      "t1",
+      "tc1",
+      "t2",
+      "tc2",
+    ]);
   });
 });
 

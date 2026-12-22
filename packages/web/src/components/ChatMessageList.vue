@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from "vue";
+import { computed, nextTick, reactive, ref, watch } from "vue";
 import type { ChatLoadStatus, DisplayItem } from "../api/chat-types.js";
 import type { ErrorDescription } from "../api/errors.js";
+import {
+  deriveChatRows,
+  type ProcessGroup,
+} from "../lib/process-groups.js";
 import ChatMarkdown from "./ChatMarkdown.vue";
-import ChatProcessItem from "./ChatProcessItem.vue";
+import ChatProcessGroup from "./ChatProcessGroup.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -14,13 +18,51 @@ const props = withDefaults(
     hasEarlier: boolean;
     loadingEarlier: boolean;
     earlierError: ErrorDescription | null;
+    running?: boolean;
     retryableErrorIds?: string[];
     retryDisabled?: boolean;
   }>(),
   {
+    running: false,
     retryableErrorIds: () => [],
     retryDisabled: false,
   },
+);
+
+const rows = computed(() => deriveChatRows(props.items, props.running));
+
+const groupOverrides = reactive<Record<string, boolean>>({});
+
+function isGroupExpanded(group: ProcessGroup): boolean {
+  for (const id of group.itemIds) {
+    const override = groupOverrides[id];
+    if (override !== undefined) return override;
+  }
+  return group.hasFailure;
+}
+
+function toggleGroup(group: ProcessGroup): void {
+  const next = !isGroupExpanded(group);
+  for (const id of group.itemIds) {
+    groupOverrides[id] = next;
+  }
+}
+
+watch(
+  () => props.items,
+  (items) => {
+    if (items.length === 0) {
+      for (const id of Object.keys(groupOverrides)) {
+        delete groupOverrides[id];
+      }
+      return;
+    }
+    const present = new Set(items.map((item) => item.id));
+    for (const id of Object.keys(groupOverrides)) {
+      if (!present.has(id)) delete groupOverrides[id];
+    }
+  },
+  { immediate: true },
 );
 
 const emit = defineEmits<{
@@ -197,34 +239,39 @@ function handleScroll(): void {
       >
         加载更早
       </button>
-      <template v-for="item in items" :key="item.id">
+      <template v-for="row in rows" :key="row.key">
         <div
-          v-if="item.type === 'user_message'"
+          v-if="row.kind === 'item' && row.item.type === 'user_message'"
           class="chat-row chat-row-user"
           data-item-type="user_message"
         >
           <div class="chat-bubble chat-bubble-user">
-            <ChatMarkdown :text="item.text" />
+            <ChatMarkdown :text="row.item.text" />
           </div>
         </div>
         <div
-          v-else-if="item.type === 'assistant_message'"
+          v-else-if="row.kind === 'item' && row.item.type === 'assistant_message'"
           class="chat-row chat-row-assistant"
           data-item-type="assistant_message"
         >
           <div class="chat-bubble chat-bubble-assistant">
-            <ChatMarkdown :text="item.text" />
+            <ChatMarkdown :text="row.item.text" />
           </div>
         </div>
         <div
-          v-else-if="item.type === 'thinking' || item.type === 'tool_call'"
-          class="chat-row chat-row-process"
-          :data-item-type="item.type"
+          v-else-if="row.kind === 'process_group'"
+          class="chat-row chat-row-process-group"
+          data-item-type="process_group"
         >
-          <ChatProcessItem :item="item" />
+          <ChatProcessGroup
+            :group="row.group"
+            :items="row.items"
+            :expanded="isGroupExpanded(row.group)"
+            @toggle="toggleGroup(row.group)"
+          />
         </div>
         <div
-          v-else-if="item.type === 'error'"
+          v-else-if="row.kind === 'item' && row.item.type === 'error'"
           class="chat-row chat-row-error"
           data-item-type="error"
         >
@@ -246,22 +293,22 @@ function handleScroll(): void {
               />
             </svg>
             <div class="error-content">
-              <div class="error-title">{{ errorTitle(item) }}</div>
-              <div class="error-message">{{ item.message }}</div>
+              <div class="error-title">{{ errorTitle(row.item) }}</div>
+              <div class="error-message">{{ row.item.message }}</div>
               <div
-                v-if="item.code || isRetryableError(item.id)"
+                v-if="row.item.code || isRetryableError(row.item.id)"
                 class="error-foot"
               >
-                <span v-if="item.code" class="mono error-code">
-                  {{ item.code }}
+                <span v-if="row.item.code" class="mono error-code">
+                  {{ row.item.code }}
                 </span>
                 <button
-                  v-if="isRetryableError(item.id)"
+                  v-if="isRetryableError(row.item.id)"
                   type="button"
                   class="btn btn-sm retry-btn"
                   data-retry-error
                   :disabled="retryDisabled"
-                  @click="emit('retryError', item.id)"
+                  @click="emit('retryError', row.item.id)"
                 >
                   <svg
                     class="icon"

@@ -515,6 +515,7 @@ onUnmounted(() => {
               :has-earlier="nextCursor !== null"
               :loading-earlier="earlierStatus === 'loading'"
               :earlier-error="earlierError"
+              :running="running"
               :retryable-error-ids="retryableErrorIds"
               :retry-disabled="sending || running"
               @retry="retryHistory"

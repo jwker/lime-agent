@@ -1,37 +1,16 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { DisplayItem } from "../api/chat-types.js";
-
-type ThinkingItem = Extract<DisplayItem, { type: "thinking" }>;
-type ToolCallItem = Extract<DisplayItem, { type: "tool_call" }>;
+import {
+  processItemIconKind,
+  processItemStatusText,
+  processItemSummary,
+  processItemTitle,
+  type ProcessItem,
+} from "../lib/process-groups.js";
 
 const props = defineProps<{
-  item: ThinkingItem | ToolCallItem;
+  item: ProcessItem;
 }>();
-
-const SUMMARY_KEYS = [
-  "path",
-  "file_path",
-  "filePath",
-  "command",
-  "pattern",
-  "query",
-  "url",
-  "description",
-  "prompt",
-  "target",
-];
-const FILE_TOOLS = new Set([
-  "read",
-  "write",
-  "edit",
-  "ls",
-  "list",
-  "grep",
-  "find",
-  "glob",
-  "search",
-]);
 
 const statusClass = computed(() => {
   if (props.item.type !== "tool_call") return "";
@@ -40,72 +19,17 @@ const statusClass = computed(() => {
   return "is-done";
 });
 
-const iconKind = computed(() => {
-  if (props.item.type === "thinking") return "spark";
-  return FILE_TOOLS.has(props.item.name.toLowerCase()) ? "file" : "terminal";
+const item = computed(() => props.item);
+const iconKind = computed(() => processItemIconKind(item.value));
+const title = computed(() => processItemTitle(item.value));
+const summaryText = computed(() => processItemSummary(item.value));
+const statusText = computed(() => processItemStatusText(item.value));
+const summaryAriaLabel = computed(() => {
+  if (props.item.type === "thinking") return "思考内容";
+  return [`${title.value}`, summaryText.value, statusText.value]
+    .filter((part) => part.length > 0)
+    .join("，");
 });
-
-const summaryText = computed(() => {
-  if (props.item.type === "thinking") return "思考过程";
-  return summarizeToolInput(props.item.input);
-});
-
-const statusText = computed(() => {
-  if (props.item.type !== "tool_call") return "";
-  const label =
-    props.item.status === "running"
-      ? "运行中"
-      : props.item.status === "failed"
-        ? "失败"
-        : "完成";
-  const duration = formatDuration(props.item.startedAt, props.item.endedAt);
-  return duration === undefined ? label : `${label} ${duration}`;
-});
-
-function summarizeToolInput(input: string | undefined): string {
-  if (input === undefined) return "";
-  const trimmed = input.trim();
-  if (trimmed.length === 0) return "";
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
-    return compactLine(trimmed);
-  }
-  if (typeof parsed === "string") return compactLine(parsed);
-  if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-    const record = parsed as Record<string, unknown>;
-    for (const key of SUMMARY_KEYS) {
-      const value = record[key];
-      if (typeof value === "string" && value.trim().length > 0) {
-        return compactLine(value);
-      }
-    }
-    return compactLine(JSON.stringify(parsed));
-  }
-  if (parsed !== undefined && parsed !== null) return compactLine(String(parsed));
-  if (parsed === null) return "null";
-  return compactLine(trimmed);
-}
-
-function compactLine(text: string): string {
-  return (
-    text.split(/\r?\n/).find((line) => line.trim().length > 0)?.trim() ?? ""
-  );
-}
-
-function formatDuration(
-  startedAt: string | undefined,
-  endedAt: string | undefined,
-): string | undefined {
-  if (startedAt === undefined || endedAt === undefined) return undefined;
-  const start = Date.parse(startedAt);
-  const end = Date.parse(endedAt);
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
-    return undefined;
-  }
-  return `${((end - start) / 1000).toFixed(1)}s`;
-}
 </script>
 
 <template>
@@ -115,7 +39,7 @@ function formatDuration(
     :data-process-item="item.id"
     :data-tool-status="item.type === 'tool_call' ? item.status : undefined"
   >
-    <summary class="process-summary">
+    <summary class="process-summary" :aria-label="summaryAriaLabel">
       <svg
         class="process-chevron"
         viewBox="0 0 24 24"
@@ -150,8 +74,12 @@ function formatDuration(
           <path d="M5 7l5 5-5 5M12 17h7" />
         </template>
       </svg>
-      <span class="process-name">{{ item.type === "thinking" ? "思考" : item.name }}</span>
-      <span class="process-meta" :class="{ mono: item.type === 'tool_call' }">{{ summaryText }}</span>
+      <span class="process-name">{{ title }}</span>
+      <span
+        class="process-meta"
+        :class="{ mono: item.type === 'tool_call' }"
+        >{{ summaryText }}</span
+      >
       <span
         v-if="item.type === 'tool_call'"
         class="process-status"

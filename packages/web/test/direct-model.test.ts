@@ -305,7 +305,9 @@ describe("直连模型：对话页", () => {
     expect(wrapper.find('[data-item-type="error"]').text()).toContain("一次错误");
     expect(wrapper.find('[data-item-type="thinking"]').exists()).toBe(false);
     expect(wrapper.find('[data-item-type="tool_call"]').exists()).toBe(false);
+    expect(wrapper.find('[data-item-type="process_group"]').exists()).toBe(false);
     expect(wrapper.find(".process-item").exists()).toBe(false);
+    expect(wrapper.find(".process-group").exists()).toBe(false);
     expect(wrapper.text()).not.toContain("不应显示的思考");
     expect(wrapper.find("[data-agent-panel-toggle]").exists()).toBe(false);
     expect(wrapper.find("[data-files-link]").exists()).toBe(false);
@@ -429,6 +431,8 @@ describe("直连模型：对话页", () => {
     expect(wrapper.text()).not.toContain("不可见思考");
     expect(wrapper.find('[data-item-type="thinking"]').exists()).toBe(false);
     expect(wrapper.find('[data-item-type="tool_call"]').exists()).toBe(false);
+    expect(wrapper.find('[data-item-type="process_group"]').exists()).toBe(false);
+    expect(wrapper.find(".process-group").exists()).toBe(false);
     expect(wrapper.find("[data-stop-turn]").exists()).toBe(false);
     expect(wrapper.find("[data-agent-panel-toggle]").exists()).toBe(false);
     expect(wrapper.find("[data-files-link]").exists()).toBe(false);
@@ -529,6 +533,8 @@ describe("直连模型：对话页", () => {
     expect(cancelledError.find("[data-retry-error]").exists()).toBe(false);
     expect(wrapper.find('[data-item-type="thinking"]').exists()).toBe(false);
     expect(wrapper.find('[data-item-type="tool_call"]').exists()).toBe(false);
+    expect(wrapper.find('[data-item-type="process_group"]').exists()).toBe(false);
+    expect(wrapper.find(".process-group").exists()).toBe(false);
     const postCall = fetchMock.mock.calls.find(
       ([inputArg, init]) =>
         String(inputArg) === "/api/agents/direct-model/chat/messages" &&
@@ -637,7 +643,9 @@ describe("直连模型：对话页", () => {
     expect(wrapper.text()).not.toContain("不可见思考");
     expect(wrapper.find('[data-item-type="thinking"]').exists()).toBe(false);
     expect(wrapper.find('[data-item-type="tool_call"]').exists()).toBe(false);
+    expect(wrapper.find('[data-item-type="process_group"]').exists()).toBe(false);
     expect(wrapper.find(".process-item").exists()).toBe(false);
+    expect(wrapper.find(".process-group").exists()).toBe(false);
     expect(wrapper.find('input[type="file"]').exists()).toBe(false);
     expect(wrapper.text()).not.toContain("附件");
     expect(wrapper.find("[data-files-link]").exists()).toBe(false);
@@ -785,6 +793,8 @@ describe("直连模型：对话页", () => {
     expect(wrapper.text()).not.toContain("更早思考");
     expect(wrapper.find('[data-item-type="thinking"]').exists()).toBe(false);
     expect(wrapper.find('[data-item-type="tool_call"]').exists()).toBe(false);
+    expect(wrapper.find('[data-item-type="process_group"]').exists()).toBe(false);
+    expect(wrapper.find(".process-group").exists()).toBe(false);
     const text = wrapper.find(".chat-message-stack").text();
     expect(text.indexOf("最早问题")).toBeLessThan(text.indexOf("最新问题"));
     expect(wrapper.find("[data-load-earlier]").exists()).toBe(false);
