@@ -78,7 +78,8 @@ struct ChatView: View {
 
     var body: some View {
         ZStack {
-            LimeAmbientBackground()
+            LimeTheme.readingCard
+                .ignoresSafeArea()
             VStack(spacing: 0) {
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -468,14 +469,6 @@ private struct ChatItemRow: View {
     let canRetry: Bool
     let remoteImageLoader: RemoteImageLoader
     let onRetry: () -> Void
-    @AppStorage(LimeBackground.storageKey) private var backgroundKey = LimeBackground.defaultKey
-    @Environment(\.colorScheme) private var colorScheme
-
-    private var readingCardShadow: Color {
-        LimeBackground.matchesReadingCard(backgroundKey, colorScheme: colorScheme)
-            ? .clear
-            : .black.opacity(0.06)
-    }
 
     private var markdownOptions: MarkdownRenderOptions {
         ChatView.markdownOptions(imageLoader: remoteImageLoader)
@@ -516,13 +509,6 @@ private struct ChatItemRow: View {
                     options: markdownOptions
                 )
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 14)
-                    .background(
-                        LimeTheme.readingCard,
-                        in: RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    )
-                    .shadow(color: readingCardShadow, radius: 14, x: 0, y: 5)
             case .thinking, .toolCall:
                 EmptyView()
             case .error(let errorItem):
@@ -580,14 +566,6 @@ private struct ChatProcessGroupRow: View {
     let onToggleDetail: () -> Void
     @State private var expandedItemIds: Set<String> = []
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @AppStorage(LimeBackground.storageKey) private var backgroundKey = LimeBackground.defaultKey
-    @Environment(\.colorScheme) private var colorScheme
-
-    private var readingCardShadow: Color {
-        LimeBackground.matchesReadingCard(backgroundKey, colorScheme: colorScheme)
-            ? .clear
-            : .black.opacity(0.06)
-    }
 
     private var summary: ProcessGroupSummary {
         ProcessGroupSummary(group: group, expanded: expanded)
@@ -633,17 +611,10 @@ private struct ChatProcessGroupRow: View {
                         }
                     }
                 }
-                .padding(.horizontal, 4)
                 .padding(.top, 4)
                 .padding(.bottom, 6)
             }
         }
-        .background(
-            LimeTheme.readingCard,
-            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .shadow(color: readingCardShadow, radius: 14, x: 0, y: 5)
     }
 
     private var summaryLabel: some View {
@@ -705,7 +676,6 @@ private struct ChatProcessGroupRow: View {
 
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())

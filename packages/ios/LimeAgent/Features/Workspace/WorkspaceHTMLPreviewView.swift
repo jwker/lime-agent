@@ -46,17 +46,7 @@ struct WorkspaceHTMLPreviewView: View {
                 loadingOverlay
             }
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: 460)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(LimeTheme.fieldBackground)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(LimeTheme.line, lineWidth: 1)
-        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityLabel(metadata.name)
     }
 

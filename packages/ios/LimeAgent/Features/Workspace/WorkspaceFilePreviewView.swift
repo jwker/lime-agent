@@ -7,6 +7,7 @@ struct WorkspaceFilePreviewView: View {
     let home: HomeModel
 
     @State private var model: WorkspaceFileModel
+    @State private var isInfoPresented = false
 
     init(agentId: String, agentName: String, path: String, home: HomeModel) {
         self.agentId = agentId
@@ -22,13 +23,39 @@ struct WorkspaceFilePreviewView: View {
 
     var body: some View {
         ZStack {
-            LimeAmbientBackground()
+            LimeTheme.readingCard
+                .ignoresSafeArea()
             content
         }
         .navigationTitle(displayTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar {
+            if loadedMetadata != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        isInfoPresented = true
+                    } label: {
+                        Image(systemName: "info.circle")
+                    }
+                    .accessibilityLabel("文件信息")
+                    .accessibilityHint("查看当前文件的名称、路径、类型和大小")
+                }
+            }
+        }
+        .sheet(isPresented: $isInfoPresented) {
+            if let metadata = loadedMetadata {
+                WorkspaceFileInfoSheet(metadata: metadata)
+            }
+        }
         .task(id: path) { await model.load() }
+    }
+
+    private var loadedMetadata: WorkspaceFileMetadata? {
+        if case .loaded(let metadata) = model.state {
+            return metadata
+        }
+        return nil
     }
 
     private var displayTitle: String {
@@ -70,57 +97,23 @@ struct WorkspaceFilePreviewView: View {
     }
 
     private func loadedView(_ metadata: WorkspaceFileMetadata) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    previewSection("文件信息") {
-                        LimeMetadataField(label: "名称", value: metadata.name)
-                        LimeMetadataField(label: "路径", value: metadata.path, monospaced: true)
-                        LimeMetadataField(
-                            label: "类型",
-                            value: WorkspacePresentation.typeLabel(for: metadata.previewType)
-                        )
-                        LimeMetadataField(
-                            label: "大小",
-                            value: WorkspacePresentation.formatFileSize(metadata.size),
-                            monospaced: true
-                        )
-                    }
-
-                    previewSection("预览") {
+        Group {
+            if metadata.isReadyHTML {
+                WorkspaceHTMLPreviewView(metadata: metadata, model: model, home: home)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if metadata.isReadyImage {
+                imagePreview(metadata)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView {
                         previewBody(metadata, proxy: proxy)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 12)
+                            .padding(.bottom, 160)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 160)
             }
-        }
-    }
-
-    private func previewSection<Content: View>(
-        _ title: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(LimeTheme.ink2)
-                .padding(.horizontal, 4)
-
-            VStack(alignment: .leading, spacing: 12) {
-                content()
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: LimeRadius.card, style: .continuous)
-                    .fill(LimeTheme.fieldBackground)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: LimeRadius.card, style: .continuous)
-                    .stroke(LimeTheme.line, lineWidth: 1)
-            )
         }
     }
 
@@ -193,19 +186,14 @@ struct WorkspaceFilePreviewView: View {
         switch WorkspaceImagePayload.decode(data: data, isSVG: model.isSVGImage) {
         case .svg(let svgData):
             SVGPreviewView(data: svgData)
-                .frame(maxWidth: .infinity)
-                .frame(height: 340)
-                .background(
-                    RoundedRectangle(cornerRadius: LimeRadius.field, style: .continuous)
-                        .fill(LimeTheme.fieldBackground)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: LimeRadius.field, style: .continuous))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityLabel(metadata.name)
         case .raster(let image):
             Image(uiImage: image)
                 .resizable()
                 .scaledToFit()
-                .frame(maxWidth: .infinity, maxHeight: 340)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(16)
                 .accessibilityLabel(metadata.name)
         case nil:
             ContentUnavailableView {
@@ -229,5 +217,50 @@ struct WorkspaceFilePreviewView: View {
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: "\n")
+    }
+}
+
+private struct WorkspaceFileInfoSheet: View {
+    let metadata: WorkspaceFileMetadata
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                LimeTheme.readingCard
+                    .ignoresSafeArea()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        LimeMetadataField(label: "名称", value: metadata.name)
+                        LimeMetadataField(
+                            label: "路径",
+                            value: metadata.path,
+                            monospaced: true
+                        )
+                        LimeMetadataField(
+                            label: "类型",
+                            value: WorkspacePresentation.typeLabel(for: metadata.previewType)
+                        )
+                        LimeMetadataField(
+                            label: "大小",
+                            value: WorkspacePresentation.formatFileSize(metadata.size),
+                            monospaced: true
+                        )
+                    }
+                    .padding(16)
+                }
+            }
+            .navigationTitle("文件信息")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
     }
 }

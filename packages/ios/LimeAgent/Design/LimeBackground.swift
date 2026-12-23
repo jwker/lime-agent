@@ -152,30 +152,6 @@ enum LimeBackground {
     static func preset(for key: String) -> LimeBackgroundPreset {
         allPresets.first { $0.id == key } ?? ambientPreset
     }
-
-    static func isReadingCardBackground(
-        _ key: String,
-        scheme: LimeColorScheme
-    ) -> Bool {
-        let preset = preset(for: key)
-        guard preset.kind == .solid, let hex = preset.colors.first else {
-            return false
-        }
-        let cardHex = scheme == .dark
-            ? LimeTheme.readingCardDarkHex
-            : LimeTheme.readingCardLightHex
-        return hex == cardHex
-    }
-
-    static func matchesReadingCard(
-        _ key: String,
-        colorScheme: ColorScheme
-    ) -> Bool {
-        isReadingCardBackground(
-            key,
-            scheme: colorScheme == .dark ? .dark : .light
-        )
-    }
 }
 
 struct LimeBackgroundLayer: View {

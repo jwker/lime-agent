@@ -64,29 +64,6 @@ struct DesignAdaptationTests {
         #expect(LimeTheme.readingCardToken.dark == LimeColorValue(hex: 0x1C1C1A))
     }
 
-    @Test func cardBackgroundPresetsMatchReadingCardInTheirScheme() {
-        #expect(LimeBackground.isReadingCardBackground(
-            "solid-card-light",
-            scheme: .light
-        ))
-        #expect(LimeBackground.isReadingCardBackground(
-            "solid-card-dark",
-            scheme: .dark
-        ))
-        #expect(!LimeBackground.isReadingCardBackground(
-            "solid-card-light",
-            scheme: .dark
-        ))
-        #expect(!LimeBackground.isReadingCardBackground(
-            "solid-card-dark",
-            scheme: .light
-        ))
-        #expect(!LimeBackground.isReadingCardBackground(
-            "solid-ivory",
-            scheme: .light
-        ))
-    }
-
     @Test func conversationalAgentKindUsesSessionTerminology() {
         let config = AgentConfig(
             id: "research-assistant",
