@@ -127,7 +127,7 @@ struct MarkdownInlineFlowView: View {
                     color: textColor,
                     strongColor: strongColor,
                     linkColor: palette.link,
-                    codeFontSize: style.codeFontSize,
+                    inlineCodeFontSize: style.inlineCodeFontSize,
                     codeForeground: palette.inlineCodeText,
                     codeBackground: palette.inlineCodeBackground,
                     resolveLink: options.resolveLink

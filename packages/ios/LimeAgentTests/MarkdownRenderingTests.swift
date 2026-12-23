@@ -70,7 +70,7 @@ struct MarkdownRenderingTests {
             color: palette.bodyText,
             strongColor: palette.strongText,
             linkColor: palette.link,
-            codeFontSize: 12.5,
+            inlineCodeFontSize: 14.4,
             codeForeground: palette.inlineCodeText,
             codeBackground: palette.inlineCodeBackground,
             resolveLink: { destination in

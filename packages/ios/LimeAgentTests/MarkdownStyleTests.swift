@@ -7,41 +7,66 @@ import Testing
 struct MarkdownStyleTests {
     @Test func compactPresetMatchesSpecification() {
         let style = MarkdownStyle.compact
-        #expect(style.bodyFontSize == 15)
-        #expect(style.lineSpacing == 5)
-        #expect(style.blockSpacing == 9)
-        #expect(style.codeFontSize == 12.5)
+        #expect(style.bodyFontSize == 16)
+        #expect(style.lineSpacing == 6)
+        #expect(style.blockSpacing == 11)
+        #expect(style.headingTopSpacing == 15)
+        #expect(style.headingBottomSpacing == 7)
+        #expect(style.headingLineSpacing == 2)
+        #expect(style.codeFontSize == 13.5)
+        #expect(style.inlineCodeFontSize == 14.4)
         #expect(style.codePaddingHorizontal == 12)
         #expect(style.codePaddingVertical == 11)
         #expect(style.codeHeaderPaddingHorizontal == 12)
         #expect(style.codeHeaderPaddingVertical == 7)
-        #expect(style.listItemSpacing == 3)
-        #expect(style.tableCellPaddingHorizontal == 8)
-        #expect(style.tableCellPaddingVertical == 8)
-        #expect(style.tableMinColumnWidth == 72)
+        #expect(style.listMarkerWidth == 15)
+        #expect(style.listMarkerSpacing == 5)
+        #expect(style.listItemSpacing == 4)
+        #expect(style.listNestedIndent == 20)
+        #expect(style.blockquoteBarWidth == 3)
+        #expect(style.blockquoteIndent == 13)
+        #expect(style.tableCellPaddingHorizontal == 9)
+        #expect(style.tableCellPaddingVertical == 9)
+        #expect(style.tableMinColumnWidth == 76)
         #expect(style.tableCornerRadius == 12)
 
-        let expectedSizes: [CGFloat] = [21, 18.75, 16.5, 15, 13.8, 13.8]
+        let expectedSizes: [CGFloat] = [22, 20, 18, 17, 16, 16]
+        let expectedWeights: [Font.Weight] = [
+            .bold, .bold, .semibold, .semibold, .semibold, .medium,
+        ]
         for (index, expected) in expectedSizes.enumerated() {
             let heading = style.heading(level: index + 1)
             #expect(close(heading.fontSize, expected), "h\(index + 1)")
-            let expectedWeight: Font.Weight = index < 2 ? .bold : .semibold
-            #expect(heading.weight == expectedWeight, "h\(index + 1)")
+            #expect(heading.weight == expectedWeights[index], "h\(index + 1)")
             #expect(heading.usesSecondaryColor == (index >= 4), "h\(index + 1)")
         }
     }
 
     @Test func documentPresetMatchesSpecification() {
         let style = MarkdownStyle.document
-        #expect(style.bodyFontSize == 16)
-        #expect((6...7).contains(style.lineSpacing))
-        #expect(style.blockSpacing == 14)
-        #expect(style.codeFontSize == 13)
+        #expect(style.bodyFontSize == 17)
+        #expect(style.lineSpacing == 7)
+        #expect(style.blockSpacing == 15)
+        #expect(style.headingTopSpacing == 22)
+        #expect(style.headingBottomSpacing == 10)
+        #expect(style.headingLineSpacing == 3)
+        #expect(style.codeFontSize == 14.5)
+        #expect(style.inlineCodeFontSize == 15.3)
+        #expect(style.codePaddingHorizontal == 16)
+        #expect(style.codePaddingVertical == 13)
+        #expect(style.codeHeaderPaddingHorizontal == 16)
+        #expect(style.codeHeaderPaddingVertical == 9)
+        #expect(style.listMarkerWidth == 19)
+        #expect(style.listMarkerSpacing == 6)
         #expect(style.listItemSpacing == 5)
+        #expect(style.listNestedIndent == 26)
+        #expect(style.blockquoteBarWidth == 3)
+        #expect(style.blockquoteIndent == 17)
         #expect(style.tableCellPaddingHorizontal == 10)
         #expect(style.tableCellPaddingVertical == 10)
-        #expect(style.tableMinColumnWidth == 88)
+        #expect(style.tableMinColumnWidth == 92)
         #expect(style.tableCornerRadius == 14)
+        #expect(style.inlineCodeFontSize > MarkdownStyle.compact.inlineCodeFontSize)
         #expect(style.tableCellPaddingHorizontal > MarkdownStyle.compact.tableCellPaddingHorizontal)
         #expect(style.tableCellPaddingVertical > MarkdownStyle.compact.tableCellPaddingVertical)
         #expect(style.tableMinColumnWidth > MarkdownStyle.compact.tableMinColumnWidth)
@@ -57,12 +82,14 @@ struct MarkdownStyleTests {
                 > MarkdownStyle.compact.codeHeaderPaddingVertical
         )
 
-        let expectedSizes: [CGFloat] = [28, 23.2, 20, 17.6, 16, 16]
+        let expectedSizes: [CGFloat] = [29, 24, 21, 19, 17, 17]
+        let expectedWeights: [Font.Weight] = [
+            .bold, .bold, .semibold, .semibold, .semibold, .medium,
+        ]
         for (index, expected) in expectedSizes.enumerated() {
             let heading = style.heading(level: index + 1)
             #expect(close(heading.fontSize, expected), "h\(index + 1)")
-            let expectedWeight: Font.Weight = index < 2 ? .bold : .semibold
-            #expect(heading.weight == expectedWeight, "h\(index + 1)")
+            #expect(heading.weight == expectedWeights[index], "h\(index + 1)")
             #expect(heading.usesSecondaryColor == (index >= 4), "h\(index + 1)")
         }
         #expect(style.headingTopSpacing > MarkdownStyle.compact.headingTopSpacing)
@@ -77,8 +104,11 @@ struct MarkdownStyleTests {
             for index in 0..<4 {
                 #expect(sizes[index] > sizes[index + 1], "h\(index + 1) > h\(index + 2)")
             }
-            // The specified ratios make h5 and h6 equal; the hierarchy never rises.
-            #expect(sizes[4] >= sizes[5])
+            // h5 and h6 share the body size and are separated by weight.
+            #expect(sizes[4] == style.bodyFontSize)
+            #expect(sizes[5] == style.bodyFontSize)
+            #expect(style.heading(level: 5).weight == .semibold)
+            #expect(style.heading(level: 6).weight == .medium)
             #expect(style.heading(level: 0).fontSize == style.heading(level: 1).fontSize)
             #expect(style.heading(level: 9).fontSize == style.heading(level: 6).fontSize)
         }
@@ -93,6 +123,7 @@ struct MarkdownStyleTests {
             #expect(close(scaled.headingTopSpacing, style.headingTopSpacing * 1.5))
             #expect(close(scaled.headingBottomSpacing, style.headingBottomSpacing * 1.5))
             #expect(close(scaled.codeFontSize, style.codeFontSize * 1.5))
+            #expect(close(scaled.inlineCodeFontSize, style.inlineCodeFontSize * 1.5))
             #expect(close(
                 scaled.codePaddingHorizontal,
                 style.codePaddingHorizontal * 1.5

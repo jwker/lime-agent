@@ -48,7 +48,7 @@ enum MarkdownInlineRenderer {
         let isStrikethrough: Bool
         let isCode: Bool
         let linkURL: URL?
-        let codeFontSize: CGFloat
+        let inlineCodeFontSize: CGFloat
         let codeForeground: Color
         let codeBackground: Color
         let resolveLink: (String) -> URL?
@@ -63,7 +63,7 @@ enum MarkdownInlineRenderer {
             isStrikethrough: Bool = false,
             isCode: Bool = false,
             linkURL: URL? = nil,
-            codeFontSize: CGFloat = 12.5,
+            inlineCodeFontSize: CGFloat = 14.4,
             codeForeground: Color = LimeTheme.codeForeground,
             codeBackground: Color = LimeTheme.codeBackground,
             resolveLink: @escaping (String) -> URL? = {
@@ -79,7 +79,7 @@ enum MarkdownInlineRenderer {
             self.isStrikethrough = isStrikethrough
             self.isCode = isCode
             self.linkURL = linkURL
-            self.codeFontSize = codeFontSize
+            self.inlineCodeFontSize = inlineCodeFontSize
             self.codeForeground = codeForeground
             self.codeBackground = codeBackground
             self.resolveLink = resolveLink
@@ -103,7 +103,7 @@ enum MarkdownInlineRenderer {
                 isStrikethrough: isStrikethrough ?? self.isStrikethrough,
                 isCode: isCode ?? self.isCode,
                 linkURL: linkURL ?? self.linkURL,
-                codeFontSize: codeFontSize,
+                inlineCodeFontSize: inlineCodeFontSize,
                 codeForeground: codeForeground,
                 codeBackground: codeBackground,
                 resolveLink: resolveLink
@@ -167,7 +167,7 @@ enum MarkdownInlineRenderer {
         guard !text.isEmpty else { return }
         var run = AttributedString(text)
 
-        let baseSize = style.isCode ? style.codeFontSize : style.fontSize
+        let baseSize = style.isCode ? style.inlineCodeFontSize : style.fontSize
         var font = Font.system(
             size: baseSize,
             weight: style.weight,
