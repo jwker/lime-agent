@@ -468,6 +468,14 @@ private struct ChatItemRow: View {
     let canRetry: Bool
     let remoteImageLoader: RemoteImageLoader
     let onRetry: () -> Void
+    @AppStorage(LimeBackground.storageKey) private var backgroundKey = LimeBackground.defaultKey
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var readingCardShadow: Color {
+        LimeBackground.matchesReadingCard(backgroundKey, colorScheme: colorScheme)
+            ? .clear
+            : .black.opacity(0.06)
+    }
 
     private var markdownOptions: MarkdownRenderOptions {
         ChatView.markdownOptions(imageLoader: remoteImageLoader)
@@ -508,8 +516,13 @@ private struct ChatItemRow: View {
                     options: markdownOptions
                 )
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 4)
-                    .padding(.top, 2)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+                    .background(
+                        LimeTheme.readingCard,
+                        in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    )
+                    .shadow(color: readingCardShadow, radius: 14, x: 0, y: 5)
             case .thinking, .toolCall:
                 EmptyView()
             case .error(let errorItem):
@@ -567,26 +580,37 @@ private struct ChatProcessGroupRow: View {
     let onToggleDetail: () -> Void
     @State private var expandedItemIds: Set<String> = []
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @AppStorage(LimeBackground.storageKey) private var backgroundKey = LimeBackground.defaultKey
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var readingCardShadow: Color {
+        LimeBackground.matchesReadingCard(backgroundKey, colorScheme: colorScheme)
+            ? .clear
+            : .black.opacity(0.06)
+    }
 
     private var summary: ProcessGroupSummary {
         ProcessGroupSummary(group: group, expanded: expanded)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 0) {
             Button {
                 onToggleGroup()
             } label: {
                 summaryLabel
             }
             .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: Capsule())
             .accessibilityLabel(summary.accessibilityLabel)
             .accessibilityHint(summary.accessibilityHint)
             .accessibilityValue(expanded ? "已展开" : "已折叠")
             .accessibilityIdentifier("process-group-summary-\(group.itemIds.first ?? "")")
 
             if expanded {
+                Rectangle()
+                    .fill(LimeTheme.line)
+                    .frame(height: 1)
+
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(group.items) { item in
                         if let presentation = item.processPresentation {
@@ -609,17 +633,17 @@ private struct ChatProcessGroupRow: View {
                         }
                     }
                 }
-                .padding(4)
-                .background(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(LimeTheme.glassStrong)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(LimeTheme.glassEdge, lineWidth: 1)
-                )
+                .padding(.horizontal, 4)
+                .padding(.top, 4)
+                .padding(.bottom, 6)
             }
         }
+        .background(
+            LimeTheme.readingCard,
+            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: readingCardShadow, radius: 14, x: 0, y: 5)
     }
 
     private var summaryLabel: some View {
@@ -684,7 +708,7 @@ private struct ChatProcessGroupRow: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .contentShape(Capsule())
+        .contentShape(Rectangle())
     }
 }
 

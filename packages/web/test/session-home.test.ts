@@ -255,7 +255,7 @@ describe("会话首页", () => {
     expect(dialog).not.toBeNull();
     expect(dialog?.classList.contains("dialog")).toBe(true);
     expect(dialog?.classList.contains("is-open")).toBe(true);
-    expect(dialog?.querySelectorAll(".swatch-item")).toHaveLength(26);
+    expect(dialog?.querySelectorAll(".swatch-item")).toHaveLength(28);
     expect(
       document.body.querySelector(".bg-picker-overlay.overlay.is-open"),
     ).not.toBeNull();

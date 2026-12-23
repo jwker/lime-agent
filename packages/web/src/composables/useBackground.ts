@@ -26,7 +26,9 @@ export type BackgroundKey =
   | "solid-sand"
   | "solid-apricot"
   | "solid-lavender"
-  | "solid-mint";
+  | "solid-mint"
+  | "solid-card-light"
+  | "solid-card-dark";
 
 export type BackgroundKind = "gradient" | "solid";
 
@@ -67,6 +69,8 @@ export const SOLID_PRESETS: BackgroundPreset[] = [
   { key: "solid-apricot", name: "杏粉", rule: "纯色", kind: "solid" },
   { key: "solid-lavender", name: "淡紫", rule: "纯色", kind: "solid" },
   { key: "solid-mint", name: "青绿", rule: "纯色", kind: "solid" },
+  { key: "solid-card-light", name: "白卡", rule: "纯色", kind: "solid" },
+  { key: "solid-card-dark", name: "黑卡", rule: "纯色", kind: "solid" },
 ];
 
 export const BACKGROUND_PRESETS: BackgroundPreset[] = [

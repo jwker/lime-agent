@@ -12,6 +12,8 @@
   --ink-3: #a1a09b;
   --ink-4: #c9c8c3;
   --accent: #111111;
+  --reading-card: #ffffff;
+  --reading-card-dark: #1c1c1a;
 
   --red-bg: #fdebeb;
   --red-fg: #9f2f2d;
@@ -3839,6 +3841,19 @@ body {
   background: #e2f0e9;
 }
 
+.bg-solid-card-light {
+  background: var(--reading-card);
+}
+
+.bg-solid-card-dark {
+  background: var(--reading-card-dark);
+}
+
+html[data-background="solid-card-light"] .chat-bubble-assistant,
+html[data-background="solid-card-light"] .process-group {
+  box-shadow: none;
+}
+
 .chat-page,
 .detail-page,
 .login-app {
@@ -5027,7 +5042,7 @@ kbd {
   padding: 14px 18px;
   border: 0;
   border-radius: 0;
-  background: var(--surface);
+  background: var(--reading-card);
   color: var(--ink);
   line-height: 1.68;
   box-shadow: var(--shadow-card);
@@ -7690,22 +7705,25 @@ kbd {
 .process-group {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 0;
   width: 100%;
   min-width: 0;
+  background: var(--reading-card);
+  box-shadow: var(--shadow-card);
 }
 
 .process-group-summary {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 7px;
-  align-self: flex-start;
+  align-self: stretch;
+  width: 100%;
   max-width: 100%;
   min-width: 0;
-  padding: 7px 11px;
+  padding: 9px 12px;
   border: 0;
   border-radius: 0;
-  background: rgba(255, 255, 255, 0.84);
+  background: transparent;
   color: var(--ink-2);
   font-family: inherit;
   font-size: 11.5px;
@@ -7713,12 +7731,11 @@ kbd {
   text-align: left;
   cursor: pointer;
   user-select: none;
-  box-shadow: var(--shadow-ctl, 0 2px 6px rgba(24, 28, 24, 0.08));
   transition: background 0.16s ease, color 0.16s ease;
 }
 
 .process-group-summary:hover {
-  background: #fff;
+  background: var(--surface-2);
   color: var(--ink);
 }
 
@@ -7804,8 +7821,9 @@ kbd {
   gap: 2px;
   width: 100%;
   min-width: 0;
-  padding: 4px;
-  background: rgba(255, 255, 255, 0.7);
+  padding: 4px 6px 6px;
+  border-top: 1px solid var(--line);
+  background: transparent;
 }
 
 .process-item {
@@ -7816,7 +7834,7 @@ kbd {
 }
 
 .process-item[open] {
-  background: rgba(255, 255, 255, 0.78);
+  background: transparent;
 }
 
 .process-summary {
@@ -7916,7 +7934,7 @@ kbd {
 .process-body {
   margin: 0 8px 8px;
   padding: 10px 12px;
-  background: var(--surface);
+  background: var(--surface-2);
   color: var(--ink-2);
   font-size: 12.5px;
   line-height: 1.65;

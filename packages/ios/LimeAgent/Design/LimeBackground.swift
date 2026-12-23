@@ -18,6 +18,7 @@ struct LimeBackgroundPreset: Identifiable, Equatable, Sendable {
     let kind: LimeBackgroundKind
     let colors: [UInt32]
     let direction: LimeBackgroundDirection
+    let adaptsToDarkAppearance: Bool
 
     init(
         id: String,
@@ -25,7 +26,8 @@ struct LimeBackgroundPreset: Identifiable, Equatable, Sendable {
         rule: String,
         kind: LimeBackgroundKind,
         colors: [UInt32] = [],
-        direction: LimeBackgroundDirection = .toTop
+        direction: LimeBackgroundDirection = .toTop,
+        adaptsToDarkAppearance: Bool = true
     ) {
         self.id = id
         self.name = name
@@ -33,6 +35,7 @@ struct LimeBackgroundPreset: Identifiable, Equatable, Sendable {
         self.kind = kind
         self.colors = colors
         self.direction = direction
+        self.adaptsToDarkAppearance = adaptsToDarkAppearance
     }
 }
 
@@ -132,12 +135,46 @@ enum LimeBackground {
         .init(id: "solid-apricot", name: "杏粉", rule: "纯色", kind: .solid, colors: [0xF5E3DD]),
         .init(id: "solid-lavender", name: "淡紫", rule: "纯色", kind: .solid, colors: [0xE8E3F3]),
         .init(id: "solid-mint", name: "青绿", rule: "纯色", kind: .solid, colors: [0xE2F0E9]),
+        .init(
+            id: "solid-card-light", name: "白卡", rule: "纯色", kind: .solid,
+            colors: [LimeTheme.readingCardLightHex],
+            adaptsToDarkAppearance: false
+        ),
+        .init(
+            id: "solid-card-dark", name: "黑卡", rule: "纯色", kind: .solid,
+            colors: [LimeTheme.readingCardDarkHex],
+            adaptsToDarkAppearance: false
+        ),
     ]
 
     static let allPresets: [LimeBackgroundPreset] = gradientPresets + solidPresets
 
     static func preset(for key: String) -> LimeBackgroundPreset {
         allPresets.first { $0.id == key } ?? ambientPreset
+    }
+
+    static func isReadingCardBackground(
+        _ key: String,
+        scheme: LimeColorScheme
+    ) -> Bool {
+        let preset = preset(for: key)
+        guard preset.kind == .solid, let hex = preset.colors.first else {
+            return false
+        }
+        let cardHex = scheme == .dark
+            ? LimeTheme.readingCardDarkHex
+            : LimeTheme.readingCardLightHex
+        return hex == cardHex
+    }
+
+    static func matchesReadingCard(
+        _ key: String,
+        colorScheme: ColorScheme
+    ) -> Bool {
+        isReadingCardBackground(
+            key,
+            scheme: colorScheme == .dark ? .dark : .light
+        )
     }
 }
 
@@ -194,25 +231,27 @@ struct LimeBackgroundLayer: View {
 
     private func resolvedColor(_ hex: UInt32, darkBlend: CGFloat) -> Color {
         let color = components(hex)
-        guard colorScheme == .dark else {
-            return Color(.sRGB, red: color.r, green: color.g, blue: color.b, opacity: 1)
+        guard colorScheme == .dark, preset.adaptsToDarkAppearance else {
+            return Color(uiColor: LimeColorValue(
+                red: color.r,
+                green: color.g,
+                blue: color.b
+            ).uiColor)
         }
         let base = components(0x0E0E0D)
-        let weight = Double(darkBlend)
-        return Color(
-            .sRGB,
+        let weight = darkBlend
+        return Color(uiColor: LimeColorValue(
             red: color.r * (1 - weight) + base.r * weight,
             green: color.g * (1 - weight) + base.g * weight,
-            blue: color.b * (1 - weight) + base.b * weight,
-            opacity: 1
-        )
+            blue: color.b * (1 - weight) + base.b * weight
+        ).uiColor)
     }
 
-    private func components(_ hex: UInt32) -> (r: Double, g: Double, b: Double) {
+    private func components(_ hex: UInt32) -> (r: CGFloat, g: CGFloat, b: CGFloat) {
         (
-            Double((hex >> 16) & 0xFF) / 255,
-            Double((hex >> 8) & 0xFF) / 255,
-            Double(hex & 0xFF) / 255
+            CGFloat((hex >> 16) & 0xFF) / 255,
+            CGFloat((hex >> 8) & 0xFF) / 255,
+            CGFloat(hex & 0xFF) / 255
         )
     }
 }

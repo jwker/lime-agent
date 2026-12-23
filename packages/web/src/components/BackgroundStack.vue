@@ -1,7 +1,12 @@
 <script setup lang="ts">
+import { watchEffect } from "vue";
 import { BACKGROUND_PRESETS, useBackground } from "../composables/useBackground.js";
 
 const { current } = useBackground();
+
+watchEffect(() => {
+  document.documentElement.dataset.background = current.value;
+});
 </script>
 
 <template>

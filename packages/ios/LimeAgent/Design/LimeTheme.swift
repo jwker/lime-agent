@@ -24,6 +24,13 @@ enum LimeTheme {
         light: 0xFFFFFF, lightAlpha: 0.50,
         dark: 0xFFFFFF, darkAlpha: 0.07
     )
+    static let readingCardLightHex: UInt32 = 0xFFFFFF
+    static let readingCardDarkHex: UInt32 = 0x1C1C1A
+    static let readingCardToken = LimeColorPair(
+        light: readingCardLightHex,
+        dark: readingCardDarkHex
+    )
+    static let readingCard = readingCardToken.color
 
     static let accentToken = LimeColorPair(light: 0x161615, dark: 0xF4F3EE)
     static let accentForegroundToken = LimeColorPair(light: 0xFBFBFA, dark: 0x111110)

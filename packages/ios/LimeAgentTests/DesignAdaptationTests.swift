@@ -42,12 +42,49 @@ struct DesignAdaptationTests {
     @Test func backgroundPresetsKeepGradientsAndAddSolids() {
         #expect(LimeBackground.gradientPresets.first?.id == LimeBackground.defaultKey)
         #expect(LimeBackground.gradientPresets.count == 19)
-        #expect(LimeBackground.solidPresets.count == 8)
+        #expect(LimeBackground.solidPresets.count == 10)
         let ids = LimeBackground.allPresets.map(\.id)
         #expect(Set(ids).count == ids.count)
         #expect(LimeBackground.preset(for: "missing").id == LimeBackground.defaultKey)
         #expect(LimeBackground.gradientPresets.contains { $0.id == "mist" && $0.kind == .gradient })
         #expect(LimeBackground.solidPresets.allSatisfy { $0.kind == .solid })
+    }
+
+    @Test func backgroundPresetsIncludeLightAndDarkCardColors() {
+        let light = LimeBackground.preset(for: "solid-card-light")
+        let dark = LimeBackground.preset(for: "solid-card-dark")
+
+        #expect(light.kind == .solid)
+        #expect(light.colors == [LimeTheme.readingCardLightHex])
+        #expect(!light.adaptsToDarkAppearance)
+        #expect(dark.kind == .solid)
+        #expect(dark.colors == [LimeTheme.readingCardDarkHex])
+        #expect(!dark.adaptsToDarkAppearance)
+        #expect(LimeTheme.readingCardToken.light == LimeColorValue(hex: 0xFFFFFF))
+        #expect(LimeTheme.readingCardToken.dark == LimeColorValue(hex: 0x1C1C1A))
+    }
+
+    @Test func cardBackgroundPresetsMatchReadingCardInTheirScheme() {
+        #expect(LimeBackground.isReadingCardBackground(
+            "solid-card-light",
+            scheme: .light
+        ))
+        #expect(LimeBackground.isReadingCardBackground(
+            "solid-card-dark",
+            scheme: .dark
+        ))
+        #expect(!LimeBackground.isReadingCardBackground(
+            "solid-card-light",
+            scheme: .dark
+        ))
+        #expect(!LimeBackground.isReadingCardBackground(
+            "solid-card-dark",
+            scheme: .light
+        ))
+        #expect(!LimeBackground.isReadingCardBackground(
+            "solid-ivory",
+            scheme: .light
+        ))
     }
 
     @Test func conversationalAgentKindUsesSessionTerminology() {
@@ -69,5 +106,39 @@ struct DesignAdaptationTests {
         )
         #expect(config.kindLabel == "会话型")
         #expect(!config.kindLabel.contains("对话"))
+    }
+
+    @Test func readingCardUsesFixedOpaqueTokens() {
+        #expect(
+            LimeTheme.readingCardToken.light
+                == LimeColorValue(hex: 0xFFFFFF)
+        )
+        #expect(
+            LimeTheme.readingCardToken.dark
+                == LimeColorValue(hex: 0x1C1C1A)
+        )
+        #expect(LimeTheme.readingCardToken.light.alpha == 1)
+        #expect(LimeTheme.readingCardToken.dark.alpha == 1)
+    }
+
+    @Test func readingCardKeepsTextReadableInBothSchemes() {
+        for scheme in LimeColorScheme.allCases {
+            let surface = LimeTheme.readingCardToken.value(for: scheme)
+            let ink = LimeTheme.inkToken.value(for: scheme)
+            let secondary = LimeTheme.ink2Token.value(for: scheme)
+            let link = LimeTheme.linkToken.value(for: scheme)
+            let code = LimeTheme.codeForegroundToken.value(for: scheme)
+
+            #expect(ink.contrastRatio(with: surface) >= 7, "\(scheme) body text")
+            #expect(
+                secondary.contrastRatio(with: surface) >= 4.5,
+                "\(scheme) secondary text"
+            )
+            #expect(link.contrastRatio(with: surface) >= 4.5, "\(scheme) link")
+            #expect(
+                code.contrastRatio(with: surface) >= 4.5,
+                "\(scheme) inline code"
+            )
+        }
     }
 }
