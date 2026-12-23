@@ -141,14 +141,6 @@ private struct ChatSessionSidebarRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            if isDirectModel {
-                AgentAvatarView(
-                    agentId: session.agent.id,
-                    icon: session.agent.icon,
-                    size: 32
-                )
-            }
-
             VStack(alignment: .leading, spacing: 5) {
                 Text(session.name)
                     .limeFont(15, weight: .semibold)
@@ -158,6 +150,11 @@ private struct ChatSessionSidebarRow: View {
 
                 HStack(spacing: 7) {
                     if isDirectModel {
+                        AgentAvatarView(
+                            agentId: session.agent.id,
+                            icon: session.agent.icon,
+                            size: 16
+                        )
                         Text(session.agent.name)
                             .limeFont(12.5, weight: .medium)
                             .foregroundStyle(LimeTheme.ink2)

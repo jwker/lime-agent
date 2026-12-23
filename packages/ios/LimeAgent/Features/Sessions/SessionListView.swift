@@ -122,7 +122,6 @@ private struct SessionRow: View {
                 if usesExpandedLayout {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(alignment: .top, spacing: 12) {
-                            AgentAvatarView(agentId: session.agent.id, icon: session.agent.icon)
                             textStack(expanded: true)
                             Spacer(minLength: 0)
                             if !session.running {
@@ -135,7 +134,6 @@ private struct SessionRow: View {
                     }
                 } else {
                     HStack(spacing: 12) {
-                        AgentAvatarView(agentId: session.agent.id, icon: session.agent.icon)
                         textStack(expanded: false)
                         Spacer(minLength: 8)
                         if session.running {
@@ -171,11 +169,18 @@ private struct SessionRow: View {
                 .foregroundStyle(LimeTheme.ink)
                 .lineLimit(expanded ? nil : 1)
                 .fixedSize(horizontal: false, vertical: expanded)
-            Text("\(session.agent.name) · \(RelativeTime.format(session.createdAt))")
-                .limeFont(12.5)
-                .foregroundStyle(LimeTheme.ink2)
-                .lineLimit(expanded ? nil : 1)
-                .fixedSize(horizontal: false, vertical: expanded)
+            HStack(spacing: 5) {
+                AgentAvatarView(
+                    agentId: session.agent.id,
+                    icon: session.agent.icon,
+                    size: 16
+                )
+                Text("\(session.agent.name) · \(RelativeTime.format(session.createdAt))")
+                    .limeFont(12.5)
+                    .foregroundStyle(LimeTheme.ink2)
+                    .lineLimit(expanded ? nil : 1)
+                    .fixedSize(horizontal: false, vertical: expanded)
+            }
         }
     }
 
