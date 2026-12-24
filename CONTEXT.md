@@ -16,6 +16,10 @@ _Avoid_: 当前目录、workspace 目录
 在新标签页中打开的只读页面，用于浏览某个 Agent 的 workspace 目录并预览文件。
 _Avoid_: 文件管理器、工作区页面
 
+**文档大纲**:
+Markdown 文件预览中按文档顺序列出的、能生成锚点的非空 h1–h6 标题，按标题层级缩进；用于跳转到对应标题并标识当前阅读位置。
+_Avoid_: 目录、大纲目录、TOC
+
 **Agent 图标**:
 标识某个 Agent 的单个 Emoji；可在创建或编辑 Agent 时选择，未设置时按 Agent id 回退到默认 Emoji。
 _Avoid_: 头像、avatar

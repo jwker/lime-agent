@@ -12,6 +12,12 @@ export interface WorkspaceMarkdownContext {
   resolveLink(href: string): WorkspaceMarkdownLinkResolution;
 }
 
+export interface WorkspaceMarkdownOutlineEntry {
+  id: string;
+  level: number;
+  text: string;
+}
+
 interface WorkspaceMarkdownEnv {
   workspaceMarkdown?: WorkspaceMarkdownContext;
   headingSlugs?: Map<string, number>;
@@ -114,6 +120,15 @@ function slugifyHeading(text: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+function nextHeadingID(
+  baseSlug: string,
+  counts: Map<string, number>,
+): string {
+  const count = counts.get(baseSlug) ?? 0;
+  counts.set(baseSlug, count + 1);
+  return count === 0 ? baseSlug : `${baseSlug}-${count}`;
+}
+
 markdown.renderer.rules.heading_open = (
   tokens,
   index,
@@ -136,14 +151,39 @@ markdown.renderer.rules.heading_open = (
         const workspaceEnv = env as WorkspaceMarkdownEnv;
         const counts = workspaceEnv.headingSlugs ?? new Map<string, number>();
         workspaceEnv.headingSlugs = counts;
-        const count = counts.get(baseSlug) ?? 0;
-        counts.set(baseSlug, count + 1);
-        token.attrSet("id", count === 0 ? baseSlug : `${baseSlug}-${count}`);
+        token.attrSet("id", nextHeadingID(baseSlug, counts));
       }
     }
   }
   return self.renderToken(tokens, index, options);
 };
+
+export function extractWorkspaceMarkdownOutline(
+  text: string,
+): WorkspaceMarkdownOutlineEntry[] {
+  const tokens = parseMarkdownTokens(text);
+  const counts = new Map<string, number>();
+  const entries: WorkspaceMarkdownOutlineEntry[] = [];
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (token?.type !== "heading_open") continue;
+    const inline = tokens[index + 1];
+    if (inline?.type !== "inline") continue;
+    const level = Number.parseInt(token.tag.slice(1), 10);
+    if (!Number.isInteger(level)) continue;
+    const headingText = markdown.renderer
+      .renderInlineAsText(inline.children ?? [], markdown.options, {})
+      .trim();
+    const baseSlug = slugifyHeading(headingText);
+    if (baseSlug.length === 0) continue;
+    entries.push({
+      id: nextHeadingID(baseSlug, counts),
+      level,
+      text: headingText,
+    });
+  }
+  return entries;
+}
 
 const IMAGE_FALLBACK_TEXT = "图片无法加载";
 export const IMAGE_FALLBACK_CLASS = "md-image-fallback";

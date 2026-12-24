@@ -7,30 +7,30 @@ import Testing
 struct MarkdownStyleTests {
     @Test func compactPresetMatchesSpecification() {
         let style = MarkdownStyle.compact
-        #expect(style.bodyFontSize == 16)
-        #expect(style.lineSpacing == 6)
-        #expect(style.blockSpacing == 11)
-        #expect(style.headingTopSpacing == 15)
-        #expect(style.headingBottomSpacing == 7)
-        #expect(style.headingLineSpacing == 2)
-        #expect(style.codeFontSize == 13.5)
-        #expect(style.inlineCodeFontSize == 14.4)
-        #expect(style.codePaddingHorizontal == 12)
-        #expect(style.codePaddingVertical == 11)
-        #expect(style.codeHeaderPaddingHorizontal == 12)
-        #expect(style.codeHeaderPaddingVertical == 7)
-        #expect(style.listMarkerWidth == 15)
-        #expect(style.listMarkerSpacing == 5)
-        #expect(style.listItemSpacing == 4)
-        #expect(style.listNestedIndent == 20)
+        #expect(style.bodyFontSize == 17)
+        #expect(style.lineSpacing == 6.5)
+        #expect(style.blockSpacing == 14)
+        #expect(style.headingTopSpacing == 20)
+        #expect(style.headingBottomSpacing == 9)
+        #expect(style.headingLineSpacing == 3)
+        #expect(style.codeFontSize == 14.5)
+        #expect(style.inlineCodeFontSize == 15)
+        #expect(style.codePaddingHorizontal == 13)
+        #expect(style.codePaddingVertical == 12)
+        #expect(style.codeHeaderPaddingHorizontal == 13)
+        #expect(style.codeHeaderPaddingVertical == 8)
+        #expect(style.listMarkerWidth == 17)
+        #expect(style.listMarkerSpacing == 6)
+        #expect(style.listItemSpacing == 5)
+        #expect(style.listNestedIndent == 22)
         #expect(style.blockquoteBarWidth == 3)
-        #expect(style.blockquoteIndent == 13)
+        #expect(style.blockquoteIndent == 14)
         #expect(style.tableCellPaddingHorizontal == 9)
         #expect(style.tableCellPaddingVertical == 9)
-        #expect(style.tableMinColumnWidth == 76)
+        #expect(style.tableMinColumnWidth == 84)
         #expect(style.tableCornerRadius == 12)
 
-        let expectedSizes: [CGFloat] = [22, 20, 18, 17, 16, 16]
+        let expectedSizes: [CGFloat] = [23, 21, 19, 18, 17, 17]
         let expectedWeights: [Font.Weight] = [
             .bold, .bold, .semibold, .semibold, .semibold, .medium,
         ]

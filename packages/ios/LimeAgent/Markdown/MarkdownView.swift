@@ -4,10 +4,22 @@ import UIKit
 struct MarkdownRenderOptions {
     var parseImages = false
     var assignHeadingAnchors = false
+    var headingFrameCoordinateSpace: String?
     var remoteImageLoader: RemoteImageLoader?
     var resolveLink: (String) -> URL? = { MarkdownLinkPolicy.externalURL(for: $0) }
     var imageBuilder: ((MarkdownImageContext) -> AnyView)?
     var onOpenURL: ((URL) -> Bool)?
+}
+
+struct MarkdownHeadingFramesPreferenceKey: PreferenceKey {
+    static var defaultValue: [String: Double] { [:] }
+
+    static func reduce(
+        value: inout [String: Double],
+        nextValue: () -> [String: Double]
+    ) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
 }
 
 struct MarkdownView: View {
@@ -212,6 +224,22 @@ private struct MarkdownHeadingView: View {
         if let anchorID {
             headingContent(color: color, heading: heading)
                 .id(anchorID)
+                .background(alignment: .topLeading) {
+                    if let coordinateSpace = options.headingFrameCoordinateSpace {
+                        GeometryReader { geometry in
+                            Color.clear.preference(
+                                key: MarkdownHeadingFramesPreferenceKey.self,
+                                value: [
+                                    anchorID: Double(
+                                        geometry.frame(
+                                            in: .named(coordinateSpace)
+                                        ).minY
+                                    ),
+                                ]
+                            )
+                        }
+                    }
+                }
         } else {
             headingContent(color: color, heading: heading)
         }

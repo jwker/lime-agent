@@ -77,22 +77,19 @@ struct ChatView: View {
     }
 
     var body: some View {
-        ZStack {
-            LimeTheme.readingCard
-                .ignoresSafeArea()
-            VStack(spacing: 0) {
-                content
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .simultaneousGesture(
-                        TapGesture().onEnded {
-                            LimeKeyboard.dismiss()
-                        }
-                    )
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(LimeTheme.readingCard.ignoresSafeArea())
+            .contentShape(Rectangle())
+            .simultaneousGesture(
+                TapGesture().onEnded {
+                    LimeKeyboard.dismiss()
+                }
+            )
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 ChatComposerView(model: model)
             }
-        }
-        .navigationTitle(agentName)
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {

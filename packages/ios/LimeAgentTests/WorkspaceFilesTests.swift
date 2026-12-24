@@ -1069,6 +1069,9 @@ struct WorkspaceFilesTests {
         }
         #expect(metadata.isReadyMarkdown)
         #expect(metadata.content == content)
+        #expect(model.markdownOutline == [
+            MarkdownOutlineEntry(id: "指南", level: 1, text: "指南"),
+        ])
         #expect(model.markdownImageStates["docs/images/图 1.png"] == .loaded(firstImage))
         #expect(model.markdownImageStates["docs/images/b.png"] == .loaded(secondImage))
         #expect(stub.requests("POST", "/api/agents/demo/workspace/preview-ticket").count == 1)

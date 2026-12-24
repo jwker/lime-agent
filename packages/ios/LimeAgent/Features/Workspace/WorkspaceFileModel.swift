@@ -22,6 +22,7 @@ final class WorkspaceFileModel {
     private(set) var state: WorkspaceFileState = .loading
     private(set) var imageState: WorkspaceImageState = .idle
     private(set) var markdownImageStates: [String: WorkspaceImageState] = [:]
+    private(set) var markdownOutline: [MarkdownOutlineEntry] = []
     private(set) var htmlState: WorkspaceHTMLState = .idle
     private(set) var htmlLoadRequest: WorkspaceHTMLLoadRequest?
 
@@ -65,6 +66,7 @@ final class WorkspaceFileModel {
         state = .loading
         imageState = .idle
         markdownImageStates = [:]
+        markdownOutline = []
         markdownImageTargets = [:]
         markdownImageAttempts = [:]
         htmlState = .idle
@@ -84,6 +86,9 @@ final class WorkspaceFileModel {
             if metadata.isReadyMarkdown && metadata.content == nil {
                 state = .failed(LoadFailure(.invalidResponse))
                 return
+            }
+            if metadata.isReadyMarkdown, let content = metadata.content {
+                markdownOutline = MarkdownHeadingSlugger.outline(in: content)
             }
             state = .loaded(metadata)
             if metadata.isReadyImage {

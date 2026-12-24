@@ -328,3 +328,24 @@ describe("过程组派生", () => {
     expect(normalizeProcessGroups([group])).toEqual([group]);
   });
 });
+
+describe("过程组活跃加载指示器", () => {
+  it("长工具摘要下 spinner 不被压缩且统计信息保留", () => {
+    const stylesheet = readFileSync(
+      fileURLToPath(new URL("../src/styles.css", import.meta.url)),
+      "utf8",
+    );
+    const rule = (selector: string): string => {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const match = stylesheet.match(
+        new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`),
+      );
+      if (match?.[1] === undefined) {
+        throw new Error(`缺少 CSS 规则: ${selector}`);
+      }
+      return match[1];
+    };
+    expect(rule(".spinner")).toMatch(/\bflex:\s*none;/);
+    expect(rule(".process-group-stats")).toMatch(/\bflex:\s*none;/);
+  });
+});

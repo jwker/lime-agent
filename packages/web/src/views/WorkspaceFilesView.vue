@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { ApiError, apiRequest } from "../api/client.js";
 import { describeError, type ErrorDescription } from "../api/errors.js";
@@ -9,8 +9,10 @@ import {
   handleMarkdownImageError,
 } from "../lib/markdown-interactions.js";
 import {
+  extractWorkspaceMarkdownOutline,
   renderWorkspaceMarkdown,
   type WorkspaceMarkdownLinkResolution,
+  type WorkspaceMarkdownOutlineEntry,
 } from "../lib/markdown.js";
 import type {
   AgentDetailResponse,
@@ -43,6 +45,7 @@ const route = useRoute();
 const router = useRouter();
 
 const AUTO_REFRESH_THROTTLE_MS = 1000;
+const MARKDOWN_OUTLINE_SCROLL_OFFSET = 16;
 
 const agentId = computed(() => {
   const raw = route.params.id;
@@ -66,7 +69,11 @@ const previewHtmlUrl = ref<string | null>(null);
 const htmlViewMode = ref<"desktop" | "mobile">("desktop");
 const htmlFrameKey = ref(0);
 const markdownHtml = ref<string | null>(null);
+const markdownOutline = ref<WorkspaceMarkdownOutlineEntry[]>([]);
+const markdownOutlineOpen = ref(false);
+const activeOutlineId = ref<string | null>(null);
 const markdownContainer = ref<HTMLElement | null>(null);
+const previewContainer = ref<HTMLElement | null>(null);
 const previewNotice = ref<string | null>(null);
 
 const EXTERNAL_HREF_PATTERN = /^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|\/\/)/;
@@ -135,6 +142,24 @@ const isHtmlPreview = computed(
     fileMetadata.value.previewType === "html" &&
     previewHtmlUrl.value !== null,
 );
+const hasMarkdownOutline = computed(
+  () =>
+    fileStatus.value === "ready" &&
+    markdownHtml.value !== null &&
+    markdownOutline.value.length > 0,
+);
+const markdownOutlineRows = computed(() => {
+  const entries = markdownOutline.value;
+  if (entries.length === 0) return [];
+  const minimumLevel = entries.reduce(
+    (minimum, entry) => Math.min(minimum, entry.level),
+    6,
+  );
+  return entries.map((entry) => ({
+    ...entry,
+    depth: Math.max(0, entry.level - minimumLevel),
+  }));
+});
 
 function rowKey(row: TreeRow): string {
   return row.kind === "entry"
@@ -466,6 +491,9 @@ function clearPreviewContent(): void {
   previewHtmlUrl.value = null;
   htmlViewMode.value = "desktop";
   markdownHtml.value = null;
+  markdownOutline.value = [];
+  markdownOutlineOpen.value = false;
+  activeOutlineId.value = null;
 }
 
 function updateRoutePath(path: string | null): void {
@@ -529,7 +557,7 @@ async function refreshWorkspace(): Promise<void> {
 
   const path = selectedPath.value;
   if (path !== null) {
-    await loadFile(path);
+    await loadFile(path, { refresh: true });
   }
 }
 
@@ -558,24 +586,45 @@ function handleAutoRefresh(): void {
 onMounted(() => {
   document.addEventListener("visibilitychange", handleAutoRefresh);
   window.addEventListener("focus", handleAutoRefresh);
+  window.addEventListener("keydown", handleKeydown);
 });
 
 onBeforeUnmount(() => {
   document.removeEventListener("visibilitychange", handleAutoRefresh);
   window.removeEventListener("focus", handleAutoRefresh);
+  window.removeEventListener("keydown", handleKeydown);
 });
 
-async function loadFile(path: string): Promise<void> {
+async function loadFile(
+  path: string,
+  options: { refresh?: boolean } = {},
+): Promise<void> {
   const seq = ++fileGeneration;
-  fileStatus.value = "loading";
+  const preservePreview =
+    options.refresh === true &&
+    path === selectedPath.value &&
+    fileStatus.value === "ready";
+  const previousScrollTop = preservePreview
+    ? (previewContainer.value?.scrollTop ?? 0)
+    : 0;
   fileError.value = null;
   htmlReloadAttempts = 0;
-  clearPreviewContent();
+  if (!preservePreview) {
+    fileStatus.value = "loading";
+    clearPreviewContent();
+  }
   try {
     const metadata = await apiRequest<WorkspaceFileMetadataResponse>(
       fileUrl(path),
     );
     if (seq !== fileGeneration) return;
+    if (
+      !preservePreview ||
+      metadata.status !== "ready" ||
+      metadata.previewType !== fileMetadata.value?.previewType
+    ) {
+      clearPreviewContent();
+    }
     fileMetadata.value = metadata;
     if (
       metadata.status === "ready" &&
@@ -599,6 +648,9 @@ async function loadFile(path: string): Promise<void> {
         }
         if (seq !== fileGeneration) return;
       }
+      const outline = extractWorkspaceMarkdownOutline(metadata.content);
+      markdownOutline.value = outline;
+      if (outline.length === 0) markdownOutlineOpen.value = false;
       markdownHtml.value = html;
     } else if (
       metadata.status === "ready" &&
@@ -619,6 +671,12 @@ async function loadFile(path: string): Promise<void> {
       htmlFrameKey.value += 1;
     }
     fileStatus.value = "ready";
+    await nextTick();
+    if (seq !== fileGeneration) return;
+    if (preservePreview && previewContainer.value !== null) {
+      previewContainer.value.scrollTop = previousScrollTop;
+    }
+    updateActiveOutlineHeading();
   } catch (caught) {
     if (seq !== fileGeneration) return;
     clearPreviewContent();
@@ -642,6 +700,90 @@ function selectFile(entry: WorkspaceEntry): void {
 function retryFile(): void {
   if (selectedPath.value === null) return;
   void loadFile(selectedPath.value);
+}
+
+function findMarkdownHeadingElement(id: string): HTMLElement | null {
+  const container = markdownContainer.value;
+  if (container === null) return null;
+  for (const element of Array.from(
+    container.querySelectorAll<HTMLElement>("[id]"),
+  )) {
+    if (element.id === id) return element;
+  }
+  return null;
+}
+
+function updateActiveOutlineHeading(): void {
+  const entries = markdownOutline.value;
+  if (entries.length === 0) {
+    activeOutlineId.value = null;
+    return;
+  }
+  const container = previewContainer.value;
+  if (container === null) {
+    activeOutlineId.value = entries[0]?.id ?? null;
+    return;
+  }
+  const threshold =
+    container.getBoundingClientRect().top + MARKDOWN_OUTLINE_SCROLL_OFFSET;
+  let active = entries[0]?.id ?? null;
+  for (const entry of entries) {
+    const element = findMarkdownHeadingElement(entry.id);
+    if (element === null) continue;
+    if (element.getBoundingClientRect().top <= threshold) {
+      active = entry.id;
+    } else {
+      break;
+    }
+  }
+  activeOutlineId.value = active;
+}
+
+function handlePreviewScroll(): void {
+  if (!hasMarkdownOutline.value) return;
+  updateActiveOutlineHeading();
+}
+
+function toggleMarkdownOutline(): void {
+  if (!hasMarkdownOutline.value) return;
+  markdownOutlineOpen.value = !markdownOutlineOpen.value;
+  if (markdownOutlineOpen.value) {
+    updateActiveOutlineHeading();
+  }
+}
+
+function closeMarkdownOutline(): void {
+  markdownOutlineOpen.value = false;
+}
+
+function selectOutlineHeading(id: string): void {
+  const container = previewContainer.value;
+  const heading = findMarkdownHeadingElement(id);
+  if (container === null || heading === null) return;
+  activeOutlineId.value = id;
+  const targetTop =
+    container.scrollTop
+    + heading.getBoundingClientRect().top
+    - container.getBoundingClientRect().top
+    - MARKDOWN_OUTLINE_SCROLL_OFFSET;
+  const top = Math.max(0, targetTop);
+  const prefersReducedMotion =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (typeof container.scrollTo === "function") {
+    container.scrollTo({
+      top,
+      behavior: prefersReducedMotion ? "auto" : "smooth",
+    });
+  } else {
+    container.scrollTop = top;
+  }
+}
+
+function handleKeydown(event: KeyboardEvent): void {
+  if (event.key === "Escape" && markdownOutlineOpen.value) {
+    closeMarkdownOutline();
+  }
 }
 
 function handleMarkdownClick(event: MouseEvent): void {
@@ -912,7 +1054,12 @@ watch(
           </div>
         </aside>
 
-        <section class="files-main">
+        <section
+          class="files-main"
+          :class="{
+            'is-outline-open': markdownOutlineOpen && hasMarkdownOutline,
+          }"
+        >
           <button
             class="files-dir-toggle"
             type="button"
@@ -923,10 +1070,68 @@ watch(
           >
             目录
           </button>
+          <button
+            v-if="hasMarkdownOutline"
+            class="files-outline-toggle"
+            :class="{ 'is-active': markdownOutlineOpen }"
+            type="button"
+            data-outline-toggle
+            aria-label="文档大纲"
+            aria-controls="files-outline-drawer"
+            :aria-expanded="markdownOutlineOpen ? 'true' : 'false'"
+            @click="toggleMarkdownOutline"
+          >
+            大纲
+          </button>
           <div
+            v-if="markdownOutlineOpen && hasMarkdownOutline"
+            class="files-outline-backdrop"
+            data-outline-backdrop
+            @click="closeMarkdownOutline"
+          ></div>
+          <aside
+            v-if="markdownOutlineOpen && hasMarkdownOutline"
+            id="files-outline-drawer"
+            class="files-outline-drawer"
+            data-outline-panel
+            aria-label="文档大纲"
+          >
+            <div class="files-outline-head">
+              <span class="files-outline-title">文档大纲</span>
+              <button
+                class="files-outline-close"
+                type="button"
+                data-close-outline
+                aria-label="关闭文档大纲"
+                @click="closeMarkdownOutline"
+              >
+                ×
+              </button>
+            </div>
+            <nav class="files-outline-list">
+              <button
+                v-for="entry in markdownOutlineRows"
+                :key="entry.id"
+                class="files-outline-item"
+                :class="{ 'is-active': entry.id === activeOutlineId }"
+                :style="{ paddingLeft: `${14 + entry.depth * 14}px` }"
+                type="button"
+                :data-outline-item="entry.id"
+                :aria-current="
+                  entry.id === activeOutlineId ? 'location' : undefined
+                "
+                @click="selectOutlineHeading(entry.id)"
+              >
+                {{ entry.text }}
+              </button>
+            </nav>
+          </aside>
+          <div
+            ref="previewContainer"
             class="files-preview"
             :class="{ 'is-html-preview': isHtmlPreview }"
             data-preview
+            @scroll.passive="handlePreviewScroll"
           >
           <div
             v-if="selectedPath === null"

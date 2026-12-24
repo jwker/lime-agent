@@ -1141,6 +1141,259 @@ describe("WorkspaceFilesView HTML 预览", () => {
   });
 });
 
+function outlineRect(top: number): DOMRect {
+  return {
+    x: 0,
+    y: top,
+    top,
+    left: 0,
+    right: 0,
+    bottom: top,
+    width: 0,
+    height: 0,
+    toJSON: () => ({}),
+  } as DOMRect;
+}
+
+const outlineEntries = [
+  {
+    name: "readme.md",
+    path: "readme.md",
+    type: "file",
+    size: 200,
+    previewType: "markdown",
+  },
+];
+
+function outlineFile(content: string) {
+  return jsonResponse({
+    path: "readme.md",
+    name: "readme.md",
+    size: content.length,
+    previewType: "markdown",
+    status: "ready",
+    content,
+  });
+}
+
+async function openReadme(content: string): Promise<{
+  wrapper: VueWrapper;
+  router: Router;
+  fetchMock: ReturnType<typeof vi.fn>;
+}> {
+  const fetchMock = mockFetch({
+    "/api/agents/demo": jsonResponse(agentDetailResponse),
+    "/api/agents/demo/workspace/tree": jsonResponse({
+      path: "",
+      entries: outlineEntries,
+    }),
+    "/api/agents/demo/workspace/file?path=readme.md": outlineFile(content),
+  });
+  const { wrapper, router } = await mountFiles();
+  await wrapper.find('[data-tree-file="readme.md"]').trigger("click");
+  await flushPromises();
+  return { wrapper, router, fetchMock };
+}
+
+describe("WorkspaceFilesView Markdown 文档大纲", () => {
+  it("只在有标题的 Markdown 预览中显示大纲按钮与抽屉，并支持多种方式关闭", async () => {
+    const content = [
+      "# 概览",
+      "",
+      "## 第一节",
+      "",
+      "### 小节",
+      "",
+      "## 第二节",
+    ].join("\n");
+    const { wrapper } = await openReadme(content);
+
+    const toggle = wrapper.find("[data-outline-toggle]");
+    expect(toggle.exists()).toBe(true);
+    expect(toggle.text()).toBe("大纲");
+    expect(toggle.attributes("aria-label")).toBe("文档大纲");
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    expect(wrapper.find("[data-outline-panel]").exists()).toBe(false);
+
+    await toggle.trigger("click");
+    expect(wrapper.find("[data-outline-panel]").exists()).toBe(true);
+    expect(wrapper.find(".files-outline-title").text()).toBe("文档大纲");
+    expect(toggle.attributes("aria-expanded")).toBe("true");
+
+    const items = wrapper.findAll("[data-outline-item]");
+    expect(items.map((item) => item.text())).toEqual([
+      "概览",
+      "第一节",
+      "小节",
+      "第二节",
+    ]);
+    expect(
+      items.map((item) => (item.element as HTMLElement).style.paddingLeft),
+    ).toEqual(["14px", "28px", "42px", "28px"]);
+    await toggle.trigger("click");
+    expect(wrapper.find("[data-outline-panel]").exists()).toBe(false);
+
+    await toggle.trigger("click");
+    await wrapper.find("[data-close-outline]").trigger("click");
+    expect(wrapper.find("[data-outline-panel]").exists()).toBe(false);
+
+    await toggle.trigger("click");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await flushPromises();
+    expect(wrapper.find("[data-outline-panel]").exists()).toBe(false);
+
+    await toggle.trigger("click");
+    await wrapper.find("[data-outline-backdrop]").trigger("click");
+    expect(wrapper.find("[data-outline-panel]").exists()).toBe(false);
+  });
+
+  it("没有标题的 Markdown 和图片预览不显示大纲按钮", async () => {
+    const fetchMock = mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": jsonResponse({
+        path: "",
+        entries: outlineEntries,
+      }),
+      "/api/agents/demo/workspace/file?path=readme.md": outlineFile(
+        "只有正文，没有标题。",
+      ),
+    });
+    const { wrapper } = await mountFiles();
+
+    await wrapper.find('[data-tree-file="readme.md"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[data-preview-markdown]").exists()).toBe(true);
+    expect(wrapper.find("[data-outline-toggle]").exists()).toBe(false);
+    expect(fetchMock).toBeDefined();
+  });
+
+  it("点击大纲项平滑滚动到标题、保持抽屉展开且不修改地址哈希", async () => {
+    const content = [
+      "# 概览",
+      "",
+      "## 第一节",
+      "",
+      "### 小节",
+      "",
+      "## 第二节",
+    ].join("\n");
+    const { wrapper, router } = await openReadme(content);
+    const preview = wrapper.find(".files-preview").element as HTMLElement;
+    const markdown = wrapper.find("[data-preview-markdown]").element as HTMLElement;
+    const positions = new Map<string, number>([
+      ["概览", 20],
+      ["第一节", 400],
+      ["小节", 600],
+      ["第二节", 900],
+    ]);
+    preview.getBoundingClientRect = () => outlineRect(0);
+    for (const entry of positions.keys()) {
+      const heading = markdown.querySelector<HTMLElement>(`#${entry}`);
+      expect(heading).not.toBeNull();
+      heading!.getBoundingClientRect = () =>
+        outlineRect(positions.get(entry) ?? 0);
+    }
+    const scrollTo = vi.fn();
+    preview.scrollTo = scrollTo as unknown as HTMLElement["scrollTo"];
+    preview.scrollTop = 100;
+
+    await wrapper.find("[data-outline-toggle]").trigger("click");
+    expect(
+      wrapper.find('[data-outline-item="概览"]').classes(),
+    ).toContain("is-active");
+
+    await wrapper.find('[data-outline-item="第一节"]').trigger("click");
+
+    expect(scrollTo).toHaveBeenCalledWith({ top: 484, behavior: "smooth" });
+    expect(wrapper.find("[data-outline-panel]").exists()).toBe(true);
+    expect(
+      wrapper.find('[data-outline-item="第一节"]').classes(),
+    ).toContain("is-active");
+    expect(
+      wrapper.find('[data-outline-item="第一节"]').attributes("aria-current"),
+    ).toBe("location");
+    expect(window.location.hash).toBe("");
+    expect(router.currentRoute.value.path).toBe("/agents/demo/files");
+
+    positions.set("概览", -300);
+    positions.set("第一节", -60);
+    positions.set("小节", 10);
+    positions.set("第二节", 520);
+    preview.dispatchEvent(new Event("scroll"));
+    await flushPromises();
+    expect(
+      wrapper.find('[data-outline-item="小节"]').classes(),
+    ).toContain("is-active");
+    expect(
+      wrapper.find('[data-outline-item="第一节"]').classes(),
+    ).not.toContain("is-active");
+  });
+
+  it("自动刷新重建大纲并保留抽屉展开状态，清除已不存在的当前高亮", async () => {
+    let currentTime = Date.parse("2026-12-17T00:00:00.000Z");
+    vi.spyOn(Date, "now").mockImplementation(() => currentTime);
+    let content = "# 概览\n\n## 第一节";
+    mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": () =>
+        jsonResponse({ path: "", entries: outlineEntries }),
+      "/api/agents/demo/workspace/file?path=readme.md": () =>
+        outlineFile(content),
+    });
+    const { wrapper } = await mountFiles();
+    await wrapper.find('[data-tree-file="readme.md"]').trigger("click");
+    await flushPromises();
+
+    await wrapper.find("[data-outline-toggle]").trigger("click");
+    expect(
+      wrapper.find('[data-outline-item="第一节"]').classes(),
+    ).toContain("is-active");
+
+    const preview = wrapper.find(".files-preview").element as HTMLElement;
+    preview.scrollTop = 240;
+    vi.spyOn(
+      HTMLElement.prototype,
+      "getBoundingClientRect",
+    ).mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("files-preview")) return outlineRect(0);
+      if (this.id === "概览") return outlineRect(20);
+      return outlineRect(500);
+    });
+
+    content = "# 概览\n\n## 第二节";
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flushPromises();
+
+    expect(wrapper.find("[data-outline-panel]").exists()).toBe(true);
+    expect(wrapper.findAll("[data-outline-item]").map((item) => item.text()))
+      .toEqual(["概览", "第二节"]);
+    expect(wrapper.find('[data-outline-item="第一节"]').exists()).toBe(false);
+    expect(
+      wrapper.find('[data-outline-item="概览"]').classes(),
+    ).toContain("is-active");
+    expect(
+      wrapper.find('[data-outline-item="概览"]').attributes("aria-current"),
+    ).toBe("location");
+    expect(
+      wrapper.find('[data-outline-item="第二节"]').attributes("aria-current"),
+    ).toBeUndefined();
+    expect(preview.scrollTop).toBe(240);
+    expect(wrapper.find("[data-preview-markdown]").text()).toContain("第二节");
+
+    content = "刷新后没有标题";
+    currentTime += 1001;
+    window.dispatchEvent(new Event("focus"));
+    await flushPromises();
+
+    expect(wrapper.find("[data-outline-toggle]").exists()).toBe(false);
+    expect(wrapper.find("[data-outline-panel]").exists()).toBe(false);
+    expect(wrapper.find("[data-preview-markdown]").text()).toContain(
+      "刷新后没有标题",
+    );
+  });
+});
+
 describe("WorkspaceFilesView 刷新、深链与状态保留", () => {
   const refreshRootEntries = [
     {
@@ -1312,6 +1565,57 @@ describe("WorkspaceFilesView 刷新、深链与状态保留", () => {
     expect(
       countCalls(fetchMock, "/api/agents/demo/workspace/file?path=readme.md"),
     ).toBe(fileCalls + 2);
+  });
+
+  it("自动刷新当前文件时保留旧预览与滚动位置，完成后原位更新内容", async () => {
+    let currentTime = Date.parse("2026-12-17T00:00:00.000Z");
+    vi.spyOn(Date, "now").mockImplementation(() => currentTime);
+    let fileLoads = 0;
+    let resolveRefresh: (response: Response) => void = () => {};
+    mockFetch({
+      "/api/agents/demo": jsonResponse(agentDetailResponse),
+      "/api/agents/demo/workspace/tree": () =>
+        jsonResponse({ path: "", entries: refreshRootEntries }),
+      "/api/agents/demo/workspace/file?path=readme.md": () => {
+        fileLoads += 1;
+        if (fileLoads === 1) {
+          return markdownFile("readme.md", "第一版内容");
+        }
+        return new Promise<Response>((resolve) => {
+          resolveRefresh = resolve;
+        });
+      },
+    });
+    const { wrapper } = await mountFiles();
+
+    await wrapper.find('[data-tree-file="readme.md"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-preview-markdown]").text()).toContain(
+      "第一版内容",
+    );
+
+    const preview = wrapper.find(".files-preview").element as HTMLElement;
+    preview.scrollTop = 360;
+
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flushPromises();
+
+    expect(wrapper.find("[data-preview-markdown]").text()).toContain(
+      "第一版内容",
+    );
+    expect(wrapper.text()).not.toContain("正在加载文件…");
+    expect(preview.scrollTop).toBe(360);
+
+    resolveRefresh(markdownFile("readme.md", "第二版内容"));
+    await flushPromises();
+
+    expect(wrapper.find("[data-preview-markdown]").text()).toContain(
+      "第二版内容",
+    );
+    expect(wrapper.find("[data-preview-markdown]").text()).not.toContain(
+      "第一版内容",
+    );
+    expect(preview.scrollTop).toBe(360);
   });
 
   it("选中文件刷新后不存在时清空预览并提示文件不存在", async () => {

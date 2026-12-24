@@ -3,6 +3,7 @@ import UIKit
 
 struct WorkspaceMarkdownPreview: View {
     static let markdownSurface: MarkdownSurface = .workspaceDocument
+    static let scrollCoordinateSpace = "workspace-markdown-scroll"
 
     let agentId: String
     let agentName: String
@@ -19,6 +20,7 @@ struct WorkspaceMarkdownPreview: View {
             options: MarkdownRenderOptions(
                 parseImages: true,
                 assignHeadingAnchors: true,
+                headingFrameCoordinateSpace: Self.scrollCoordinateSpace,
                 remoteImageLoader: home.connection.remoteImageLoader,
                 resolveLink: { destination in
                     WorkspaceMarkdownNavigation.url(

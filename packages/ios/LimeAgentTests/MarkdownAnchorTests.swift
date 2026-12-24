@@ -120,4 +120,90 @@ struct MarkdownAnchorTests {
         #expect(MarkdownHeadingSlugger.resolveAnchor("api-文档", in: blocks) == "api-文档")
         #expect(MarkdownHeadingSlugger.resolveAnchor("缺失", in: blocks) == nil)
     }
+
+    @Test func outlineListsNonEmptyHeadingsWithRenderedAnchorIDs() {
+        let blocks = MarkdownParser.parse(
+            """
+            # 指南
+
+            ## **小节**
+
+            # 指南
+
+            > ### 引用
+
+            - 项目
+              #### 子标题
+
+            # !!!
+            """
+        )
+
+        #expect(MarkdownHeadingSlugger.outline(for: blocks) == [
+            MarkdownOutlineEntry(id: "指南", level: 1, text: "指南"),
+            MarkdownOutlineEntry(id: "小节", level: 2, text: "小节"),
+            MarkdownOutlineEntry(id: "指南-1", level: 1, text: "指南"),
+            MarkdownOutlineEntry(id: "引用", level: 3, text: "引用"),
+            MarkdownOutlineEntry(id: "子标题", level: 4, text: "子标题"),
+        ])
+        #expect(MarkdownHeadingSlugger.outline(in: "# !!!\n\n正文").isEmpty)
+    }
+
+    @Test func outlineTextStripsInlineFormattingAndCodeMatchesWebSlug() {
+        let outline = MarkdownHeadingSlugger.outline(
+            in: "## 使用 `code` 和 [链接](docs/a.md)"
+        )
+
+        #expect(outline == [
+            MarkdownOutlineEntry(
+                id: "使用-code-和-链接",
+                level: 2,
+                text: "使用 code 和 链接"
+            ),
+        ])
+    }
+
+    @Test func outlineActivationHighlightsCurrentSectionAndNeverRetainsMissingID() {
+        let entries = [
+            MarkdownOutlineEntry(id: "概览", level: 1, text: "概览"),
+            MarkdownOutlineEntry(id: "第一节", level: 2, text: "第一节"),
+            MarkdownOutlineEntry(id: "第二节", level: 2, text: "第二节"),
+        ]
+        let frames: [String: Double] = [
+            "概览": 20,
+            "第一节": 400,
+            "第二节": 900,
+        ]
+
+        #expect(MarkdownOutlineActivation.activeID(
+            entries: entries,
+            headingMinY: frames,
+            scrollProgress: 0
+        ) == "概览")
+        #expect(MarkdownOutlineActivation.activeID(
+            entries: entries,
+            headingMinY: frames,
+            scrollProgress: 384
+        ) == "第一节")
+        #expect(MarkdownOutlineActivation.activeID(
+            entries: entries,
+            headingMinY: frames,
+            scrollProgress: 884
+        ) == "第二节")
+        #expect(MarkdownOutlineActivation.activeID(
+            entries: [],
+            headingMinY: frames,
+            scrollProgress: 0
+        ) == nil)
+
+        let refreshed = [
+            MarkdownOutlineEntry(id: "概览", level: 1, text: "概览"),
+            MarkdownOutlineEntry(id: "第二节", level: 2, text: "第二节"),
+        ]
+        #expect(MarkdownOutlineActivation.activeID(
+            entries: refreshed,
+            headingMinY: ["概览": 20, "第二节": 500],
+            scrollProgress: 0
+        ) == "概览")
+    }
 }
