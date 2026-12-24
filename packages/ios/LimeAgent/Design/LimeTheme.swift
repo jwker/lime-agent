@@ -64,6 +64,10 @@ enum LimeTheme {
         light: 0x1D1D1B, lightAlpha: 0.07,
         dark: 0xFFFFFF, darkAlpha: 0.08
     )
+    static let inlineCodeBackgroundToken = LimeColorPair(
+        light: 0x1D1D1B, lightAlpha: 0.02,
+        dark: 0xFFFFFF, darkAlpha: 0.05
+    )
     static let codeBackground = codeBackgroundToken.color
     static let codeHeaderBackgroundToken = LimeColorPair(
         light: 0x1D1D1B, lightAlpha: 0.11,
