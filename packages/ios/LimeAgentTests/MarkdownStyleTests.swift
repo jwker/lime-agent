@@ -7,22 +7,23 @@ import Testing
 struct MarkdownStyleTests {
     @Test func compactPresetMatchesSpecification() {
         let style = MarkdownStyle.compact
-        #expect(style.bodyFontSize == 17)
-        #expect(style.lineSpacing == 6.5)
-        #expect(style.blockSpacing == 14)
-        #expect(style.headingTopSpacing == 20)
-        #expect(style.headingBottomSpacing == 9)
+        #expect(style.bodyFontSize == 16)
+        #expect(style.lineSpacing == 6)
+        #expect(style.blockSpacing == 20)
+        #expect(style.headingTopSpacing == 18)
+        #expect(style.headingBottomSpacing == 26)
         #expect(style.headingLineSpacing == 3)
-        #expect(style.codeFontSize == 14.5)
-        #expect(style.inlineCodeFontSize == 15)
+        #expect(style.codeFontSize == 14)
+        #expect(style.inlineCodeFontSize == 14.5)
         #expect(style.codePaddingHorizontal == 13)
         #expect(style.codePaddingVertical == 12)
         #expect(style.codeHeaderPaddingHorizontal == 13)
         #expect(style.codeHeaderPaddingVertical == 8)
-        #expect(style.listMarkerWidth == 17)
-        #expect(style.listMarkerSpacing == 6)
-        #expect(style.listItemSpacing == 5)
+        #expect(style.listMarkerWidth == 18)
+        #expect(style.listMarkerSpacing == 2)
+        #expect(style.listItemSpacing == 6)
         #expect(style.listNestedIndent == 22)
+        #expect(style.listBottomSpacing == 34)
         #expect(style.blockquoteBarWidth == 3)
         #expect(style.blockquoteIndent == 14)
         #expect(style.tableCellPaddingHorizontal == 9)
@@ -30,7 +31,7 @@ struct MarkdownStyleTests {
         #expect(style.tableMinColumnWidth == 84)
         #expect(style.tableCornerRadius == 12)
 
-        let expectedSizes: [CGFloat] = [23, 21, 19, 18, 17, 17]
+        let expectedSizes: [CGFloat] = [24, 22, 20, 18, 16, 16]
         let expectedWeights: [Font.Weight] = [
             .bold, .bold, .semibold, .semibold, .semibold, .medium,
         ]
@@ -44,22 +45,23 @@ struct MarkdownStyleTests {
 
     @Test func documentPresetMatchesSpecification() {
         let style = MarkdownStyle.document
-        #expect(style.bodyFontSize == 17)
-        #expect(style.lineSpacing == 7)
-        #expect(style.blockSpacing == 15)
-        #expect(style.headingTopSpacing == 22)
-        #expect(style.headingBottomSpacing == 10)
+        #expect(style.bodyFontSize == 16)
+        #expect(style.lineSpacing == 6.5)
+        #expect(style.blockSpacing == 22)
+        #expect(style.headingTopSpacing == 20)
+        #expect(style.headingBottomSpacing == 28)
         #expect(style.headingLineSpacing == 3)
         #expect(style.codeFontSize == 14.5)
-        #expect(style.inlineCodeFontSize == 15.3)
+        #expect(style.inlineCodeFontSize == 15)
         #expect(style.codePaddingHorizontal == 16)
         #expect(style.codePaddingVertical == 13)
         #expect(style.codeHeaderPaddingHorizontal == 16)
         #expect(style.codeHeaderPaddingVertical == 9)
         #expect(style.listMarkerWidth == 19)
-        #expect(style.listMarkerSpacing == 6)
-        #expect(style.listItemSpacing == 5)
+        #expect(style.listMarkerSpacing == 2)
+        #expect(style.listItemSpacing == 6)
         #expect(style.listNestedIndent == 26)
+        #expect(style.listBottomSpacing == 38)
         #expect(style.blockquoteBarWidth == 3)
         #expect(style.blockquoteIndent == 17)
         #expect(style.tableCellPaddingHorizontal == 10)
@@ -82,7 +84,7 @@ struct MarkdownStyleTests {
                 > MarkdownStyle.compact.codeHeaderPaddingVertical
         )
 
-        let expectedSizes: [CGFloat] = [29, 24, 21, 19, 17, 17]
+        let expectedSizes: [CGFloat] = [26, 23, 20, 18, 16, 16]
         let expectedWeights: [Font.Weight] = [
             .bold, .bold, .semibold, .semibold, .semibold, .medium,
         ]
@@ -96,6 +98,7 @@ struct MarkdownStyleTests {
         #expect(style.headingBottomSpacing > MarkdownStyle.compact.headingBottomSpacing)
         #expect(style.lineSpacing > MarkdownStyle.compact.lineSpacing)
         #expect(style.blockSpacing > MarkdownStyle.compact.blockSpacing)
+        #expect(style.listBottomSpacing > MarkdownStyle.compact.listBottomSpacing)
     }
 
     @Test func headingHierarchyNeverIncreasesWithLevel() {
@@ -144,6 +147,7 @@ struct MarkdownStyleTests {
             #expect(close(scaled.listMarkerSpacing, style.listMarkerSpacing * 1.5))
             #expect(close(scaled.listItemSpacing, style.listItemSpacing * 1.5))
             #expect(close(scaled.listNestedIndent, style.listNestedIndent * 1.5))
+            #expect(close(scaled.listBottomSpacing, style.listBottomSpacing * 1.5))
             #expect(close(scaled.blockquoteBarWidth, style.blockquoteBarWidth * 1.5))
             #expect(close(scaled.blockquoteIndent, style.blockquoteIndent * 1.5))
             #expect(close(
@@ -179,7 +183,7 @@ struct MarkdownStyleTests {
                 isFirst: false,
                 isLast: false
             )
-            #expect(heading.top > heading.bottom)
+            #expect(heading.top + style.blockSpacing > heading.bottom)
             #expect(heading.bottom > 0)
 
             let firstHeading = style.layout(
@@ -205,6 +209,14 @@ struct MarkdownStyleTests {
             )
             #expect(paragraph.top == 0)
             #expect(paragraph.bottom == style.blockSpacing)
+
+            let list = style.layout(
+                for: .list(MarkdownList(kind: .unordered, items: [])),
+                isFirst: false,
+                isLast: false
+            )
+            #expect(list.top == 0)
+            #expect(list.bottom == style.listBottomSpacing)
 
             let divider = style.layout(
                 for: .thematicBreak,

@@ -270,7 +270,7 @@ struct ChatView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 24)
                 .limeReadableWidth(LimeLayout.chatMaxWidth)
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 24)
             }
             .scrollDismissesKeyboard(.interactively)
             .onScrollGeometryChange(for: Bool.self) { geometry in

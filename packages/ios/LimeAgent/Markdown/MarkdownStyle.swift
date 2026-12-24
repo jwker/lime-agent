@@ -28,6 +28,7 @@ struct MarkdownStyle: Equatable, Sendable {
     let listMarkerSpacing: CGFloat
     let listItemSpacing: CGFloat
     let listNestedIndent: CGFloat
+    let listBottomSpacing: CGFloat
     let blockquoteBarWidth: CGFloat
     let blockquoteIndent: CGFloat
     let tableCellPaddingHorizontal: CGFloat
@@ -37,22 +38,23 @@ struct MarkdownStyle: Equatable, Sendable {
     let headings: [MarkdownHeadingStyle]
 
     static let compact = MarkdownStyle(
-        bodyFontSize: 17,
-        lineSpacing: 6.5,
-        blockSpacing: 14,
-        headingTopSpacing: 20,
-        headingBottomSpacing: 9,
+        bodyFontSize: 16,
+        lineSpacing: 6,
+        blockSpacing: 20,
+        headingTopSpacing: 18,
+        headingBottomSpacing: 26,
         headingLineSpacing: 3,
-        codeFontSize: 14.5,
-        inlineCodeFontSize: 15,
+        codeFontSize: 14,
+        inlineCodeFontSize: 14.5,
         codePaddingHorizontal: 13,
         codePaddingVertical: 12,
         codeHeaderPaddingHorizontal: 13,
         codeHeaderPaddingVertical: 8,
-        listMarkerWidth: 17,
-        listMarkerSpacing: 6,
-        listItemSpacing: 5,
+        listMarkerWidth: 18,
+        listMarkerSpacing: 2,
+        listItemSpacing: 6,
         listNestedIndent: 22,
+        listBottomSpacing: 34,
         blockquoteBarWidth: 3,
         blockquoteIndent: 14,
         tableCellPaddingHorizontal: 9,
@@ -60,32 +62,33 @@ struct MarkdownStyle: Equatable, Sendable {
         tableMinColumnWidth: 84,
         tableCornerRadius: 12,
         headings: [
-            MarkdownHeadingStyle(fontSize: 23, weight: .bold, usesSecondaryColor: false),
-            MarkdownHeadingStyle(fontSize: 21, weight: .bold, usesSecondaryColor: false),
-            MarkdownHeadingStyle(fontSize: 19, weight: .semibold, usesSecondaryColor: false),
+            MarkdownHeadingStyle(fontSize: 24, weight: .bold, usesSecondaryColor: false),
+            MarkdownHeadingStyle(fontSize: 22, weight: .bold, usesSecondaryColor: false),
+            MarkdownHeadingStyle(fontSize: 20, weight: .semibold, usesSecondaryColor: false),
             MarkdownHeadingStyle(fontSize: 18, weight: .semibold, usesSecondaryColor: false),
-            MarkdownHeadingStyle(fontSize: 17, weight: .semibold, usesSecondaryColor: true),
-            MarkdownHeadingStyle(fontSize: 17, weight: .medium, usesSecondaryColor: true),
+            MarkdownHeadingStyle(fontSize: 16, weight: .semibold, usesSecondaryColor: true),
+            MarkdownHeadingStyle(fontSize: 16, weight: .medium, usesSecondaryColor: true),
         ]
     )
 
     static let document = MarkdownStyle(
-        bodyFontSize: 17,
-        lineSpacing: 7,
-        blockSpacing: 15,
-        headingTopSpacing: 22,
-        headingBottomSpacing: 10,
+        bodyFontSize: 16,
+        lineSpacing: 6.5,
+        blockSpacing: 22,
+        headingTopSpacing: 20,
+        headingBottomSpacing: 28,
         headingLineSpacing: 3,
         codeFontSize: 14.5,
-        inlineCodeFontSize: 15.3,
+        inlineCodeFontSize: 15,
         codePaddingHorizontal: 16,
         codePaddingVertical: 13,
         codeHeaderPaddingHorizontal: 16,
         codeHeaderPaddingVertical: 9,
         listMarkerWidth: 19,
-        listMarkerSpacing: 6,
-        listItemSpacing: 5,
+        listMarkerSpacing: 2,
+        listItemSpacing: 6,
         listNestedIndent: 26,
+        listBottomSpacing: 38,
         blockquoteBarWidth: 3,
         blockquoteIndent: 17,
         tableCellPaddingHorizontal: 10,
@@ -93,12 +96,12 @@ struct MarkdownStyle: Equatable, Sendable {
         tableMinColumnWidth: 92,
         tableCornerRadius: 14,
         headings: [
-            MarkdownHeadingStyle(fontSize: 29, weight: .bold, usesSecondaryColor: false),
-            MarkdownHeadingStyle(fontSize: 24, weight: .bold, usesSecondaryColor: false),
-            MarkdownHeadingStyle(fontSize: 21, weight: .semibold, usesSecondaryColor: false),
-            MarkdownHeadingStyle(fontSize: 19, weight: .semibold, usesSecondaryColor: false),
-            MarkdownHeadingStyle(fontSize: 17, weight: .semibold, usesSecondaryColor: true),
-            MarkdownHeadingStyle(fontSize: 17, weight: .medium, usesSecondaryColor: true),
+            MarkdownHeadingStyle(fontSize: 26, weight: .bold, usesSecondaryColor: false),
+            MarkdownHeadingStyle(fontSize: 23, weight: .bold, usesSecondaryColor: false),
+            MarkdownHeadingStyle(fontSize: 20, weight: .semibold, usesSecondaryColor: false),
+            MarkdownHeadingStyle(fontSize: 18, weight: .semibold, usesSecondaryColor: false),
+            MarkdownHeadingStyle(fontSize: 16, weight: .semibold, usesSecondaryColor: true),
+            MarkdownHeadingStyle(fontSize: 16, weight: .medium, usesSecondaryColor: true),
         ]
     )
 
@@ -118,10 +121,15 @@ struct MarkdownStyle: Equatable, Sendable {
                 top: isFirst ? 0 : headingTopSpacing,
                 bottom: isLast ? 0 : headingBottomSpacing
             )
-        case .paragraph, .list, .blockquote, .codeBlock, .thematicBreak, .table:
+        case .paragraph, .blockquote, .codeBlock, .thematicBreak, .table:
             return MarkdownBlockLayout(
                 top: 0,
                 bottom: isLast ? 0 : blockSpacing
+            )
+        case .list:
+            return MarkdownBlockLayout(
+                top: 0,
+                bottom: isLast ? 0 : listBottomSpacing
             )
         }
     }
@@ -170,6 +178,7 @@ struct MarkdownStyle: Equatable, Sendable {
             listMarkerSpacing: listMarkerSpacing * scale,
             listItemSpacing: listItemSpacing * scale,
             listNestedIndent: listNestedIndent * scale,
+            listBottomSpacing: listBottomSpacing * scale,
             blockquoteBarWidth: blockquoteBarWidth * scale,
             blockquoteIndent: blockquoteIndent * scale,
             tableCellPaddingHorizontal: tableCellPaddingHorizontal * scale,

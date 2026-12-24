@@ -300,9 +300,15 @@ private struct MarkdownListView: View {
                 VStack(alignment: .leading, spacing: style.listItemSpacing) {
                     HStack(alignment: .firstTextBaseline, spacing: style.listMarkerSpacing) {
                         Text(marker(for: index))
-                            .font(.system(size: style.bodyFontSize))
-                            .foregroundStyle(tones.secondary)
-                            .frame(minWidth: style.listMarkerWidth, alignment: .leading)
+                            .font(.system(size: markerFontSize))
+                            .foregroundStyle(
+                                tones.secondary.opacity(markerOpacity)
+                            )
+                            .frame(
+                                width: style.listMarkerWidth,
+                                alignment: .center
+                            )
+                            .offset(x: list.kind == .unordered ? 3 : 0)
 
                         MarkdownInlineFlowView(
                             content: item.content,
@@ -331,6 +337,24 @@ private struct MarkdownListView: View {
                     }
                 }
             }
+        }
+    }
+
+    private var markerFontSize: CGFloat {
+        switch list.kind {
+        case .unordered:
+            return style.bodyFontSize * 0.9
+        case .ordered:
+            return style.bodyFontSize
+        }
+    }
+
+    private var markerOpacity: Double {
+        switch list.kind {
+        case .unordered:
+            return 0.68
+        case .ordered:
+            return 0.75
         }
     }
 
