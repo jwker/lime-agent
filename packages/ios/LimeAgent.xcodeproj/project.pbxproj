@@ -247,7 +247,7 @@
 		C70E6B69B1086A0313FC8276 /* WorkspaceMarkdownPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceMarkdownPreview.swift; sourceTree = "<group>"; };
 		C9333E3211CBAE838293C2DB /* AgentDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentDetailView.swift; sourceTree = "<group>"; };
 		C9360758D7B19B6952AE75C6 /* WorkspaceHTMLPreviewSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceHTMLPreviewSupport.swift; sourceTree = "<group>"; };
-		C9AFEE9B027BBC0F6C1DC148 /* LimeAgent.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = LimeAgent.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C9AFEE9B027BBC0F6C1DC148 /* LimeAgent.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LimeAgent.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		CA9F15DA3F130BD0D2D96003 /* MarkdownParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownParserTests.swift; sourceTree = "<group>"; };
 		D013FC511862A3E3592D58AA /* MarkdownImageViewer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownImageViewer.swift; sourceTree = "<group>"; };
 		D10E2CDE3DBBC7C5F154DD00 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
@@ -810,7 +810,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 0.0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.jiangweiku.lime-agent";
 				PRODUCT_NAME = LimeAgent;
 				SDKROOT = iphoneos;
@@ -955,7 +955,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 0.0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.jiangweiku.lime-agent";
 				PRODUCT_NAME = LimeAgent;
 				SDKROOT = iphoneos;
