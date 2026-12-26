@@ -18,6 +18,7 @@ struct ChatView: View {
     let agentIcon: String?
     let remoteImageLoader: RemoteImageLoader
     let onSelectSession: (String?) -> Void
+    let onOpenBranchSession: (String?, String?, ChatDraftFork?) -> Void
     let onOpenAgentDetail: () -> Void
     let onOpenFiles: () -> Void
 
@@ -31,6 +32,14 @@ struct ChatView: View {
     @State private var processToggleGeneration = 0
     @State private var pendingAnchorId: String?
     @State private var groupExpansion = ProcessGroupExpansionState()
+    @State private var composerDraft: String
+    @State private var isBranchTreePresented = false
+    @State private var branchTreeRefreshToken = 0
+    @State private var branchConfirm: BranchConfirmAction?
+    @State private var branchBusy = false
+    @State private var branchErrorMessage: String?
+    @State private var pendingCloneConfirm = false
+    @State private var pendingCloneAfterSidebar = false
 
     init(
         agentId: String,
@@ -40,7 +49,10 @@ struct ChatView: View {
         sessionList: SessionListModel? = nil,
         isDirectModel: Bool = false,
         agentIcon: String? = nil,
+        draftText: String? = nil,
+        pendingFork: ChatDraftFork? = nil,
         onSelectSession: @escaping (String?) -> Void,
+        onOpenBranchSession: @escaping (String?, String?, ChatDraftFork?) -> Void = { _, _, _ in },
         onOpenAgentDetail: @escaping () -> Void,
         onOpenFiles: @escaping () -> Void
     ) {
@@ -50,14 +62,17 @@ struct ChatView: View {
         self.agentIcon = agentIcon
         self.remoteImageLoader = connection.remoteImageLoader
         self.onSelectSession = onSelectSession
+        self.onOpenBranchSession = onOpenBranchSession
         self.onOpenAgentDetail = onOpenAgentDetail
         self.onOpenFiles = onOpenFiles
+        _composerDraft = State(initialValue: draftText ?? "")
         _model = State(initialValue: ChatModel(
             connection: connection,
             agentId: agentId,
             sessionId: sessionId,
             isDirectModel: isDirectModel,
-            sessionList: sessionList
+            sessionList: sessionList,
+            pendingFork: pendingFork
         ))
         _sessionsModel = State(initialValue: SessionListModel(
             connection: connection,
@@ -87,7 +102,7 @@ struct ChatView: View {
                 }
             )
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                ChatComposerView(model: model)
+                ChatComposerView(model: model, draft: $composerDraft)
             }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -101,9 +116,28 @@ struct ChatView: View {
                 }
                 .accessibilityLabel("会话列表")
             }
+            if !model.isDirectModel, model.sessionId != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        isBranchTreePresented = true
+                    } label: {
+                        Image(systemName: "arrow.triangle.branch")
+                    }
+                    .accessibilityLabel("分支树")
+                    .accessibilityIdentifier("open-branch-tree")
+                }
+            }
             if model.visibility.showsAgentDetail || model.visibility.showsFiles {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        if !model.isDirectModel, model.sessionId != nil {
+                            Button {
+                                requestClone()
+                            } label: {
+                                Label("复制为新会话", systemImage: "doc.on.doc")
+                            }
+                            .accessibilityIdentifier("clone-chat-session")
+                        }
                         if model.visibility.showsAgentDetail {
                             Button {
                                 onOpenAgentDetail()
@@ -130,8 +164,49 @@ struct ChatView: View {
                 model: sessionsModel,
                 currentSessionId: model.sessionId,
                 onNewSession: { selectSession(nil) },
-                onSelectSession: { selectSession($0) }
+                onSelectSession: { selectSession($0) },
+                onCloneSession: { _ in requestClone() }
             )
+        }
+        .sheet(isPresented: $isBranchTreePresented) {
+            ChatBranchTreeView(
+                model: model,
+                refreshToken: branchTreeRefreshToken,
+                onNavigateCompleted: { editorText in
+                    handleTreeNavigated(editorText)
+                },
+                onForked: { response in
+                    handleTreeForked(response)
+                }
+            )
+        }
+        .confirmationDialog(
+            branchConfirmTitle,
+            isPresented: Binding(
+                get: { branchConfirm != nil },
+                set: { visible in
+                    if !visible { branchConfirm = nil }
+                }
+            ),
+            titleVisibility: .visible,
+            presenting: branchConfirm
+        ) { action in
+            branchConfirmActions(action)
+        } message: { action in
+            Text(branchConfirmMessage(action))
+        }
+        .alert(
+            "分支操作失败",
+            isPresented: Binding(
+                get: { branchErrorMessage != nil },
+                set: { visible in
+                    if !visible { branchErrorMessage = nil }
+                }
+            )
+        ) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(branchErrorMessage ?? "")
         }
         .scrollDismissesKeyboard(.interactively)
         .background(InteractivePopGestureEnabler())
@@ -142,6 +217,22 @@ struct ChatView: View {
         .onChange(of: model.sessionId) { _, _ in
             resetScrollTracking()
             groupExpansion.reset()
+        }
+        .onChange(of: isSessionSidebarPresented) { _, presented in
+            if !presented, pendingCloneAfterSidebar {
+                pendingCloneAfterSidebar = false
+                Task {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    await performClone()
+                }
+            }
+            if !presented, pendingCloneConfirm {
+                pendingCloneConfirm = false
+                Task {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    branchConfirm = .clone
+                }
+            }
         }
         .onChange(of: model.historyState) { _, state in
             if state == .loading {
@@ -161,6 +252,149 @@ struct ChatView: View {
             model.cancel()
             onSelectSession(targetSessionId)
         }
+    }
+
+    private func requestFork(_ entryId: String) {
+        branchErrorMessage = nil
+        if model.isRunning || model.isStopping {
+            branchConfirm = .fork(entryId: entryId)
+        } else {
+            Task { await performFork(entryId: entryId) }
+        }
+    }
+
+    private func requestClone() {
+        guard !model.isDirectModel, model.sessionId != nil else { return }
+        branchErrorMessage = nil
+        let shouldConfirm = model.isRunning || model.isStopping
+        if isSessionSidebarPresented {
+            isSessionSidebarPresented = false
+            if shouldConfirm {
+                pendingCloneConfirm = true
+            } else {
+                pendingCloneAfterSidebar = true
+            }
+            return
+        }
+        if shouldConfirm {
+            branchConfirm = .clone
+        } else {
+            Task { await performClone() }
+        }
+    }
+
+    private func handleTreeNavigated(_ editorText: String?) {
+        model.load()
+        branchTreeRefreshToken += 1
+        if let editorText, !editorText.isEmpty {
+            composerDraft = editorText
+        }
+    }
+
+    private func handleTreeForked(_ response: ForkChatSessionResponse) {
+        isBranchTreePresented = false
+        handleForkResponse(response)
+    }
+
+    private func handleForkResponse(_ response: ForkChatSessionResponse) {
+        model.cancel()
+        if let session = response.session {
+            onOpenBranchSession(
+                session.id,
+                response.editorText.isEmpty ? nil : response.editorText,
+                nil
+            )
+        } else if let draft = response.draft {
+            onOpenBranchSession(
+                nil,
+                response.editorText.isEmpty ? nil : response.editorText,
+                ChatDraftFork(
+                    sourceSessionId: draft.sourceSessionId,
+                    sessionName: draft.sessionName
+                )
+            )
+        }
+    }
+
+    @MainActor
+    private func performFork(entryId: String) async {
+        guard !branchBusy, model.sessionId != nil else { return }
+        branchBusy = true
+        defer { branchBusy = false }
+        await model.stopForBranch()
+        do {
+            let response = try await model.forkChatSession(entryId: entryId)
+            handleForkResponse(response)
+        } catch {
+            branchErrorMessage = error.displayMessage(fallback: "切出新会话失败。")
+        }
+    }
+
+    @MainActor
+    private func performClone() async {
+        guard !branchBusy, model.sessionId != nil else { return }
+        branchBusy = true
+        defer { branchBusy = false }
+        await model.stopForBranch()
+        do {
+            let response = try await model.cloneChatSession()
+            model.cancel()
+            onOpenBranchSession(response.session.id, nil, nil)
+        } catch {
+            branchErrorMessage = error.displayMessage(fallback: "复制为新会话失败。")
+        }
+    }
+
+    private var branchConfirmTitle: String {
+        switch branchConfirm {
+        case .fork:
+            return "切出新会话"
+        case .clone:
+            return "复制为新会话"
+        case nil:
+            return ""
+        }
+    }
+
+    private func branchConfirmMessage(_ action: BranchConfirmAction) -> String {
+        let base: String
+        switch action {
+        case .fork:
+            base = "将保留这条用户消息之前的历史并创建独立新会话，消息文本会填入输入框；原会话保持不变。"
+        case .clone:
+            base = "将当前活动分支完整复制为一个独立新会话，原会话保持不变。"
+        }
+        if model.isRunning || model.isStopping {
+            return "\(base)\n\n当前回复正在运行，继续将先停止当前回复。"
+        }
+        return base
+    }
+
+    @ViewBuilder
+    private func branchConfirmActions(_ action: BranchConfirmAction) -> some View {
+        switch action {
+        case .fork(let entryId):
+            Button("继续") {
+                branchConfirm = nil
+                Task { await performFork(entryId: entryId) }
+            }
+        case .clone:
+            Button("继续") {
+                branchConfirm = nil
+                Task { await performClone() }
+            }
+        }
+        Button("取消", role: .cancel) {
+            branchConfirm = nil
+        }
+    }
+
+    private func userMessageEntryId(for item: DisplayItem) -> String? {
+        guard case .userMessage(let message) = item else { return nil }
+        let suffix = ":user"
+        guard message.id.hasSuffix(suffix) else { return nil }
+        let entryId = String(message.id.dropLast(suffix.count))
+        return entryId.isEmpty ? nil : entryId
     }
 
     private func resetScrollTracking() {
@@ -232,11 +466,18 @@ struct ChatView: View {
     private func rowView(_ row: ChatDisplayRow) -> some View {
         switch row {
         case .item(let item):
+            let forkEntryId = model.isDirectModel ? nil : userMessageEntryId(for: item)
             ChatItemRow(
                 item: item,
                 canRetry: model.canRetry(errorId: item.id),
                 remoteImageLoader: remoteImageLoader,
-                onRetry: { model.retry(errorId: item.id) }
+                canFork: forkEntryId != nil,
+                onRetry: { model.retry(errorId: item.id) },
+                onFork: {
+                    if let forkEntryId {
+                        requestFork(forkEntryId)
+                    }
+                }
             )
         case .processGroup(let group):
             ChatProcessGroupRow(
@@ -500,11 +741,27 @@ private enum ScrollTarget: Hashable {
     case bottom
 }
 
+private enum BranchConfirmAction: Identifiable, Equatable {
+    case fork(entryId: String)
+    case clone
+
+    var id: String {
+        switch self {
+        case .fork(let entryId):
+            return "fork:\(entryId)"
+        case .clone:
+            return "clone"
+        }
+    }
+}
+
 private struct ChatItemRow: View {
     let item: DisplayItem
     let canRetry: Bool
     let remoteImageLoader: RemoteImageLoader
+    let canFork: Bool
     let onRetry: () -> Void
+    let onFork: () -> Void
 
     private var markdownOptions: MarkdownRenderOptions {
         ChatView.markdownOptions(imageLoader: remoteImageLoader)
@@ -538,6 +795,16 @@ private struct ChatItemRow: View {
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("用户消息：\(message.text)")
+                .contextMenu {
+                    if canFork {
+                        Button {
+                            onFork()
+                        } label: {
+                            Label("切出新会话", systemImage: "arrow.triangle.branch")
+                        }
+                        .accessibilityIdentifier("fork-user-message")
+                    }
+                }
             case .assistantMessage(let message):
                 MarkdownView(
                     text: message.text,

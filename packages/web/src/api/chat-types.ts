@@ -63,6 +63,54 @@ export interface DirectModelDefaultsResponse {
   model?: string;
 }
 
+export type ChatTreeNodeKind =
+  | "user_message"
+  | "assistant_message"
+  | "process"
+  | "branch_summary"
+  | "compaction";
+
+export interface ChatTreeNode {
+  entryId: string;
+  kind: ChatTreeNodeKind;
+  text: string;
+  title?: string;
+  createdAt?: string;
+  isActive: boolean;
+  isCurrent: boolean;
+  children: ChatTreeNode[];
+}
+
+export interface ChatTreeResponse {
+  roots: ChatTreeNode[];
+  activeLeafId: string | null;
+}
+
+export interface NavigateChatTreeResponse {
+  editorText?: string;
+}
+
+export interface ChatBranchSessionSummary {
+  id: string;
+  name: string;
+  nameSource: SessionNameSource;
+  createdAt: string;
+  running: boolean;
+}
+
+export interface ForkChatSessionResponse {
+  editorText: string;
+  session?: ChatBranchSessionSummary;
+  draft?: {
+    sourceSessionId: string;
+    sessionName: string;
+  };
+}
+
+export interface CloneChatSessionResponse {
+  session: ChatBranchSessionSummary;
+}
+
 export interface DirectModelUpdateResponse {
   model: string;
   modelAvailable: boolean;

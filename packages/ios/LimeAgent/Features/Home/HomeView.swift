@@ -28,7 +28,9 @@ struct HomeView: View {
                                 let agentName,
                                 let sessionId,
                                 let isDirectModel,
-                                let agentIcon
+                                let agentIcon,
+                                let draftText,
+                                let pendingFork
                             ):
                                 ChatView(
                                     agentId: agentId,
@@ -38,6 +40,8 @@ struct HomeView: View {
                                     sessionList: model.sessionList,
                                     isDirectModel: isDirectModel,
                                     agentIcon: agentIcon,
+                                    draftText: draftText,
+                                    pendingFork: pendingFork,
                                     onSelectSession: { targetSessionId in
                                         model.switchChatSession(to: .chat(
                                             agentId: agentId,
@@ -45,6 +49,17 @@ struct HomeView: View {
                                             sessionId: targetSessionId,
                                             isDirectModel: isDirectModel,
                                             agentIcon: agentIcon
+                                        ))
+                                    },
+                                    onOpenBranchSession: { targetSessionId, nextDraftText, nextPendingFork in
+                                        model.switchChatSession(to: .chat(
+                                            agentId: agentId,
+                                            agentName: agentName,
+                                            sessionId: targetSessionId,
+                                            isDirectModel: isDirectModel,
+                                            agentIcon: agentIcon,
+                                            draftText: nextDraftText,
+                                            pendingFork: nextPendingFork
                                         ))
                                     },
                                     onOpenAgentDetail: {

@@ -11,7 +11,11 @@ import type {
   ChatLoadStatus,
   ChatSessionSummary,
   ChatSessionsResponse,
+  ChatTreeResponse,
+  CloneChatSessionResponse,
   DisplayItem,
+  ForkChatSessionResponse,
+  NavigateChatTreeResponse,
   RenameChatSessionResponse,
   SessionNameSource,
 } from "../api/chat-types.js";
@@ -22,6 +26,8 @@ export interface SendMessageOptions {
   onSession?: (sessionId: string) => void;
   onModel?: (model: string) => void;
   model?: string;
+  parentSessionId?: string;
+  sessionName?: string;
 }
 
 function chatHistoryPath(agentId: string, sessionId: string): string {
@@ -332,6 +338,58 @@ export function useChat() {
       ...(updated.createdAt === undefined ? {} : { createdAt: updated.createdAt }),
       ...(updated.running === undefined ? {} : { running: updated.running }),
     };
+  }
+
+  async function fetchChatTree(
+    agentId: string,
+    sessionId: string,
+    showProcess: boolean,
+  ): Promise<ChatTreeResponse> {
+    const query = showProcess ? "?process=1" : "";
+    return apiRequest<ChatTreeResponse>(
+      `/api/agents/${encodeURIComponent(agentId)}/chat/sessions/${encodeURIComponent(sessionId)}/tree${query}`,
+    );
+  }
+
+  async function navigateChatTree(
+    agentId: string,
+    sessionId: string,
+    entryId: string,
+    summarize: boolean,
+  ): Promise<NavigateChatTreeResponse> {
+    return apiRequest<NavigateChatTreeResponse>(
+      `/api/agents/${encodeURIComponent(agentId)}/chat/sessions/${encodeURIComponent(sessionId)}/tree/navigate`,
+      {
+        method: "POST",
+        body: JSON.stringify({ entryId, summarize }),
+      },
+    );
+  }
+
+  async function forkChatSession(
+    agentId: string,
+    sessionId: string,
+    entryId: string,
+  ): Promise<ForkChatSessionResponse> {
+    return apiRequest<ForkChatSessionResponse>(
+      `/api/agents/${encodeURIComponent(agentId)}/chat/sessions/${encodeURIComponent(sessionId)}/fork`,
+      {
+        method: "POST",
+        body: JSON.stringify({ entryId }),
+      },
+    );
+  }
+
+  async function cloneChatSession(
+    agentId: string,
+    sessionId: string,
+  ): Promise<CloneChatSessionResponse> {
+    return apiRequest<CloneChatSessionResponse>(
+      `/api/agents/${encodeURIComponent(agentId)}/chat/sessions/${encodeURIComponent(sessionId)}/clone`,
+      {
+        method: "POST",
+      },
+    );
   }
 
   async function loadHistory(
@@ -655,6 +713,12 @@ export function useChat() {
           agentId,
           ...(sessionId === null ? {} : { sessionId }),
           ...(options.model === undefined ? {} : { model: options.model }),
+          ...(sessionId === null && options.parentSessionId !== undefined
+            ? { parentSessionId: options.parentSessionId }
+            : {}),
+          ...(sessionId === null && options.sessionName !== undefined
+            ? { sessionName: options.sessionName }
+            : {}),
           message,
           signal: controller.signal,
           onEvent: (event) => {
@@ -796,6 +860,10 @@ export function useChat() {
     loadSessions,
     renameSession,
     loadHistory,
+    fetchChatTree,
+    navigateChatTree,
+    forkChatSession,
+    cloneChatSession,
     loadEarlier,
     clearHistory,
     stopTurn,

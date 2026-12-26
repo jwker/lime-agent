@@ -5,6 +5,7 @@ struct ChatSessionSidebarView: View {
     let currentSessionId: String?
     let onNewSession: () -> Void
     let onSelectSession: (String) -> Void
+    let onCloneSession: (String) -> Void
 
     @State private var renameTarget: ChatSessionSummary?
     @State private var renameDraft = ""
@@ -119,6 +120,14 @@ struct ChatSessionSidebarView: View {
                 .accessibilityHint("切换到该会话")
                 .accessibilityAddTraits(session.id == currentSessionId ? .isSelected : [])
                 .contextMenu {
+                    if session.id == currentSessionId {
+                        Button {
+                            onCloneSession(session.id)
+                        } label: {
+                            Label("复制为新会话", systemImage: "doc.on.doc")
+                        }
+                        .accessibilityIdentifier("clone-current-session")
+                    }
                     SessionRenameCommand(session: session) {
                         beginRename(session)
                     }

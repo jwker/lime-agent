@@ -264,6 +264,44 @@ describe("PiSdkDriver.createTurn", () => {
     ]);
   });
 
+  it("草稿分叉新会话把父会话路径传给 create 并写入分支名称", async () => {
+    const session = new FakeSession();
+    const appendedNames: string[] = [];
+    const sessionManager = {
+      appendSessionInfo(name: string) {
+        appendedNames.push(name);
+        return "session-info-1";
+      },
+    };
+    const { sdk, calls } = makeSdk(session, { sessionManager });
+    const driver = new PiSdkDriver({
+      loadSdk: async () => sdk,
+      resolveSessionConfig: async () => makeSdkConfig(),
+    });
+
+    const handle = await driver.createTurn(
+      makeInput({
+        sessionId: "agent-demo-2",
+        parentSessionPath: "/tmp/sessions/source.jsonl",
+        sessionName: "原会话（分支）",
+      }),
+      collect([]),
+    );
+    await handle.done;
+
+    expect(calls.create).toEqual([
+      [
+        "/tmp/workspace",
+        "/tmp/sessions",
+        {
+          id: "agent-demo-2",
+          parentSession: "/tmp/sessions/source.jsonl",
+        },
+      ],
+    ]);
+    expect(appendedNames).toEqual(["原会话（分支）"]);
+  });
+
   it("转换思考和文本增量，以及工具开始、结束事件", async () => {
     const fixedNow = new Date("2026-12-16T03:00:00.000Z");
     const message = { role: "assistant", content: [] as unknown[] };

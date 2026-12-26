@@ -33,6 +33,7 @@ defineEmits<{
   "new-session": [];
   select: [session: ChatSessionSummary];
   retry: [];
+  cloneCurrent: [];
 }>();
 
 const SESSION_NAME_MAX_LENGTH = 80;
@@ -326,6 +327,10 @@ function handleInputKeydown(event: KeyboardEvent): void {
                   'is-active':
                     session.agent.id === currentAgentId &&
                     session.id === currentSessionId,
+                  'has-clone':
+                    session.agent.id === currentAgentId &&
+                    session.id === currentSessionId &&
+                    session.id.length > 0,
                 }"
                 :data-session-id="session.id"
                 :data-session-agent-id="session.agent.id"
@@ -357,6 +362,34 @@ function handleInputKeydown(event: KeyboardEvent): void {
                       运行中
                     </span>
                   </span>
+                </button>
+                <button
+                  v-if="
+                    session.agent.id === currentAgentId &&
+                    session.id === currentSessionId &&
+                    session.id.length > 0
+                  "
+                  class="chat-session-clone"
+                  type="button"
+                  :aria-label="`复制为新会话：${session.name}`"
+                  title="复制为新会话"
+                  :disabled="saving"
+                  data-clone-session
+                  @click.stop="$emit('cloneCurrent')"
+                >
+                  <svg
+                    viewBox="0 0 16 16"
+                    width="14"
+                    height="14"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linecap="square"
+                    aria-hidden="true"
+                  >
+                    <rect x="5" y="5" width="8" height="8" />
+                    <path d="M3 11V3h8" />
+                  </svg>
                 </button>
                 <button
                   v-if="session.id.length > 0"

@@ -21,11 +21,13 @@ const props = withDefaults(
     running?: boolean;
     retryableErrorIds?: string[];
     retryDisabled?: boolean;
+    canBranch?: boolean;
   }>(),
   {
     running: false,
     retryableErrorIds: () => [],
     retryDisabled: false,
+    canBranch: false,
   },
 );
 
@@ -69,7 +71,14 @@ const emit = defineEmits<{
   retry: [];
   loadEarlier: [];
   retryError: [itemId: string];
+  fork: [entryId: string];
 }>();
+
+function userMessageEntryId(itemId: string): string {
+  return itemId.endsWith(":user")
+    ? itemId.slice(0, -":user".length)
+    : itemId;
+}
 
 function isRetryableError(itemId: string): boolean {
   return props.retryableErrorIds.includes(itemId);
@@ -272,8 +281,37 @@ function handleScroll(): void {
           class="chat-row chat-row-user"
           data-item-type="user_message"
         >
-          <div class="chat-bubble chat-bubble-user">
-            <ChatMarkdown :text="row.item.text" />
+          <div class="chat-user-message-wrap">
+            <div class="chat-bubble chat-bubble-user">
+              <ChatMarkdown :text="row.item.text" />
+            </div>
+            <button
+              v-if="canBranch"
+              class="chat-fork-action"
+              type="button"
+              title="切出新会话"
+              aria-label="切出新会话"
+              data-fork-message
+              :data-fork-entry="userMessageEntryId(row.item.id)"
+              @click="$emit('fork', userMessageEntryId(row.item.id))"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="6" cy="5" r="2" />
+                <circle cx="6" cy="19" r="2" />
+                <circle cx="18" cy="12" r="2" />
+                <path d="M6 7v10M8 7c4 0 4 5 8 5" />
+              </svg>
+            </button>
           </div>
         </div>
         <div

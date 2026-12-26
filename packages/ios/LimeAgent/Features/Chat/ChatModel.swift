@@ -84,6 +84,7 @@ final class ChatModel {
     private var modelListGeneration = 0
     private var modelUpdateGeneration = 0
     private var newSessionModelManual = false
+    private var pendingFork: ChatDraftFork?
 
     private enum RetryAction {
         case resendMessage(String)
@@ -98,7 +99,8 @@ final class ChatModel {
         pageLimit: Int = 50,
         sessionList: SessionListModel? = nil,
         pollInterval: Duration = .seconds(1),
-        pollClock: any ChatPollClock = SystemChatPollClock()
+        pollClock: any ChatPollClock = SystemChatPollClock(),
+        pendingFork: ChatDraftFork? = nil
     ) {
         self.connection = connection
         self.agentId = agentId
@@ -108,6 +110,7 @@ final class ChatModel {
         self.sessionList = sessionList
         self.pollInterval = pollInterval
         self.pollClock = pollClock
+        self.pendingFork = pendingFork
         self.historyState = sessionId == nil ? .loaded : .loading
     }
 
@@ -233,6 +236,69 @@ final class ChatModel {
         load()
     }
 
+    func fetchChatTree(showProcess: Bool) async throws -> ChatTreeResponse {
+        let sessionId = try requireBranchSessionId()
+        guard let client = connection.makeClient() else {
+            throw LimeError.network
+        }
+        return try await client.fetchChatTree(
+            agentId: agentId,
+            sessionId: sessionId,
+            showProcess: showProcess
+        )
+    }
+
+    func navigateChatTree(
+        entryId: String,
+        summarize: Bool
+    ) async throws -> NavigateChatTreeResponse {
+        let sessionId = try requireBranchSessionId()
+        guard let client = connection.makeClient() else {
+            throw LimeError.network
+        }
+        return try await client.navigateChatTree(
+            agentId: agentId,
+            sessionId: sessionId,
+            entryId: entryId,
+            summarize: summarize
+        )
+    }
+
+    func forkChatSession(entryId: String) async throws -> ForkChatSessionResponse {
+        let sessionId = try requireBranchSessionId()
+        guard let client = connection.makeClient() else {
+            throw LimeError.network
+        }
+        return try await client.forkChatSession(
+            agentId: agentId,
+            sessionId: sessionId,
+            entryId: entryId
+        )
+    }
+
+    func cloneChatSession() async throws -> CloneChatSessionResponse {
+        let sessionId = try requireBranchSessionId()
+        guard let client = connection.makeClient() else {
+            throw LimeError.network
+        }
+        return try await client.cloneChatSession(
+            agentId: agentId,
+            sessionId: sessionId
+        )
+    }
+
+    private func requireBranchSessionId() throws -> String {
+        guard let sessionId, !isDirectModel else {
+            throw LimeError.server(
+                status: 0,
+                message: "当前会话不支持分支操作。",
+                hint: nil,
+                code: "CHAT_BRANCH_UNSUPPORTED"
+            )
+        }
+        return sessionId
+    }
+
     @discardableResult
     func send(_ text: String) -> Bool {
         guard canSendMessage else { return false }
@@ -247,6 +313,7 @@ final class ChatModel {
         } else {
             requestModel = nil
         }
+        let sendFork = requestSessionId == nil ? pendingFork : nil
         isRunning = true
         isStopping = false
         pendingCancel = false
@@ -257,7 +324,9 @@ final class ChatModel {
                 sessionId: requestSessionId,
                 message: text,
                 model: requestModel,
-                generation: generation
+                generation: generation,
+                parentSessionId: sendFork?.sourceSessionId,
+                sessionName: sendFork?.sessionName
             )
         }
         return true
@@ -407,6 +476,16 @@ final class ChatModel {
         startCancelRequest(sessionId: sessionId, generation: streamGeneration)
     }
 
+    func stopForBranch() async {
+        guard isRunning || isStopping else { return }
+        stop()
+        var attempts = 0
+        while isRunning, attempts < 100 {
+            try? await Task.sleep(for: .milliseconds(100))
+            attempts += 1
+        }
+    }
+
     func canRetry(errorId: String) -> Bool {
         guard let action = retryActionByErrorId[errorId] else { return false }
         return isRetryApplicable(action)
@@ -507,7 +586,9 @@ final class ChatModel {
         sessionId: String?,
         message: String,
         model: String?,
-        generation: Int
+        generation: Int,
+        parentSessionId: String? = nil,
+        sessionName: String? = nil
     ) async {
         guard let client = connection.makeClient() else {
             handleSendFailure(LimeError.network, message: message, generation: generation)
@@ -519,6 +600,8 @@ final class ChatModel {
                 sessionId: sessionId,
                 message: message,
                 model: model,
+                parentSessionId: parentSessionId,
+                sessionName: sessionName,
                 onEvent: { [weak self] event in
                     guard let self else { return false }
                     return self.handle(event: event, message: message, generation: generation)
@@ -550,6 +633,7 @@ final class ChatModel {
         case .turnStart(let runId, let sessionId, let userItem, let model):
             activeRunId = runId
             self.sessionId = sessionId
+            pendingFork = nil
             if isDirectModel, let model, !model.isEmpty {
                 currentModel = model
                 modelAvailable = true

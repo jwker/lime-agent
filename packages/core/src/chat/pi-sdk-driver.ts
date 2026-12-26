@@ -4,7 +4,19 @@ import { LimeError, errorMessage, isLimeError } from "../errors.js";
 import { resolveUserPiDir } from "../runtime/launch-config.js";
 import { loadPiSdk, type PiSdkModule } from "./pi-sdk.js";
 import { SdkChatEventMapper, sdkMessageText } from "./pi-sdk-events.js";
-import { formatToolOutput, formatToolValue } from "./pi-sdk-format.js";
+import {
+  buildChatTree,
+  createBranchedSessionAt,
+  effectiveLeafId,
+  isConversationEntry,
+  resolveNavigationTarget,
+  setEffectiveLeaf,
+} from "./branching.js";
+import {
+  formatMessageText,
+  formatToolOutput,
+  formatToolValue,
+} from "./pi-sdk-format.js";
 import {
   sanitizeChatError,
   sanitizeChatErrorMessage,
@@ -16,13 +28,22 @@ import {
   type SdkSessionConfig,
 } from "./sdk-options.js";
 import type {
+  BranchSessionInput,
   ChatDriver,
   ChatEvent,
   ChatTurnHandle,
+  CloneSessionInput,
+  CloneSessionResult,
   CreateTurnInput,
   DisplayItem,
+  ForkSessionInput,
+  ForkSessionResult,
   HistoryPage,
+  NavigateTreeInput,
+  NavigateTreeResult,
   ReadHistoryInput,
+  ReadTreeInput,
+  ChatTreeResult,
 } from "./types.js";
 
 interface BranchEntry {
@@ -80,6 +101,268 @@ export class PiSdkDriver implements ChatDriver {
       );
     }
     return { items: displayItemsFromBranch(branch) };
+  }
+
+  async readTree(input: ReadTreeInput): Promise<ChatTreeResult> {
+    const sanitizeOptions = branchSanitizeOptions(input);
+    let sdk: PiSdkModule;
+    try {
+      sdk = await this.loadSdk();
+    } catch (error) {
+      throw branchFailure("READ_CHAT_TREE_FAILED", "读取分支树失败", error, sanitizeOptions);
+    }
+    try {
+      const manager = sdk.SessionManager.open(
+        input.sessionPath,
+        input.sessionDir,
+        input.cwd,
+      );
+      return buildChatTree(manager, { showProcess: input.showProcess });
+    } catch (error) {
+      throw branchFailure(
+        "READ_CHAT_TREE_FAILED",
+        "读取分支树失败",
+        error,
+        sanitizeOptions,
+      );
+    }
+  }
+
+  async navigateTree(input: NavigateTreeInput): Promise<NavigateTreeResult> {
+    const sanitizeOptions = branchSanitizeOptions(input);
+    let sdk: PiSdkModule;
+    try {
+      sdk = await this.loadSdk();
+    } catch (error) {
+      throw branchFailure(
+        "NAVIGATE_CHAT_TREE_FAILED",
+        "切换分支失败",
+        error,
+        sanitizeOptions,
+      );
+    }
+    try {
+      const manager = sdk.SessionManager.open(
+        input.sessionPath,
+        input.sessionDir,
+        input.cwd,
+      );
+      const target = manager.getEntry(input.entryId);
+      if (target === undefined) {
+        throw new LimeError("分支节点不存在。", {
+          code: "CHAT_TREE_NODE_NOT_FOUND",
+          hint: "刷新分支树后重试。",
+        });
+      }
+      const resolved = resolveNavigationTarget(target);
+      const oldLeafId = effectiveLeafId(manager);
+      if (
+        input.summarize &&
+        oldLeafId !== null &&
+        oldLeafId !== resolved.leafId
+      ) {
+        const { entries } = sdk.collectEntriesForBranchSummary(
+          manager,
+          oldLeafId,
+          resolved.leafId,
+        );
+        if (entries.length > 0) {
+          let sdkConfig: SdkSessionConfig;
+          try {
+            sdkConfig = await this.resolveSessionConfig({
+              ctx: input.ctx,
+              config: input.config,
+              runContext: input.runContext,
+              ...(input.env === undefined ? {} : { env: input.env }),
+              ...(input.userConfigDir === undefined
+                ? {}
+                : { userConfigDir: input.userConfigDir }),
+            });
+          } catch (error) {
+            throw sanitizeChatError(error, sanitizeOptions);
+          }
+          const authResult = await sdkConfig.modelRuntime.getAuth(sdkConfig.model);
+          if (authResult === undefined) {
+            throw new LimeError("生成分支摘要失败：模型缺少可用凭据。", {
+              code: "MODEL_CREDENTIALS_MISSING",
+              hint: "使用 pi 登录对应提供商，或配置该提供商的环境变量、auth.json 或 models.json。",
+            });
+          }
+          const model = authResult.auth.baseUrl
+            ? { ...sdkConfig.model, baseUrl: authResult.auth.baseUrl }
+            : sdkConfig.model;
+          const headers = stringHeaders(authResult.auth.headers);
+          const result = await sdk.generateBranchSummary(entries, {
+            model,
+            ...(authResult.auth.apiKey === undefined
+              ? {}
+              : { apiKey: authResult.auth.apiKey }),
+            ...(headers === undefined ? {} : { headers }),
+            ...(authResult.env === undefined ? {} : { env: authResult.env }),
+            signal: new AbortController().signal,
+            thinkingLevel: sdkConfig.thinking,
+            reserveTokens:
+              sdkConfig.settingsManager.getBranchSummarySettings().reserveTokens,
+            retry: sdkConfig.settingsManager.getRetrySettings(),
+          });
+          if (result.aborted) {
+            throw new LimeError("分支摘要生成已取消。", {
+              code: "BRANCH_SUMMARY_CANCELLED",
+              hint: "分支尚未切换，请重试。",
+            });
+          }
+          if (result.error !== undefined) {
+            throw new LimeError(
+              `生成分支摘要失败：${sanitizeChatErrorMessage(result.error, sanitizeOptions)}`,
+              {
+                code: "BRANCH_SUMMARY_FAILED",
+                hint: "检查模型配置或稍后重试。",
+              },
+            );
+          }
+          if (result.summary !== undefined && result.summary.length > 0) {
+            manager.branchWithSummary(
+              resolved.leafId,
+              result.summary,
+              {
+                readFiles: result.readFiles ?? [],
+                modifiedFiles: result.modifiedFiles ?? [],
+              },
+              false,
+              result.usage,
+            );
+            return resolved.editorText === undefined
+              ? {}
+              : { editorText: resolved.editorText };
+          }
+        }
+      }
+      setEffectiveLeaf(manager, resolved.leafId);
+      return resolved.editorText === undefined
+        ? {}
+        : { editorText: resolved.editorText };
+    } catch (error) {
+      if (isLimeError(error)) {
+        throw sanitizeChatError(error, sanitizeOptions);
+      }
+      throw branchFailure(
+        "NAVIGATE_CHAT_TREE_FAILED",
+        "切换分支失败",
+        error,
+        sanitizeOptions,
+      );
+    }
+  }
+
+  async forkSession(input: ForkSessionInput): Promise<ForkSessionResult> {
+    const sanitizeOptions: SanitizeChatErrorOptions = {
+      env: process.env,
+      paths: [input.sessionPath, input.sessionDir, input.cwd],
+    };
+    let sdk: PiSdkModule;
+    try {
+      sdk = await this.loadSdk();
+    } catch (error) {
+      throw branchFailure(
+        "FORK_CHAT_SESSION_FAILED",
+        "切出新会话失败",
+        error,
+        sanitizeOptions,
+      );
+    }
+    try {
+      const manager = sdk.SessionManager.open(
+        input.sessionPath,
+        input.sessionDir,
+        input.cwd,
+      );
+      const entry = manager.getEntry(input.entryId);
+      if (entry === undefined) {
+        throw new LimeError("分支节点不存在。", {
+          code: "CHAT_TREE_NODE_NOT_FOUND",
+          hint: "刷新分支树后重试。",
+        });
+      }
+      if (entry.type !== "message" || entry.message.role !== "user") {
+        throw new LimeError("只能从用户消息切出新会话。", {
+          code: "INVALID_FORK_TARGET",
+          hint: "请选择一条用户消息。",
+        });
+      }
+      const editorText = formatMessageText(entry.message.content, {
+        images: true,
+      });
+      const parentId = entry.parentId;
+      if (parentId === null) {
+        return { editorText };
+      }
+      const parentPath = manager.getBranch(parentId);
+      if (!parentPath.some(isConversationEntry)) {
+        return { editorText };
+      }
+      const created = createBranchedSessionAt(
+        manager,
+        parentId,
+        input.sessionName,
+      );
+      return { editorText, created };
+    } catch (error) {
+      if (isLimeError(error)) {
+        throw sanitizeChatError(error, sanitizeOptions);
+      }
+      throw branchFailure(
+        "FORK_CHAT_SESSION_FAILED",
+        "切出新会话失败",
+        error,
+        sanitizeOptions,
+      );
+    }
+  }
+
+  async cloneSession(input: CloneSessionInput): Promise<CloneSessionResult> {
+    const sanitizeOptions: SanitizeChatErrorOptions = {
+      env: process.env,
+      paths: [input.sessionPath, input.sessionDir, input.cwd],
+    };
+    let sdk: PiSdkModule;
+    try {
+      sdk = await this.loadSdk();
+    } catch (error) {
+      throw branchFailure(
+        "CLONE_CHAT_SESSION_FAILED",
+        "复制会话失败",
+        error,
+        sanitizeOptions,
+      );
+    }
+    try {
+      const manager = sdk.SessionManager.open(
+        input.sessionPath,
+        input.sessionDir,
+        input.cwd,
+      );
+      const leafId = effectiveLeafId(manager);
+      if (
+        leafId === null ||
+        !manager.getBranch(leafId).some(isConversationEntry)
+      ) {
+        throw new LimeError("当前会话还没有可复制的消息。", {
+          code: "CLONE_EMPTY_SESSION",
+          hint: "先发送一条消息再复制为新会话。",
+        });
+      }
+      return createBranchedSessionAt(manager, leafId, input.sessionName);
+    } catch (error) {
+      if (isLimeError(error)) {
+        throw sanitizeChatError(error, sanitizeOptions);
+      }
+      throw branchFailure(
+        "CLONE_CHAT_SESSION_FAILED",
+        "复制会话失败",
+        error,
+        sanitizeOptions,
+      );
+    }
   }
 
   async createTurn(
@@ -159,12 +442,22 @@ export class PiSdkDriver implements ChatDriver {
         input.sessionPath === undefined
           ? sdk.SessionManager.create(sdkConfig.cwd, sdkConfig.sessionDir, {
               id: input.sessionId,
+              ...(input.parentSessionPath === undefined
+                ? {}
+                : { parentSession: input.parentSessionPath }),
             })
           : sdk.SessionManager.open(
               input.sessionPath,
               sdkConfig.sessionDir,
               sdkConfig.cwd,
             );
+      if (
+        input.sessionPath === undefined &&
+        input.sessionName !== undefined &&
+        typeof sessionManager.appendSessionInfo === "function"
+      ) {
+        sessionManager.appendSessionInfo(input.sessionName);
+      }
     } catch (error) {
       throw sessionStartError(error, sanitizeOptions);
     }
@@ -555,6 +848,47 @@ function appendAssistantItems(
       toolsByCallId.set(key, item);
     }
   }
+}
+
+function branchSanitizeOptions(
+  input: BranchSessionInput,
+): SanitizeChatErrorOptions {
+  const env = input.env ?? process.env;
+  return {
+    env,
+    paths: [
+      input.ctx.root,
+      input.cwd,
+      input.sessionDir,
+      input.runContext.workingDirectory,
+      input.runContext.sessionDir,
+      input.userConfigDir,
+      ...(input.userConfigDir === undefined ? [resolveUserPiDir(env)] : []),
+    ],
+  };
+}
+
+function branchFailure(
+  code: string,
+  prefix: string,
+  error: unknown,
+  sanitizeOptions: SanitizeChatErrorOptions,
+): Error {
+  return new LimeError(
+    `${prefix}：${sanitizeChatErrorMessage(errorMessage(error), sanitizeOptions)}`,
+    {
+      code,
+      hint: "检查会话文件是否完整且可读，并确认当前没有正在运行的回复。",
+    },
+  );
+}
+
+function stringHeaders(value: unknown): Record<string, string> | undefined {
+  if (!isPlainObject(value)) return undefined;
+  const entries = Object.entries(value).filter(
+    (entry): entry is [string, string] => typeof entry[1] === "string",
+  );
+  return entries.length === 0 ? undefined : Object.fromEntries(entries);
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

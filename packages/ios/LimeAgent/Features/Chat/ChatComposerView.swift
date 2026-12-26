@@ -2,8 +2,8 @@ import SwiftUI
 
 struct ChatComposerView: View {
     let model: ChatModel
+    @Binding var draft: String
 
-    @State private var draft = ""
     @ScaledMetric(relativeTo: .body) private var actionButtonSize: CGFloat = 38
 
     private var canSend: Bool {

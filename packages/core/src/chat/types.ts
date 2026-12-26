@@ -72,6 +72,8 @@ export interface CreateTurnInput {
   agentId: string;
   sessionId: string;
   sessionPath?: string;
+  parentSessionPath?: string;
+  sessionName?: string;
   sessionDir: string;
   cwd: string;
   message: string;
@@ -87,10 +89,112 @@ export interface ChatTurnHandle {
   done: Promise<void>;
 }
 
+export type ChatTreeNodeKind =
+  | "user_message"
+  | "assistant_message"
+  | "process"
+  | "branch_summary"
+  | "compaction";
+
+export interface ChatTreeNode {
+  entryId: string;
+  kind: ChatTreeNodeKind;
+  text: string;
+  title?: string;
+  createdAt?: string;
+  isActive: boolean;
+  isCurrent: boolean;
+  children: ChatTreeNode[];
+}
+
+export interface ChatTreeResult {
+  roots: ChatTreeNode[];
+  activeLeafId: string | null;
+}
+
+export interface BranchSessionInput {
+  ctx: CoreContext;
+  agentId: string;
+  sessionId: string;
+  sessionPath: string;
+  sessionDir: string;
+  cwd: string;
+  config: AgentConfig;
+  runContext: ResolvedRunContext;
+  env?: NodeJS.ProcessEnv;
+  userConfigDir?: string;
+}
+
+export interface ReadTreeInput extends BranchSessionInput {
+  showProcess: boolean;
+}
+
+export interface NavigateTreeInput extends BranchSessionInput {
+  entryId: string;
+  summarize: boolean;
+}
+
+export interface NavigateTreeResult {
+  editorText?: string;
+}
+
+export interface ForkSessionInput {
+  sessionPath: string;
+  sessionDir: string;
+  cwd: string;
+  entryId: string;
+  sessionName: string;
+}
+
+export interface ForkSessionResult {
+  editorText: string;
+  created?: {
+    sessionPath: string;
+    sessionId: string;
+  };
+}
+
+export interface CloneSessionInput {
+  sessionPath: string;
+  sessionDir: string;
+  cwd: string;
+  sessionName: string;
+}
+
+export interface CloneSessionResult {
+  sessionPath: string;
+  sessionId: string;
+}
+
+export interface ChatBranchSessionSummary {
+  id: string;
+  name: string;
+  nameSource: "custom" | "default";
+  createdAt: string;
+  running: boolean;
+}
+
+export interface ForkChatSessionResult {
+  editorText: string;
+  session?: ChatBranchSessionSummary;
+  draft?: {
+    sourceSessionId: string;
+    sessionName: string;
+  };
+}
+
+export interface CloneChatSessionResult {
+  session: ChatBranchSessionSummary;
+}
+
 export interface ChatDriver {
   readHistory(input: ReadHistoryInput): Promise<HistoryPage>;
   createTurn(
     input: CreateTurnInput,
     listener: (event: ChatEvent) => void,
   ): Promise<ChatTurnHandle>;
+  readTree?(input: ReadTreeInput): Promise<ChatTreeResult>;
+  navigateTree?(input: NavigateTreeInput): Promise<NavigateTreeResult>;
+  forkSession?(input: ForkSessionInput): Promise<ForkSessionResult>;
+  cloneSession?(input: CloneSessionInput): Promise<CloneSessionResult>;
 }

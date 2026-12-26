@@ -3337,3 +3337,249 @@ describe("运行中状态与断开恢复", () => {
     expect(countCalls(fetchMock, historyUrl)).toBe(1);
   });
 });
+
+describe("会话分支界面", () => {
+  const branchTree = {
+    roots: [
+      {
+        entryId: "u1",
+        kind: "user_message",
+        text: "请解释 **加粗**",
+        createdAt: "2026-12-15T09:30:00.000Z",
+        isActive: true,
+        isCurrent: false,
+        children: [
+          {
+            entryId: "a1",
+            kind: "assistant_message",
+            text: "这是 **回答**",
+            createdAt: "2026-12-15T09:30:01.000Z",
+            isActive: true,
+            isCurrent: true,
+            children: [
+              {
+                entryId: "u2",
+                kind: "user_message",
+                text: "另一条分支消息",
+                createdAt: "2026-12-15T09:31:00.000Z",
+                isActive: false,
+                isCurrent: false,
+                children: [],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    activeLeafId: "a1",
+  };
+
+  it("打开分支树、切换过程项、确认切换并刷新历史与输入框", async () => {
+    const treeRequests: string[] = [];
+    let navigateBody: unknown;
+    const fetchMock = mockFetch({
+      ...standardHandlers(),
+      "/api/agents/demo/chat/sessions/s1/tree": (url) => {
+        treeRequests.push(url);
+        return jsonResponse(branchTree);
+      },
+      "/api/agents/demo/chat/sessions/s1/tree/navigate": (_url, init) => {
+        navigateBody = JSON.parse(String(init?.body));
+        return jsonResponse({ editorText: "回到这条用户消息" });
+      },
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+
+    await wrapper.find("[data-branch-tree-toggle]").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-branch-tree]").exists()).toBe(true);
+    expect(treeRequests).toEqual([
+      "/api/agents/demo/chat/sessions/s1/tree",
+    ]);
+    expect(wrapper.findAll("[data-branch-node]")).toHaveLength(3);
+    expect(
+      wrapper.find('[data-branch-node="a1"] .chat-branch-current').exists(),
+    ).toBe(true);
+
+    await wrapper.find("[data-branch-process-toggle]").setValue(true);
+    await flushPromises();
+    expect(treeRequests.at(-1)).toBe(
+      "/api/agents/demo/chat/sessions/s1/tree?process=1",
+    );
+
+    await wrapper.find('[data-branch-node="u1"]').trigger("click");
+    await nextTick();
+    expect(wrapper.find("[data-branch-dialog]").exists()).toBe(true);
+    expect(wrapper.find("[data-branch-summary-option]").exists()).toBe(true);
+    await wrapper.find("[data-branch-confirm]").trigger("click");
+    await flushPromises();
+
+    expect(navigateBody).toEqual({ entryId: "u1", summarize: false });
+    expect(
+      (wrapper.find(".chat-composer textarea").element as HTMLTextAreaElement)
+        .value,
+    ).toBe("回到这条用户消息");
+    expect(treeRequests.at(-1)).toBe(
+      "/api/agents/demo/chat/sessions/s1/tree?process=1",
+    );
+    expect(countCalls(
+      fetchMock,
+      "/api/agents/demo/chat/sessions/s1/messages",
+    )).toBe(2);
+
+    await wrapper.find('[data-branch-node="u1"]').trigger("click");
+    await nextTick();
+    await wrapper.find("[data-branch-summary-checkbox]").setValue(true);
+    await wrapper.find("[data-branch-confirm]").trigger("click");
+    await flushPromises();
+    expect(navigateBody).toEqual({ entryId: "u1", summarize: true });
+  });
+
+  it("从用户消息切出新会话并预填输入框", async () => {
+    let forkBody: unknown;
+    mockFetch({
+      ...standardHandlers(),
+      "/api/agents/demo/chat/sessions/s1/fork": (_url, init) => {
+        forkBody = JSON.parse(String(init?.body));
+        return jsonResponse({
+          editorText: "请解释 **加粗** 和 <img src=x onerror=alert(1)>",
+          session: {
+            id: "forked-session",
+            name: "第一个会话（分支）",
+            nameSource: "custom",
+            createdAt: "2026-12-16T11:00:00.000Z",
+            running: false,
+          },
+        });
+      },
+      "/api/agents/demo/chat/sessions/forked-session/messages": jsonResponse({
+        items: [],
+        running: false,
+      }),
+    });
+    const { wrapper, router } = await mountChat("/agents/demo/chat/s1");
+
+    const forkButton = wrapper.find("[data-fork-message]");
+    expect(forkButton.exists()).toBe(true);
+    expect(forkButton.attributes("data-fork-entry")).toBe("u1");
+    await forkButton.trigger("click");
+    await flushPromises();
+
+    expect(forkBody).toEqual({ entryId: "u1" });
+    expect(router.currentRoute.value.path).toBe(
+      "/agents/demo/chat/forked-session",
+    );
+    expect(
+      (wrapper.find(".chat-composer textarea").element as HTMLTextAreaElement)
+        .value,
+    ).toBe("请解释 **加粗** 和 <img src=x onerror=alert(1)>");
+  });
+
+  it("从会话侧栏复制当前会话为新会话", async () => {
+    let cloneCalls = 0;
+    mockFetch({
+      ...standardHandlers(),
+      "/api/agents/demo/chat/sessions/s1/clone": () => {
+        cloneCalls += 1;
+        return jsonResponse({
+          session: {
+            id: "cloned-session",
+            name: "第一个会话（副本）",
+            nameSource: "custom",
+            createdAt: "2026-12-16T11:05:00.000Z",
+            running: false,
+          },
+        });
+      },
+      "/api/agents/demo/chat/sessions/cloned-session/messages": jsonResponse({
+        items: [],
+        running: false,
+      }),
+    });
+    const { wrapper, router } = await mountChat("/agents/demo/chat/s1");
+
+    const cloneButton = wrapper.find("[data-clone-session]");
+    expect(cloneButton.exists()).toBe(true);
+    await cloneButton.trigger("click");
+    await flushPromises();
+
+    expect(cloneCalls).toBe(1);
+    expect(router.currentRoute.value.path).toBe(
+      "/agents/demo/chat/cloned-session",
+    );
+  });
+
+  it("运行中切换分支前先确认停止当前回复", async () => {
+    const fetchMock = mockFetch({
+      ...standardHandlers(),
+      "/api/agents/demo/chat/sessions/s1/messages": jsonResponse({
+        items: historyItems,
+        running: true,
+      }),
+      "/api/agents/demo/chat/sessions/s1/tree": jsonResponse(branchTree),
+      "/api/agents/demo/chat/sessions/s1/tree/navigate": jsonResponse({}),
+      "/api/agents/demo/chat/sessions/s1/cancel": jsonResponse({
+        cancelled: true,
+      }),
+    });
+    const { wrapper } = await mountChat("/agents/demo/chat/s1");
+    await wrapper.find("[data-branch-tree-toggle]").trigger("click");
+    await flushPromises();
+    await wrapper.find('[data-branch-node="u1"]').trigger("click");
+    await nextTick();
+
+    expect(wrapper.find("[data-branch-running-warning]").exists()).toBe(true);
+    await wrapper.find("[data-branch-confirm]").trigger("click");
+    await flushPromises();
+    expect(
+      countCalls(
+        fetchMock,
+        "/api/agents/demo/chat/sessions/s1/cancel",
+      ),
+    ).toBe(1);
+  });
+});
+
+describe("草稿分叉会话发送", () => {
+  it("发送首条消息时携带父会话与分支名称", async () => {
+    let sentBody: Record<string, unknown> | null = null;
+    const fetchMock = mockFetch({
+      ...standardHandlers(),
+      "/api/agents/demo/chat/sessions/s1/fork": jsonResponse({
+        editorText: "请解释 **加粗**",
+        draft: {
+          sourceSessionId: "s1",
+          sessionName: "第一个会话（分支）",
+        },
+      }),
+      "/api/agents/demo/chat/messages": (_url, init) => {
+        sentBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return jsonResponse(
+          { error: { code: "SEND_FAILED", message: "发送失败。" } },
+          500,
+        );
+      },
+    });
+    const { wrapper, router } = await mountChat("/agents/demo/chat/s1");
+
+    const forkButton = wrapper.find("[data-fork-message]");
+    await forkButton.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/agents/demo/chat");
+    const textarea = wrapper.find(".chat-composer textarea");
+    expect((textarea.element as HTMLTextAreaElement).value).toBe(
+      "请解释 **加粗**",
+    );
+
+    await textarea.setValue("修改后的问题");
+    await textarea.trigger("keydown", { key: "Enter" });
+    await flushPromises();
+
+    expect(sentBody).toEqual({
+      message: "修改后的问题",
+      parentSessionId: "s1",
+      sessionName: "第一个会话（分支）",
+    });
+    expect(countCalls(fetchMock, "/api/agents/demo/chat/messages")).toBe(1);
+  });
+});

@@ -121,3 +121,56 @@ struct ChatHistoryResponse: Decodable, Equatable, Sendable {
         modelAvailable = container.decodeTolerantBool(forKey: .modelAvailable)
     }
 }
+
+enum ChatTreeNodeKind: String, Decodable, Equatable, Sendable {
+    case userMessage = "user_message"
+    case assistantMessage = "assistant_message"
+    case process
+    case branchSummary = "branch_summary"
+    case compaction
+}
+
+struct ChatTreeNode: Decodable, Equatable, Sendable, Identifiable {
+    let entryId: String
+    let kind: ChatTreeNodeKind
+    let text: String
+    let title: String?
+    let createdAt: String?
+    let isActive: Bool
+    let isCurrent: Bool
+    let children: [ChatTreeNode]
+
+    var id: String { entryId }
+}
+
+struct ChatTreeResponse: Decodable, Equatable, Sendable {
+    let roots: [ChatTreeNode]
+    let activeLeafId: String?
+}
+
+struct NavigateChatTreeResponse: Decodable, Equatable, Sendable {
+    let editorText: String?
+}
+
+struct ChatBranchSessionSummary: Decodable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let nameSource: SessionNameSource?
+    let createdAt: String
+    let running: Bool
+}
+
+struct ChatBranchDraft: Decodable, Equatable, Sendable {
+    let sourceSessionId: String
+    let sessionName: String
+}
+
+struct ForkChatSessionResponse: Decodable, Equatable, Sendable {
+    let editorText: String
+    let session: ChatBranchSessionSummary?
+    let draft: ChatBranchDraft?
+}
+
+struct CloneChatSessionResponse: Decodable, Equatable, Sendable {
+    let session: ChatBranchSessionSummary
+}

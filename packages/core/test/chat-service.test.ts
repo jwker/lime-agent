@@ -867,4 +867,69 @@ describe("ChatService", () => {
     });
     await turn.done;
   });
+
+  it("草稿分叉会话发送首条消息时传递父会话路径和分支名称", async () => {
+    const { ctx, workspace } = await setupAgent();
+    const dir = sessionsDir(ctx, "demo");
+    await mkdir(dir, { recursive: true });
+    const sourcePath = join(dir, "source.jsonl");
+    await writeFile(
+      sourcePath,
+      [
+        JSON.stringify({
+          type: "session",
+          version: 3,
+          id: "source",
+          timestamp: "2026-12-20T08:00:00.000Z",
+          cwd: workspace,
+        }),
+        JSON.stringify({
+          type: "message",
+          id: "u1",
+          parentId: null,
+          timestamp: "2026-12-20T08:00:01.000Z",
+          message: { role: "user", content: "原始问题" },
+        }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    const driver = new FakeDriver();
+    const service = new ChatService({ ctx, driver });
+
+    const turn = await service.startTurn({
+      agentId: "demo",
+      message: "修改后的问题",
+      parentSessionId: "source",
+      sessionName: "原会话（分支）",
+    });
+    const input = driver.turns[0]!.input;
+    expect(input.parentSessionPath).toBe(sourcePath);
+    expect(input.sessionName).toBe("原会话（分支）");
+    expect(input.cwd).toBe(workspace);
+    expect(turn.sessionId).not.toBe("source");
+  });
+
+  it("已有会话或直连模型拒绝分支参数", async () => {
+    const { ctx } = await setupAgent();
+    const driver = new FakeDriver();
+    const service = new ChatService({ ctx, driver });
+
+    await expect(
+      service.startTurn({
+        agentId: "demo",
+        sessionId: "agent-demo-1",
+        message: "你好",
+        parentSessionId: "source",
+        sessionName: "原会话（分支）",
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_FORK_REQUEST" });
+    await expect(
+      service.startTurn({
+        agentId: "direct-model",
+        message: "你好",
+        parentSessionId: "source",
+        sessionName: "原会话（分支）",
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_FORK_REQUEST" });
+  });
 });

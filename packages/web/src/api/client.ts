@@ -167,6 +167,8 @@ export interface StreamChatMessageInput {
   sessionId?: string;
   message: string;
   model?: string;
+  parentSessionId?: string;
+  sessionName?: string;
   onEvent: (event: ChatEvent) => void;
   token?: string | null;
   signal?: AbortSignal;
@@ -194,6 +196,12 @@ export async function streamChatMessage(
             ? {}
             : { sessionId: input.sessionId }),
           ...(input.model === undefined ? {} : { model: input.model }),
+          ...(input.parentSessionId === undefined
+            ? {}
+            : { parentSessionId: input.parentSessionId }),
+          ...(input.sessionName === undefined
+            ? {}
+            : { sessionName: input.sessionName }),
           message: input.message,
         }),
         ...(input.signal === undefined ? {} : { signal: input.signal }),

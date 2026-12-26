@@ -35,19 +35,31 @@ import { resolveUserPiDir } from "../runtime/launch-config.js";
 import {
   listSessions,
   newSessionId,
+  parseSessionFile,
   validateSessionId,
 } from "../sessions.js";
-import { findChatSession, loadChatScope } from "./history.js";
+import { branchSessionName } from "./branching.js";
+import {
+  findChatSession,
+  loadChatScope,
+  normalizeSessionName,
+} from "./history.js";
 import {
   sanitizeChatError,
   sanitizeChatErrorMessage,
   type SanitizeChatErrorOptions,
 } from "./sanitize.js";
 import type {
+  BranchSessionInput,
+  ChatBranchSessionSummary,
   ChatDriver,
   ChatEvent,
+  ChatTreeResult,
   ChatTurnHandle,
+  CloneChatSessionResult,
   CreateTurnInput,
+  ForkChatSessionResult,
+  NavigateTreeResult,
   UserMessageItem,
 } from "./types.js";
 
@@ -56,6 +68,8 @@ export interface StartChatTurnInput {
   sessionId?: string;
   message: string;
   model?: string;
+  parentSessionId?: string;
+  sessionName?: string;
 }
 
 export interface DirectModelDefaults {
@@ -154,6 +168,180 @@ export class ChatService {
   async getDirectModelDefaults(): Promise<DirectModelDefaults> {
     const resolved = await this.findDefaultDirectModel();
     return resolved === undefined ? {} : { model: resolved.reference };
+  }
+
+  async getChatTree(
+    agentId: string,
+    sessionId: string,
+    options: { showProcess?: boolean } = {},
+  ): Promise<ChatTreeResult> {
+    const { scope, session } = await this.resolveBranchContext(agentId, sessionId);
+    this.requireBranchDriver();
+    if (this.driver.readTree === undefined) {
+      throw branchUnsupportedError();
+    }
+    return this.driver.readTree({
+      ...this.branchSessionInput(scope, agentId, sessionId, session.path),
+      showProcess: options.showProcess === true,
+    });
+  }
+
+  async navigateChatTree(
+    agentId: string,
+    sessionId: string,
+    input: { entryId: string; summarize?: boolean },
+  ): Promise<NavigateTreeResult> {
+    if (this.isRunning(agentId, sessionId)) {
+      throw new LimeError("当前回复正在运行，请先停止后再切换分支。", {
+        code: "CHAT_SESSION_RUNNING",
+        hint: "停止当前回复后重试。",
+      });
+    }
+    const { scope, session } = await this.resolveBranchContext(agentId, sessionId);
+    this.requireBranchDriver();
+    if (this.driver.navigateTree === undefined) {
+      throw branchUnsupportedError();
+    }
+    return this.driver.navigateTree({
+      ...this.branchSessionInput(scope, agentId, sessionId, session.path),
+      entryId: input.entryId,
+      summarize: input.summarize === true,
+    });
+  }
+
+  async forkChatSession(
+    agentId: string,
+    sessionId: string,
+    entryId: string,
+  ): Promise<ForkChatSessionResult> {
+    const { scope, session } = await this.resolveBranchContext(agentId, sessionId);
+    this.requireBranchDriver();
+    if (this.driver.forkSession === undefined) {
+      throw branchUnsupportedError();
+    }
+    const sessionName = branchSessionName(
+      session.name ?? session.id,
+      "（分支）",
+    );
+    const result = await this.driver.forkSession({
+      sessionPath: session.path,
+      sessionDir: scope.sessionDir,
+      cwd: scope.workspace,
+      entryId,
+      sessionName,
+    });
+    if (result.created === undefined) {
+      return {
+        editorText: result.editorText,
+        draft: {
+          sourceSessionId: sessionId,
+          sessionName,
+        },
+      };
+    }
+    const created = await parseSessionFile(result.created.sessionPath);
+    return {
+      editorText: result.editorText,
+      session: await this.branchSessionSummary(
+        result.created.sessionId,
+        sessionName,
+        created,
+      ),
+    };
+  }
+
+  async cloneChatSession(
+    agentId: string,
+    sessionId: string,
+  ): Promise<CloneChatSessionResult> {
+    const { scope, session } = await this.resolveBranchContext(agentId, sessionId);
+    this.requireBranchDriver();
+    if (this.driver.cloneSession === undefined) {
+      throw branchUnsupportedError();
+    }
+    const sessionName = branchSessionName(
+      session.name ?? session.id,
+      "（副本）",
+    );
+    const result = await this.driver.cloneSession({
+      sessionPath: session.path,
+      sessionDir: scope.sessionDir,
+      cwd: scope.workspace,
+      sessionName,
+    });
+    const created = await parseSessionFile(result.sessionPath);
+    return {
+      session: await this.branchSessionSummary(
+        result.sessionId,
+        sessionName,
+        created,
+      ),
+    };
+  }
+
+  private requireBranchDriver(): void {
+    if (
+      this.driver.readTree === undefined ||
+      this.driver.navigateTree === undefined ||
+      this.driver.forkSession === undefined ||
+      this.driver.cloneSession === undefined
+    ) {
+      throw branchUnsupportedError();
+    }
+  }
+
+  private async resolveBranchContext(
+    agentId: string,
+    sessionId: string,
+  ): Promise<{
+    scope: Awaited<ReturnType<typeof loadChatScope>>;
+    session: Awaited<ReturnType<typeof listSessions>>[number];
+  }> {
+    if (isDirectModelAgentId(agentId)) {
+      throw branchUnsupportedError();
+    }
+    validateSessionId(sessionId);
+    const scope = await loadChatScope(this.ctx, agentId);
+    const sessions = await listSessions(this.ctx, agentId, {
+      cwd: scope.workspace,
+    });
+    return { scope, session: findChatSession(sessions, sessionId) };
+  }
+
+  private branchSessionInput(
+    scope: Awaited<ReturnType<typeof loadChatScope>>,
+    agentId: string,
+    sessionId: string,
+    sessionPath: string,
+  ): BranchSessionInput {
+    return {
+      ctx: this.ctx,
+      agentId,
+      sessionId,
+      sessionPath,
+      sessionDir: scope.sessionDir,
+      cwd: scope.workspace,
+      config: scope.config,
+      runContext: scope.runContext,
+      ...(this.env === undefined ? {} : { env: this.env }),
+      ...(this.userConfigDir === undefined
+        ? {}
+        : { userConfigDir: this.userConfigDir }),
+    };
+  }
+
+  private async branchSessionSummary(
+    sessionId: string,
+    name: string,
+    parsed: Awaited<ReturnType<typeof parseSessionFile>>,
+  ): Promise<ChatBranchSessionSummary> {
+    return {
+      id: parsed?.id ?? sessionId,
+      name: parsed?.name ?? name,
+      nameSource: parsed?.nameSource ?? "custom",
+      createdAt: parsed?.createdAt ?? this.now().toISOString(),
+      running: false,
+    };
   }
 
   async getDirectSessionModelState(
@@ -262,8 +450,39 @@ export class ChatService {
     }
 
     if (isDirectModelAgentId(input.agentId)) {
+      if (
+        input.parentSessionId !== undefined ||
+        input.sessionName !== undefined
+      ) {
+        throw new LimeError("直连模型会话不支持分支参数。", {
+          code: "INVALID_FORK_REQUEST",
+          hint: "仅普通 Agent 会话支持切出新会话。",
+        });
+      }
       return this.startDirectTurn(input);
     }
+
+    const hasParentSession = input.parentSessionId !== undefined;
+    const hasSessionName = input.sessionName !== undefined;
+    if (hasParentSession !== hasSessionName) {
+      throw new LimeError("分支新会话参数不完整。", {
+        code: "INVALID_FORK_REQUEST",
+        hint: "parentSessionId 与 sessionName 需要同时提供。",
+      });
+    }
+    if (sessionId !== undefined && hasParentSession) {
+      throw new LimeError("已有会话不能指定父会话或新会话名称。", {
+        code: "INVALID_FORK_REQUEST",
+        hint: "仅创建新会话时可以携带分支来源信息。",
+      });
+    }
+    if (input.parentSessionId !== undefined) {
+      validateSessionId(input.parentSessionId);
+    }
+    const requestedSessionName =
+      input.sessionName === undefined
+        ? undefined
+        : normalizeSessionName(input.sessionName);
 
     let key: string | undefined;
     let released = false;
@@ -321,6 +540,7 @@ export class ChatService {
         ],
       };
       let sessionPath: string | undefined;
+      let parentSessionPath: string | undefined;
 
       const sessions = await listSessions(this.ctx, input.agentId, {
         cwd: workspace,
@@ -329,6 +549,12 @@ export class ChatService {
       if (sessionId !== undefined) {
         sessionPath = findChatSession(sessions, sessionId).path;
       } else {
+        if (input.parentSessionId !== undefined) {
+          parentSessionPath = findChatSession(
+            sessions,
+            input.parentSessionId,
+          ).path;
+        }
         const existingIds = new Set(sessions.map((entry) => entry.id));
         for (const id of this.reservedIdsByAgent.get(input.agentId) ?? []) {
           existingIds.add(id);
@@ -388,6 +614,10 @@ export class ChatService {
         agentId: input.agentId,
         sessionId: currentSessionId,
         ...(sessionPath === undefined ? {} : { sessionPath }),
+        ...(parentSessionPath === undefined ? {} : { parentSessionPath }),
+        ...(requestedSessionName === undefined
+          ? {}
+          : { sessionName: requestedSessionName }),
         sessionDir,
         cwd: workspace,
         message,
@@ -914,5 +1144,12 @@ function sessionBusyError(): LimeError {
   return new LimeError("当前会话已有运行中的回合。", {
     code: "SESSION_BUSY",
     hint: "等待当前回合结束或先停止当前回合。",
+  });
+}
+
+function branchUnsupportedError(): LimeError {
+  return new LimeError("当前会话不支持分支操作。", {
+    code: "CHAT_BRANCH_UNSUPPORTED",
+    hint: "只有普通 Agent 会话支持分支树、切出新会话和复制会话。",
   });
 }

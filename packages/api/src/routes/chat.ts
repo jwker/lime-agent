@@ -106,6 +106,48 @@ export function registerChatRoutes(
     return c.json(payload);
   });
 
+  app.get("/api/agents/:id/chat/sessions/:sessionId/tree", async (c) => {
+    const result = await service.getChatTree(
+      c.req.param("id"),
+      c.req.param("sessionId"),
+      { showProcess: c.req.query("process") === "1" },
+    );
+    return c.json(result);
+  });
+
+  app.post(
+    "/api/agents/:id/chat/sessions/:sessionId/tree/navigate",
+    async (c) => {
+      const body = await readJsonBody(c);
+      const input = parseTreeNavigateBody(body);
+      const result = await service.navigateChatTree(
+        c.req.param("id"),
+        c.req.param("sessionId"),
+        input,
+      );
+      return c.json(result);
+    },
+  );
+
+  app.post("/api/agents/:id/chat/sessions/:sessionId/fork", async (c) => {
+    const body = await readJsonBody(c);
+    const entryId = parseEntryIdBody(body);
+    const result = await service.forkChatSession(
+      c.req.param("id"),
+      c.req.param("sessionId"),
+      entryId,
+    );
+    return c.json(result);
+  });
+
+  app.post("/api/agents/:id/chat/sessions/:sessionId/clone", async (c) => {
+    const result = await service.cloneChatSession(
+      c.req.param("id"),
+      c.req.param("sessionId"),
+    );
+    return c.json(result);
+  });
+
   app.patch("/api/agents/:id/chat/sessions/:sessionId", async (c) => {
     const body = await readJsonBody(c);
     const name = parseRenameSessionBody(body);
@@ -141,6 +183,12 @@ export function registerChatRoutes(
         ? {}
         : { sessionId: input.sessionId }),
       ...(input.model === undefined ? {} : { model: input.model }),
+      ...(input.parentSessionId === undefined
+        ? {}
+        : { parentSessionId: input.parentSessionId }),
+      ...(input.sessionName === undefined
+        ? {}
+        : { sessionName: input.sessionName }),
       message: input.message,
     });
     const stream = createEventStream(turn, c.req.raw.signal);
@@ -159,22 +207,29 @@ interface SendMessageBody {
   sessionId?: string;
   message: string;
   model?: string;
+  parentSessionId?: string;
+  sessionName?: string;
 }
 
 const RENAME_BODY_HINT = "请求体应为 {\"name\": string | null}。";
 const UPDATE_MODEL_HINT = "请求体应为 {\"model\": string}。";
+const TREE_NAVIGATE_HINT =
+  '请求体应为 {"entryId": string, "summarize"?: boolean}。';
+const ENTRY_ID_HINT = '请求体应为 {"entryId": string}。';
 
 function parseSendMessageBody(
   body: Record<string, unknown>,
   allowModel: boolean,
 ): SendMessageBody {
   const hint = allowModel
-    ? '请求体应为 {"message": string, "sessionId"?: string, "model"?: string}。'
-    : '请求体应为 {"sessionId"?: string, "message": string}。';
+    ? '请求体应为 {"message": string, "sessionId"?: string, "model"?: string, "parentSessionId"?: string, "sessionName"?: string}。'
+    : '请求体应为 {"sessionId"?: string, "message": string, "parentSessionId"?: string, "sessionName"?: string}。';
   for (const key of Object.keys(body)) {
     const allowed =
       key === "sessionId" ||
       key === "message" ||
+      key === "parentSessionId" ||
+      key === "sessionName" ||
       (allowModel && key === "model");
     if (!allowed) {
       throw invalidRequestBody(`请求体包含未知字段：${key}。`, hint);
@@ -189,13 +244,60 @@ function parseSendMessageBody(
   if (body.model !== undefined && typeof body.model !== "string") {
     throw invalidRequestBody("model 必须是字符串。", hint);
   }
+  if (
+    body.parentSessionId !== undefined &&
+    typeof body.parentSessionId !== "string"
+  ) {
+    throw invalidRequestBody("parentSessionId 必须是字符串。", hint);
+  }
+  if (body.sessionName !== undefined && typeof body.sessionName !== "string") {
+    throw invalidRequestBody("sessionName 必须是字符串。", hint);
+  }
   return {
     ...(body.sessionId === undefined
       ? {}
       : { sessionId: body.sessionId as string }),
     ...(body.model === undefined ? {} : { model: body.model as string }),
+    ...(body.parentSessionId === undefined
+      ? {}
+      : { parentSessionId: body.parentSessionId as string }),
+    ...(body.sessionName === undefined
+      ? {}
+      : { sessionName: body.sessionName as string }),
     message: body.message,
   };
+}
+
+function parseTreeNavigateBody(
+  body: Record<string, unknown>,
+): { entryId: string; summarize?: boolean } {
+  for (const key of Object.keys(body)) {
+    if (key !== "entryId" && key !== "summarize") {
+      throw invalidRequestBody(`请求体包含未知字段：${key}。`, TREE_NAVIGATE_HINT);
+    }
+  }
+  if (typeof body.entryId !== "string" || body.entryId.length === 0) {
+    throw invalidRequestBody("entryId 必须是非空字符串。", TREE_NAVIGATE_HINT);
+  }
+  if (body.summarize !== undefined && typeof body.summarize !== "boolean") {
+    throw invalidRequestBody("summarize 必须是布尔值。", TREE_NAVIGATE_HINT);
+  }
+  return {
+    entryId: body.entryId,
+    ...(body.summarize === undefined ? {} : { summarize: body.summarize }),
+  };
+}
+
+function parseEntryIdBody(body: Record<string, unknown>): string {
+  for (const key of Object.keys(body)) {
+    if (key !== "entryId") {
+      throw invalidRequestBody(`请求体包含未知字段：${key}。`, ENTRY_ID_HINT);
+    }
+  }
+  if (typeof body.entryId !== "string" || body.entryId.length === 0) {
+    throw invalidRequestBody("entryId 必须是非空字符串。", ENTRY_ID_HINT);
+  }
+  return body.entryId;
 }
 
 function parseUpdateModelBody(body: Record<string, unknown>): string {

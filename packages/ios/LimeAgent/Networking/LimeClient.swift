@@ -346,11 +346,92 @@ struct LimeClient: Sendable {
         }
     }
 
+    func fetchChatTree(
+        agentId: String,
+        sessionId: String,
+        showProcess: Bool
+    ) async throws -> ChatTreeResponse {
+        let data = try await getData(
+            path: "api/agents/\(agentId)/chat/sessions/\(sessionId)/tree",
+            queryItems: showProcess
+                ? [URLQueryItem(name: "process", value: "1")]
+                : []
+        )
+        do {
+            return try JSONDecoder().decode(ChatTreeResponse.self, from: data)
+        } catch {
+            throw LimeError.invalidResponse
+        }
+    }
+
+    func navigateChatTree(
+        agentId: String,
+        sessionId: String,
+        entryId: String,
+        summarize: Bool
+    ) async throws -> NavigateChatTreeResponse {
+        let body: Data
+        do {
+            body = try JSONEncoder().encode(
+                NavigateChatTreeNodeBody(entryId: entryId, summarize: summarize)
+            )
+        } catch {
+            throw LimeError.invalidResponse
+        }
+        let data = try await postData(
+            path: "api/agents/\(agentId)/chat/sessions/\(sessionId)/tree/navigate",
+            body: body
+        )
+        do {
+            return try JSONDecoder().decode(NavigateChatTreeResponse.self, from: data)
+        } catch {
+            throw LimeError.invalidResponse
+        }
+    }
+
+    func forkChatSession(
+        agentId: String,
+        sessionId: String,
+        entryId: String
+    ) async throws -> ForkChatSessionResponse {
+        let body: Data
+        do {
+            body = try JSONEncoder().encode(ForkChatSessionBody(entryId: entryId))
+        } catch {
+            throw LimeError.invalidResponse
+        }
+        let data = try await postData(
+            path: "api/agents/\(agentId)/chat/sessions/\(sessionId)/fork",
+            body: body
+        )
+        do {
+            return try JSONDecoder().decode(ForkChatSessionResponse.self, from: data)
+        } catch {
+            throw LimeError.invalidResponse
+        }
+    }
+
+    func cloneChatSession(
+        agentId: String,
+        sessionId: String
+    ) async throws -> CloneChatSessionResponse {
+        let data = try await postData(
+            path: "api/agents/\(agentId)/chat/sessions/\(sessionId)/clone"
+        )
+        do {
+            return try JSONDecoder().decode(CloneChatSessionResponse.self, from: data)
+        } catch {
+            throw LimeError.invalidResponse
+        }
+    }
+
     func streamChatMessage(
         agentId: String,
         sessionId: String?,
         message: String,
         model: String? = nil,
+        parentSessionId: String? = nil,
+        sessionName: String? = nil,
         onEvent: @escaping @MainActor @Sendable (ChatEvent) -> Bool
     ) async throws -> Bool {
         var request = URLRequest(url: makeURL(path: "api/agents/\(agentId)/chat/messages"))
@@ -359,7 +440,13 @@ struct LimeClient: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         do {
             request.httpBody = try JSONEncoder().encode(
-                SendChatMessageBody(sessionId: sessionId, message: message, model: model)
+                SendChatMessageBody(
+                    sessionId: sessionId,
+                    message: message,
+                    model: model,
+                    parentSessionId: parentSessionId,
+                    sessionName: sessionName
+                )
             )
         } catch {
             throw LimeError.invalidResponse
@@ -753,6 +840,17 @@ private struct SendChatMessageBody: Encodable {
     let sessionId: String?
     let message: String
     let model: String?
+    let parentSessionId: String?
+    let sessionName: String?
+}
+
+private struct NavigateChatTreeNodeBody: Encodable {
+    let entryId: String
+    let summarize: Bool
+}
+
+private struct ForkChatSessionBody: Encodable {
+    let entryId: String
 }
 
 private struct UpdateDirectModelBody: Encodable {

@@ -108,7 +108,7 @@ final class HomeModel {
     }
 
     func showAgentDetail(agentId: String, agentName: String) {
-        if case .chat(let currentAgentId, _, _, let isDirectModel, _) = sessionsPath.last,
+        if case .chat(let currentAgentId, _, _, let isDirectModel, _, _, _) = sessionsPath.last,
            currentAgentId == agentId,
            isDirectModel {
             return
@@ -183,7 +183,7 @@ final class HomeModel {
     }
 
     func openSessionFiles(agentId: String, agentName: String) {
-        if case .chat(let currentAgentId, _, _, let isDirectModel, _) = sessionsPath.last,
+        if case .chat(let currentAgentId, _, _, let isDirectModel, _, _, _) = sessionsPath.last,
            currentAgentId == agentId,
            isDirectModel {
             return

@@ -11,6 +11,7 @@ export * from "./logs.js";
 export * from "./model-defaults.js";
 export * from "./paths.js";
 export * from "./run-context.js";
+export * from "./chat/branching.js";
 export * from "./chat/history.js";
 export * from "./chat/pi-sdk-events.js";
 export * from "./chat/pi-sdk.js";

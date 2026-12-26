@@ -1,16 +1,20 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 
 const props = withDefaults(
   defineProps<{
     disabled?: boolean;
     running?: boolean;
     stopping?: boolean;
+    prefillText?: string;
+    prefillToken?: number;
   }>(),
   {
     disabled: false,
     running: false,
     stopping: false,
+    prefillText: "",
+    prefillToken: 0,
   },
 );
 
@@ -22,6 +26,15 @@ const emit = defineEmits<{
 const text = ref("");
 const composing = ref(false);
 const textarea = ref<HTMLTextAreaElement | null>(null);
+
+watch(
+  () => props.prefillToken,
+  (token) => {
+    if (token > 0) {
+      text.value = props.prefillText;
+    }
+  },
+);
 
 const canSend = computed(
   () => !props.disabled && text.value.trim().length > 0,
