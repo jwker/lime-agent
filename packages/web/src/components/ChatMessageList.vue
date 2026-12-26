@@ -83,7 +83,14 @@ function errorTitle(item: Extract<DisplayItem, { type: "error" }>): string {
 
 const scroller = ref<HTMLElement | null>(null);
 
+const FOLLOW_RESUME_THRESHOLD_PX = 32;
+
 let lastScrollTop = 0;
+let isFollowingBottom = true;
+
+function distanceToBottom(element: HTMLElement): number {
+  return element.scrollHeight - element.scrollTop - element.clientHeight;
+}
 
 watch(
   () => [
@@ -100,6 +107,7 @@ watch(
     const element = scroller.value;
     if (element === null) return;
     if (previous === undefined) {
+      isFollowingBottom = true;
       await nextTick();
       element.scrollTop = element.scrollHeight;
       lastScrollTop = element.scrollTop;
@@ -134,6 +142,13 @@ watch(
     ) {
       return;
     }
+    const addedUserMessage =
+      length > previousLength &&
+      lastItem?.type === "user_message" &&
+      lastItem.id !== previousLastItem?.id;
+    if (addedUserMessage) {
+      isFollowingBottom = true;
+    }
     const chromeChanged =
       hasEarlier !== previousHasEarlier ||
       loadingEarlier !== previousLoadingEarlier ||
@@ -151,9 +166,14 @@ watch(
       lastScrollTop = element.scrollTop;
       return;
     }
+    const resetFollowing =
+      previousStatus !== "ready" || previousLength === 0;
+    if (resetFollowing) {
+      isFollowingBottom = true;
+    }
+    if (!isFollowingBottom) return;
     if (
-      previousStatus !== "ready" ||
-      previousLength === 0 ||
+      resetFollowing ||
       length !== previousLength ||
       lastItem !== previousLastItem
     ) {
@@ -169,11 +189,18 @@ function handleScroll(): void {
   const element = scroller.value;
   if (element === null) return;
   const position = element.scrollTop;
-  if (position >= lastScrollTop) {
-    lastScrollTop = position;
-    return;
-  }
+  const movedUp = position < lastScrollTop;
+  const movedDown = position > lastScrollTop;
   lastScrollTop = position;
+  if (movedUp) {
+    isFollowingBottom = false;
+  } else if (
+    movedDown &&
+    distanceToBottom(element) <= FOLLOW_RESUME_THRESHOLD_PX
+  ) {
+    isFollowingBottom = true;
+  }
+  if (!movedUp) return;
   if (!props.hasEarlier || props.loadingEarlier || props.earlierError !== null) {
     return;
   }

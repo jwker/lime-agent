@@ -39,6 +39,49 @@ struct DesignAdaptationTests {
         ))
     }
 
+    @Test func chatPausesOnAnyUpwardUserScrollAndResumesOnlyNearBottom() {
+        #expect(ChatAutoFollowPolicy.shouldPauseForUserScroll(
+            previousOffsetY: 500,
+            currentOffsetY: 499,
+            isUserScrolling: true
+        ))
+        #expect(!ChatAutoFollowPolicy.shouldPauseForUserScroll(
+            previousOffsetY: 500,
+            currentOffsetY: 499,
+            isUserScrolling: false
+        ))
+        #expect(!ChatAutoFollowPolicy.shouldPauseForUserScroll(
+            previousOffsetY: 500,
+            currentOffsetY: 520,
+            isUserScrolling: true
+        ))
+
+        #expect(ChatAutoFollowPolicy.shouldResumeForUserScroll(
+            previousOffsetY: 400,
+            currentOffsetY: 450,
+            isUserScrolling: true,
+            distanceToBottom: ChatAutoFollowPolicy.resumeThreshold
+        ))
+        #expect(!ChatAutoFollowPolicy.shouldResumeForUserScroll(
+            previousOffsetY: 400,
+            currentOffsetY: 450,
+            isUserScrolling: true,
+            distanceToBottom: ChatAutoFollowPolicy.resumeThreshold + 1
+        ))
+        #expect(!ChatAutoFollowPolicy.shouldResumeForUserScroll(
+            previousOffsetY: 450,
+            currentOffsetY: 440,
+            isUserScrolling: true,
+            distanceToBottom: 10
+        ))
+        #expect(!ChatAutoFollowPolicy.shouldResumeForUserScroll(
+            previousOffsetY: 400,
+            currentOffsetY: 450,
+            isUserScrolling: false,
+            distanceToBottom: 10
+        ))
+    }
+
     @Test func backgroundPresetsKeepGradientsAndAddSolids() {
         #expect(LimeBackground.gradientPresets.first?.id == LimeBackground.defaultKey)
         #expect(LimeBackground.gradientPresets.count == 19)

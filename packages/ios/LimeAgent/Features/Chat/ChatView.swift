@@ -273,16 +273,28 @@ struct ChatView: View {
                 .padding(.horizontal, 24)
             }
             .scrollDismissesKeyboard(.interactively)
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                let visibleBottom = geometry.contentOffset.y
-                    + geometry.containerSize.height
-                    - geometry.contentInsets.bottom
-                return geometry.contentSize.height - visibleBottom <= 120
-            } action: { _, nearBottom in
-                if nearBottom {
-                    isFollowingBottom = true
-                } else if isUserScrolling {
+            .onScrollGeometryChange(for: ChatScrollMetrics.self) { geometry in
+                ChatScrollMetrics(
+                    offsetY: geometry.contentOffset.y,
+                    distanceToBottom: geometry.contentSize.height
+                        - geometry.contentOffset.y
+                        - geometry.containerSize.height
+                        + geometry.contentInsets.bottom
+                )
+            } action: { oldMetrics, newMetrics in
+                if ChatAutoFollowPolicy.shouldPauseForUserScroll(
+                    previousOffsetY: oldMetrics.offsetY,
+                    currentOffsetY: newMetrics.offsetY,
+                    isUserScrolling: isUserScrolling
+                ) {
                     isFollowingBottom = false
+                } else if ChatAutoFollowPolicy.shouldResumeForUserScroll(
+                    previousOffsetY: oldMetrics.offsetY,
+                    currentOffsetY: newMetrics.offsetY,
+                    isUserScrolling: isUserScrolling,
+                    distanceToBottom: newMetrics.distanceToBottom
+                ) {
+                    isFollowingBottom = true
                 }
             }
             .onScrollGeometryChange(for: CGSize.self) { geometry in
@@ -291,7 +303,7 @@ struct ChatView: View {
                     height: geometry.containerSize.height
                 )
             } action: { _, _ in
-                guard isFollowingBottom, !isProcessToggleLayoutChange else { return }
+                guard isFollowingBottom, !isUserScrolling, !isProcessToggleLayoutChange else { return }
                 scrollToBottom(proxy)
             }
             .onScrollPhaseChange { _, phase in
@@ -381,8 +393,9 @@ struct ChatView: View {
 
     private func scrollToBottom(_ proxy: ScrollViewProxy) {
         Task { @MainActor in
-            hasScrolledToBottom = true
             await Task.yield()
+            guard isFollowingBottom, !isUserScrolling else { return }
+            hasScrolledToBottom = true
             proxy.scrollTo(ScrollTarget.bottom, anchor: .bottom)
         }
     }
@@ -444,6 +457,8 @@ struct ChatView: View {
 }
 
 enum ChatAutoFollowPolicy {
+    static let resumeThreshold: CGFloat = 32
+
     static func shouldFollow(
         hasScrolledToBottom: Bool,
         isNearBottom: Bool,
@@ -453,6 +468,30 @@ enum ChatAutoFollowPolicy {
         guard !hasPendingAnchor, hasNewItems else { return false }
         return !hasScrolledToBottom || isNearBottom
     }
+
+    static func shouldPauseForUserScroll(
+        previousOffsetY: CGFloat,
+        currentOffsetY: CGFloat,
+        isUserScrolling: Bool
+    ) -> Bool {
+        isUserScrolling && currentOffsetY < previousOffsetY
+    }
+
+    static func shouldResumeForUserScroll(
+        previousOffsetY: CGFloat,
+        currentOffsetY: CGFloat,
+        isUserScrolling: Bool,
+        distanceToBottom: CGFloat
+    ) -> Bool {
+        isUserScrolling
+            && currentOffsetY > previousOffsetY
+            && distanceToBottom <= resumeThreshold
+    }
+}
+
+private struct ChatScrollMetrics: Equatable {
+    let offsetY: CGFloat
+    let distanceToBottom: CGFloat
 }
 
 private enum ScrollTarget: Hashable {
