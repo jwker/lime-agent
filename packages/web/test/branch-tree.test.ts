@@ -80,11 +80,11 @@ describe("ChatBranchTree", () => {
       "u3",
       "a3",
     ]);
-    expect(rows.map((row) => row.attributes("data-branch-level"))).toEqual([
+    expect(rows.map((row) => row.attributes("data-branch-lane"))).toEqual([
       "0",
       "0",
-      "1",
-      "1",
+      "0",
+      "0",
       "1",
       "1",
     ]);

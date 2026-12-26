@@ -57,95 +57,80 @@ struct ChatBranchTreeLayoutTests {
         ]
     }
 
-    @Test func compactLayoutKeepsSingleChainsAtSameDepth() {
-        let rows = ChatBranchTreeLayout.rows(roots: branchingRoots(), collapsed: [])
-        #expect(rows.map(\.entryId) == ["u1", "a1", "u2", "a2a", "u3", "a3"])
-        #expect(rows.map(\.depth) == [0, 0, 1, 1, 1, 1])
-        #expect(rows.first(where: { $0.entryId == "u1" })?.isBranchHead == false)
-        #expect(rows.first(where: { $0.entryId == "u2" })?.isBranchHead == true)
-        #expect(rows.first(where: { $0.entryId == "u3" })?.isBranchHead == true)
+    @Test func firstChildContinuesLaneAndSideBranchesGetNewLanes() {
+        let graph = ChatBranchTreeLayout.graph(roots: branchingRoots(), collapsed: [])
+        #expect(graph.rows.map(\.entryId) == ["u1", "a1", "u2", "a2a", "u3", "a3"])
+        #expect(graph.rows.map(\.lane) == [0, 0, 0, 0, 1, 1])
+        #expect(graph.maxLane == 1)
+        #expect(graph.rows.map(\.isBranchHead) == [false, false, true, false, true, false])
+        #expect(graph.edges == [
+            ChatBranchTreeEdge(id: "u1->a1", fromRowId: "u1", toRowId: "a1", fromLane: 0, toLane: 0, active: true),
+            ChatBranchTreeEdge(id: "a1->u2", fromRowId: "a1", toRowId: "u2", fromLane: 0, toLane: 0, active: false),
+            ChatBranchTreeEdge(id: "a1->u3", fromRowId: "a1", toRowId: "u3", fromLane: 0, toLane: 1, active: true),
+            ChatBranchTreeEdge(id: "u2->a2a", fromRowId: "u2", toRowId: "a2a", fromLane: 0, toLane: 0, active: false),
+            ChatBranchTreeEdge(id: "u3->a3", fromRowId: "u3", toRowId: "a3", fromLane: 1, toLane: 1, active: true),
+        ])
     }
 
-    @Test func linesAndElbowsReflectActivePath() {
-        let rows = ChatBranchTreeLayout.rows(roots: branchingRoots(), collapsed: [])
-        let byId = Dictionary(uniqueKeysWithValues: rows.map { ($0.entryId, $0) })
-
-        #expect(byId["u1"]?.topLines == [])
-        #expect(byId["u1"]?.bottomLines == [
-            ChatBranchTreeLine(column: 0, active: true),
+    @Test func nestedBranchAvoidsOccupiedSiblingLanes() {
+        let roots = [
+            user("r", "根", isActive: true, children: [
+                assistant("a", "回答", isActive: true, children: [
+                    user("main", "主干", isActive: true, children: [
+                        assistant("main-a", "主干回答", isActive: true, children: [
+                            user("main-next", "主干继续", isActive: true, isCurrent: true),
+                            user("side-inner", "内层分支", children: [
+                                assistant("inner-child", "内层回答"),
+                            ]),
+                        ]),
+                    ]),
+                    user("side-outer", "外层分支", children: [
+                        assistant("side-child", "外层回答"),
+                    ]),
+                ]),
+            ]),
+        ]
+        let graph = ChatBranchTreeLayout.graph(roots: roots, collapsed: [])
+        #expect(graph.rows.map(\.entryId) == [
+            "r", "a", "main", "main-a", "main-next",
+            "side-inner", "inner-child", "side-outer", "side-child",
         ])
-        #expect(byId["a1"]?.topLines == [
-            ChatBranchTreeLine(column: 0, active: true),
-        ])
-        #expect(byId["a1"]?.bottomLines == [
-            ChatBranchTreeLine(column: 0, active: false),
-        ])
-
-        let u2 = try! #require(byId["u2"])
-        #expect(u2.elbow == ChatBranchTreeElbow(fromColumn: 0, toColumn: 1, active: false))
-        #expect(u2.topLines.contains(ChatBranchTreeLine(column: 0, active: false)))
-        #expect(u2.bottomLines.contains(ChatBranchTreeLine(column: 0, active: true)))
-        #expect(u2.bottomLines.contains(ChatBranchTreeLine(column: 1, active: false)))
-
-        let a2a = try! #require(byId["a2a"])
-        #expect(a2a.topLines == [
-            ChatBranchTreeLine(column: 0, active: true),
-            ChatBranchTreeLine(column: 1, active: false),
-        ])
-        #expect(a2a.bottomLines == [
-            ChatBranchTreeLine(column: 0, active: true),
-        ])
-
-        let u3 = try! #require(byId["u3"])
-        #expect(u3.elbow == ChatBranchTreeElbow(fromColumn: 0, toColumn: 1, active: true))
-        #expect(u3.topLines == [ChatBranchTreeLine(column: 0, active: true)])
-        #expect(u3.bottomLines == [ChatBranchTreeLine(column: 1, active: true)])
-
-        let a3 = try! #require(byId["a3"])
-        #expect(a3.topLines == [ChatBranchTreeLine(column: 1, active: true)])
-        #expect(a3.bottomLines == [])
+        #expect(graph.rows.map(\.lane) == [0, 0, 0, 0, 0, 2, 2, 1, 1])
+        #expect(graph.maxLane == 2)
+        let edge = graph.edges.first(where: { $0.toRowId == "side-inner" })
+        #expect(edge?.fromLane == 0)
+        #expect(edge?.toLane == 2)
+        #expect(edge?.active == false)
     }
 
     @Test func collapsingBranchHidesDescendantsAndCountsHiddenNodes() {
         let roots = branchingRoots()
         #expect(ChatBranchTreeLayout.collapsibleEntryIds(roots: roots) == ["u2", "u3"])
 
-        let rows = ChatBranchTreeLayout.rows(roots: roots, collapsed: ["u2"])
-        #expect(rows.map(\.entryId) == ["u1", "a1", "u2", "u3", "a3"])
-        let u2 = try! #require(rows.first(where: { $0.entryId == "u2" }))
+        let graph = ChatBranchTreeLayout.graph(roots: roots, collapsed: ["u2"])
+        #expect(graph.rows.map(\.entryId) == ["u1", "a1", "u2", "u3", "a3"])
+        let u2 = try! #require(graph.rows.first(where: { $0.entryId == "u2" }))
         #expect(u2.isCollapsed)
         #expect(u2.hiddenCount == 1)
-        #expect(u2.bottomLines == [ChatBranchTreeLine(column: 0, active: true)])
-        #expect(!u2.bottomLines.contains(ChatBranchTreeLine(column: 1, active: false)))
+        #expect(graph.edges.contains(where: { $0.toRowId == "a2a" }) == false)
         #expect(
             ChatBranchTreeLayout.pruneCollapsed(
                 roots,
                 collapsed: ["u1", "u2", "missing"]
             ) == ["u2"]
         )
-        #expect(
-            ChatBranchTreeLayout.splitText(node: u2.node).title == "第二个问题"
-        )
     }
 
-    @Test func multipleRootsDrawRootBranches() {
+    @Test func multipleRootsGetIndependentLanes() {
         let roots = [
             user("r1", "第一根", children: [assistant("c1", "回答一")]),
             user("r2", "第二根", isActive: true, isCurrent: true),
         ]
-        let rows = ChatBranchTreeLayout.rows(roots: roots, collapsed: [])
-        #expect(ChatBranchTreeLayout.collapsibleEntryIds(roots: roots) == ["r1"])
-        let r1 = try! #require(rows.first(where: { $0.entryId == "r1" }))
-        #expect(r1.depth == 0)
-        #expect(r1.isBranchHead)
-        #expect(r1.elbow == ChatBranchTreeElbow(fromColumn: -1, toColumn: 0, active: false))
-        #expect(r1.topLines.contains(ChatBranchTreeLine(column: -1, active: false)))
-        #expect(r1.bottomLines.contains(ChatBranchTreeLine(column: -1, active: true)))
-        let c1 = try! #require(rows.first(where: { $0.entryId == "c1" }))
-        #expect(c1.topLines == [
-            ChatBranchTreeLine(column: -1, active: true),
-            ChatBranchTreeLine(column: 0, active: false),
-        ])
+        let graph = ChatBranchTreeLayout.graph(roots: roots, collapsed: [])
+        #expect(graph.rows.map(\.entryId) == ["r1", "c1", "r2"])
+        #expect(graph.rows.map(\.lane) == [0, 0, 1])
+        #expect(graph.maxLane == 1)
+        #expect(graph.edges.map(\.id) == ["r1->c1"])
     }
 
     @Test func splitsNodeTextIntoTitleAndPreview() {

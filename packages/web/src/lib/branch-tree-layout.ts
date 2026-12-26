@@ -1,13 +1,11 @@
 import type { ChatTreeNode } from "../api/chat-types.js";
 
-export interface BranchTreeLineSegment {
-  column: number;
-  active: boolean;
-}
-
-export interface BranchTreeElbow {
-  fromColumn: number;
-  toColumn: number;
+export interface BranchTreeEdge {
+  id: string;
+  fromRowId: string;
+  toRowId: string;
+  fromLane: number;
+  toLane: number;
   active: boolean;
 }
 
@@ -15,28 +13,22 @@ export interface BranchTreeDisplayRow {
   id: string;
   entryId: string;
   node: ChatTreeNode;
-  depth: number;
+  lane: number;
   isBranchHead: boolean;
   isCollapsed: boolean;
   hiddenCount: number;
-  topLines: BranchTreeLineSegment[];
-  bottomLines: BranchTreeLineSegment[];
-  elbow?: BranchTreeElbow;
+}
+
+export interface BranchTreeGraph {
+  rows: BranchTreeDisplayRow[];
+  edges: BranchTreeEdge[];
+  maxLane: number;
 }
 
 export interface BranchTreeTextContent {
   title: string;
   preview: string | null;
 }
-
-type ParentLink =
-  | { kind: "root" }
-  | { kind: "chain" }
-  | {
-      kind: "branch";
-      parentDepth: number;
-      nextSiblingActive?: boolean;
-    };
 
 export function collectCollapsibleEntryIds(
   roots: readonly ChatTreeNode[],
@@ -78,112 +70,93 @@ export function countDescendants(node: ChatTreeNode): number {
   return count;
 }
 
-export function buildBranchTreeRows(
+export function buildBranchTreeGraph(
   roots: readonly ChatTreeNode[],
   collapsed: ReadonlySet<string>,
-): BranchTreeDisplayRow[] {
+): BranchTreeGraph {
   const collapsible = collectCollapsibleEntryIds(roots);
   const rows: BranchTreeDisplayRow[] = [];
+  const edges: BranchTreeEdge[] = [];
+  const occupied = new Set<number>();
+  let maxLane = 0;
 
-  const visitNode = (
-    node: ChatTreeNode,
-    depth: number,
-    link: ParentLink,
-    inheritedFullLines: readonly BranchTreeLineSegment[],
-  ): void => {
+  const noteLane = (lane: number): void => {
+    if (lane > maxLane) maxLane = lane;
+  };
+
+  const allocateLane = (parentLane: number): number => {
+    let lane = parentLane + 1;
+    while (occupied.has(lane)) lane += 1;
+    occupied.add(lane);
+    noteLane(lane);
+    return lane;
+  };
+
+  const visit = (node: ChatTreeNode, lane: number): void => {
+    noteLane(lane);
     const isBranchHead = collapsible.has(node.entryId);
     const isCollapsed = isBranchHead && collapsed.has(node.entryId);
-    const topLines = inheritedFullLines.map((line) => ({ ...line }));
-    const bottomLines = inheritedFullLines.map((line) => ({ ...line }));
-    let elbow: BranchTreeElbow | undefined;
-
-    if (link.kind === "chain") {
-      topLines.push({ column: depth, active: node.isActive });
-    } else if (link.kind === "branch") {
-      topLines.push({ column: link.parentDepth, active: node.isActive });
-      if (link.nextSiblingActive !== undefined) {
-        bottomLines.push({
-          column: link.parentDepth,
-          active: link.nextSiblingActive,
-        });
-      }
-      elbow = {
-        fromColumn: link.parentDepth,
-        toColumn: depth,
-        active: node.isActive,
-      };
-    }
-
-    const visibleChildren = isCollapsed ? [] : node.children;
-    if (visibleChildren.length > 0) {
-      bottomLines.push({
-        column: depth,
-        active: visibleChildren[0]!.isActive,
-      });
-    }
-
     rows.push({
       id: node.entryId,
       entryId: node.entryId,
       node,
-      depth,
+      lane,
       isBranchHead,
       isCollapsed,
       hiddenCount: isCollapsed ? countDescendants(node) : 0,
-      topLines,
-      bottomLines,
-      ...(elbow === undefined ? {} : { elbow }),
     });
 
-    const descendantInherited =
-      link.kind === "branch" && link.nextSiblingActive !== undefined
-        ? [
-            ...inheritedFullLines,
-            { column: link.parentDepth, active: link.nextSiblingActive },
-          ]
-        : inheritedFullLines;
-    if (visibleChildren.length === 1) {
-      visitNode(visibleChildren[0]!, depth, { kind: "chain" }, descendantInherited);
-      return;
+    const children = isCollapsed ? [] : node.children;
+    if (children.length === 0) return;
+
+    const childLanes: number[] = [lane];
+    const reserved: number[] = [];
+    for (let index = 1; index < children.length; index += 1) {
+      const childLane = allocateLane(lane);
+      childLanes.push(childLane);
+      reserved.push(childLane);
     }
-    if (visibleChildren.length > 1) {
-      visibleChildren.forEach((child, index) => {
-        const next = visibleChildren[index + 1];
-        visitNode(
-          child,
-          depth + 1,
-          {
-            kind: "branch",
-            parentDepth: depth,
-            ...(next === undefined
-              ? {}
-              : { nextSiblingActive: next.isActive }),
-          },
-          descendantInherited,
-        );
+
+    children.forEach((child, index) => {
+      const childLane = childLanes[index]!;
+      edges.push({
+        id: `${node.entryId}->${child.entryId}`,
+        fromRowId: node.entryId,
+        toRowId: child.entryId,
+        fromLane: lane,
+        toLane: childLane,
+        active: child.isActive,
       });
+    });
+
+    children.forEach((child, index) => {
+      visit(child, childLanes[index]!);
+    });
+
+    for (const laneToRelease of reserved) {
+      occupied.delete(laneToRelease);
     }
   };
 
-  if (roots.length === 1) {
-    visitNode(roots[0]!, 0, { kind: "root" }, []);
-  } else {
-    roots.forEach((root, index) => {
-      const next = roots[index + 1];
-      visitNode(
-        root,
-        0,
-        {
-          kind: "branch",
-          parentDepth: -1,
-          ...(next === undefined ? {} : { nextSiblingActive: next.isActive }),
-        },
-        [],
-      );
-    });
+  if (roots.length > 0) {
+    if (roots.length === 1) {
+      visit(roots[0]!, 0);
+    } else {
+      const rootLanes: number[] = [0];
+      const reserved: number[] = [];
+      for (let index = 1; index < roots.length; index += 1) {
+        const rootLane = allocateLane(0);
+        rootLanes.push(rootLane);
+        reserved.push(rootLane);
+      }
+      roots.forEach((root, index) => visit(root, rootLanes[index]!));
+      for (const laneToRelease of reserved) {
+        occupied.delete(laneToRelease);
+      }
+    }
   }
 
-  return rows;
+  return { rows, edges, maxLane };
 }
 
 export function splitBranchNodeText(node: ChatTreeNode): BranchTreeTextContent {

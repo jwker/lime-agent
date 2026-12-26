@@ -1,28 +1,29 @@
 import Foundation
 
-struct ChatBranchTreeLine: Equatable {
-    let column: Int
-    let active: Bool
-}
-
-struct ChatBranchTreeElbow: Equatable {
-    let fromColumn: Int
-    let toColumn: Int
+struct ChatBranchTreeEdge: Equatable {
+    let id: String
+    let fromRowId: String
+    let toRowId: String
+    let fromLane: Int
+    let toLane: Int
     let active: Bool
 }
 
 struct ChatBranchTreeRow: Identifiable, Equatable {
     let id: String
     let node: ChatTreeNode
-    let depth: Int
+    let lane: Int
     let isBranchHead: Bool
     let isCollapsed: Bool
     let hiddenCount: Int
-    let topLines: [ChatBranchTreeLine]
-    let bottomLines: [ChatBranchTreeLine]
-    let elbow: ChatBranchTreeElbow?
 
     var entryId: String { node.entryId }
+}
+
+struct ChatBranchTreeGraph: Equatable {
+    let rows: [ChatBranchTreeRow]
+    let edges: [ChatBranchTreeEdge]
+    let maxLane: Int
 }
 
 struct ChatBranchNodeText: Equatable {
@@ -31,12 +32,6 @@ struct ChatBranchNodeText: Equatable {
 }
 
 enum ChatBranchTreeLayout {
-    private enum ParentLink {
-        case root
-        case chain
-        case branch(parentDepth: Int, nextSiblingActive: Bool?)
-    }
-
     static func collapsibleEntryIds(roots: [ChatTreeNode]) -> Set<String> {
         var ids = Set<String>()
         func visit(_ nodes: [ChatTreeNode]) {
@@ -64,103 +59,93 @@ enum ChatBranchTreeLayout {
         }
     }
 
-    static func rows(roots: [ChatTreeNode], collapsed: Set<String>) -> [ChatBranchTreeRow] {
+    static func graph(
+        roots: [ChatTreeNode],
+        collapsed: Set<String>
+    ) -> ChatBranchTreeGraph {
         let collapsible = collapsibleEntryIds(roots: roots)
-        var result: [ChatBranchTreeRow] = []
+        var rows: [ChatBranchTreeRow] = []
+        var edges: [ChatBranchTreeEdge] = []
+        var occupied = Set<Int>()
+        var maxLane = 0
 
-        func visit(
-            _ node: ChatTreeNode,
-            depth: Int,
-            link: ParentLink,
-            inheritedFullLines: [ChatBranchTreeLine]
-        ) {
+        func noteLane(_ lane: Int) {
+            if lane > maxLane { maxLane = lane }
+        }
+
+        func allocateLane(parentLane: Int) -> Int {
+            var lane = parentLane + 1
+            while occupied.contains(lane) { lane += 1 }
+            occupied.insert(lane)
+            noteLane(lane)
+            return lane
+        }
+
+        func visit(_ node: ChatTreeNode, lane: Int) {
+            noteLane(lane)
             let isBranchHead = collapsible.contains(node.entryId)
             let isCollapsed = isBranchHead && collapsed.contains(node.entryId)
-            var topLines = inheritedFullLines
-            var bottomLines = inheritedFullLines
-            var elbow: ChatBranchTreeElbow?
-
-            switch link {
-            case .root:
-                break
-            case .chain:
-                topLines.append(ChatBranchTreeLine(column: depth, active: node.isActive))
-            case .branch(let parentDepth, let nextSiblingActive):
-                topLines.append(ChatBranchTreeLine(column: parentDepth, active: node.isActive))
-                if let nextSiblingActive {
-                    bottomLines.append(ChatBranchTreeLine(column: parentDepth, active: nextSiblingActive))
-                }
-                elbow = ChatBranchTreeElbow(
-                    fromColumn: parentDepth,
-                    toColumn: depth,
-                    active: node.isActive
-                )
-            }
-
-            let visibleChildren = isCollapsed ? [] : node.children
-            if let firstChild = visibleChildren.first {
-                bottomLines.append(ChatBranchTreeLine(column: depth, active: firstChild.isActive))
-            }
-
-            result.append(ChatBranchTreeRow(
+            rows.append(ChatBranchTreeRow(
                 id: node.entryId,
                 node: node,
-                depth: depth,
+                lane: lane,
                 isBranchHead: isBranchHead,
                 isCollapsed: isCollapsed,
-                hiddenCount: isCollapsed ? countDescendants(node) : 0,
-                topLines: topLines,
-                bottomLines: bottomLines,
-                elbow: elbow
+                hiddenCount: isCollapsed ? countDescendants(node) : 0
             ))
 
-            let nextSiblingLine: ChatBranchTreeLine?
-            if case .branch(let parentDepth, let nextSiblingActive) = link,
-               let nextSiblingActive {
-                nextSiblingLine = ChatBranchTreeLine(
-                    column: parentDepth,
-                    active: nextSiblingActive
-                )
-            } else {
-                nextSiblingLine = nil
-            }
-            let descendantInherited = inheritedFullLines + (nextSiblingLine.map { [$0] } ?? [])
+            let children = isCollapsed ? [] : node.children
+            guard !children.isEmpty else { return }
 
-            if visibleChildren.count == 1, let child = visibleChildren.first {
-                visit(child, depth: depth, link: .chain, inheritedFullLines: descendantInherited)
-            } else if visibleChildren.count > 1 {
-                for (index, child) in visibleChildren.enumerated() {
-                    let next = index + 1 < visibleChildren.count ? visibleChildren[index + 1] : nil
-                    visit(
-                        child,
-                        depth: depth + 1,
-                        link: .branch(
-                            parentDepth: depth,
-                            nextSiblingActive: next?.isActive
-                        ),
-                        inheritedFullLines: descendantInherited
-                    )
+            var childLanes = [lane]
+            var reserved: [Int] = []
+            if children.count > 1 {
+                for _ in 1..<children.count {
+                    let childLane = allocateLane(parentLane: lane)
+                    childLanes.append(childLane)
+                    reserved.append(childLane)
                 }
+            }
+
+            for (index, child) in children.enumerated() {
+                edges.append(ChatBranchTreeEdge(
+                    id: "\(node.entryId)->\(child.entryId)",
+                    fromRowId: node.entryId,
+                    toRowId: child.entryId,
+                    fromLane: lane,
+                    toLane: childLanes[index],
+                    active: child.isActive
+                ))
+            }
+
+            for (index, child) in children.enumerated() {
+                visit(child, lane: childLanes[index])
+            }
+
+            for laneToRelease in reserved {
+                occupied.remove(laneToRelease)
             }
         }
 
         if roots.count == 1, let root = roots.first {
-            visit(root, depth: 0, link: .root, inheritedFullLines: [])
-        } else {
+            visit(root, lane: 0)
+        } else if roots.count > 1 {
+            var rootLanes = [0]
+            var reserved: [Int] = []
+            for _ in 1..<roots.count {
+                let rootLane = allocateLane(parentLane: 0)
+                rootLanes.append(rootLane)
+                reserved.append(rootLane)
+            }
             for (index, root) in roots.enumerated() {
-                let next = index + 1 < roots.count ? roots[index + 1] : nil
-                visit(
-                    root,
-                    depth: 0,
-                    link: .branch(
-                        parentDepth: -1,
-                        nextSiblingActive: next?.isActive
-                    ),
-                    inheritedFullLines: []
-                )
+                visit(root, lane: rootLanes[index])
+            }
+            for laneToRelease in reserved {
+                occupied.remove(laneToRelease)
             }
         }
-        return result
+
+        return ChatBranchTreeGraph(rows: rows, edges: edges, maxLane: maxLane)
     }
 
     static func splitText(node: ChatTreeNode) -> ChatBranchNodeText {

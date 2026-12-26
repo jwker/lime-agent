@@ -26,14 +26,29 @@ private enum BranchTreeAction: Identifiable, Equatable {
 }
 
 private enum BranchTreeGeometry {
+    static let laneStart: CGFloat = 15
+    static let laneStep: CGFloat = 17
+    static let laneTrailingGap: CGFloat = 18
     static let nodeCenterY: CGFloat = 16
-    static let baseColumnX: CGFloat = 24
-    static let columnStep: CGFloat = 22
-    static let nodeSize: CGFloat = 18
-    static let contentInset: CGFloat = 30
+    static let nodeSize: CGFloat = 12
 
-    static func columnX(_ column: Int) -> CGFloat {
-        baseColumnX + CGFloat(column) * columnStep
+    static func laneX(_ lane: Int) -> CGFloat {
+        laneStart + CGFloat(lane) * laneStep
+    }
+
+    static func gutter(maxLane: Int) -> CGFloat {
+        laneStart + CGFloat(maxLane) * laneStep + laneTrailingGap
+    }
+}
+
+private struct BranchTreeRowFramePreferenceKey: PreferenceKey {
+    static var defaultValue: [String: CGRect] { [:] }
+
+    static func reduce(
+        value: inout [String: CGRect],
+        nextValue: () -> [String: CGRect]
+    ) {
+        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
     }
 }
 
@@ -53,19 +68,14 @@ struct ChatBranchTreeView: View {
     @State private var branchAction: BranchTreeAction?
     @State private var actionBusy = false
     @State private var errorMessage: String?
+    @State private var rowFrames: [String: CGRect] = [:]
 
     private var isRunning: Bool {
         model.isRunning || model.isStopping
     }
 
-    private var rows: [ChatBranchTreeRow] {
-        ChatBranchTreeLayout.rows(roots: roots, collapsed: collapsed)
-    }
-
-    private var inactiveLineColor: Color {
-        colorScheme == .dark
-            ? Color.white.opacity(0.22)
-            : Color(red: 0.79, green: 0.78, blue: 0.76)
+    private var graph: ChatBranchTreeGraph {
+        ChatBranchTreeLayout.graph(roots: roots, collapsed: collapsed)
     }
 
     var body: some View {
@@ -159,183 +169,218 @@ struct ChatBranchTreeView: View {
                 .accessibilityIdentifier("branch-tree-retry")
             }
         case .ready:
-            if rows.isEmpty {
+            let currentGraph = graph
+            if currentGraph.rows.isEmpty {
                 ContentUnavailableView {
                     Label("没有可切换的分支", systemImage: "arrow.triangle.branch")
                 } description: {
                     Text("发送消息后会在这里显示分支结构。")
                 }
             } else {
+                let gutter = BranchTreeGeometry.gutter(maxLane: currentGraph.maxLane)
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(rows) { row in
-                            branchRow(row)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(currentGraph.rows) { row in
+                            branchRow(row, gutter: gutter)
+                                .background(
+                                    GeometryReader { geometry in
+                                        Color.clear.preference(
+                                            key: BranchTreeRowFramePreferenceKey.self,
+                                            value: [
+                                                row.id: geometry.frame(
+                                                    in: .named("branchTreeContent")
+                                                ),
+                                            ]
+                                        )
+                                    }
+                                )
                         }
                     }
-                    .padding(.vertical, 6)
+                    .coordinateSpace(name: "branchTreeContent")
+                    .background(alignment: .topLeading) {
+                        BranchTreeEdgesCanvas(
+                            edges: currentGraph.edges,
+                            rowFrames: rowFrames,
+                            activeColor: LimeTheme.accent,
+                            inactiveColor: inactiveLineColor
+                        )
+                        .frame(width: gutter)
+                    }
+                    .onPreferenceChange(BranchTreeRowFramePreferenceKey.self) { frames in
+                        rowFrames = frames
+                    }
+                    .padding(.vertical, 4)
                 }
             }
         }
     }
 
-    private func branchRow(_ row: ChatBranchTreeRow) -> some View {
+    private func inactiveLineColor(_ lane: Int) -> Color {
+        switch lane {
+        case 0, 1:
+            return LimeTheme.ink3.opacity(0.68)
+        case 2:
+            return LimeTheme.ink3.opacity(0.54)
+        default:
+            return LimeTheme.ink3.opacity(0.42)
+        }
+    }
+
+    private func branchRow(
+        _ row: ChatBranchTreeRow,
+        gutter: CGFloat
+    ) -> some View {
         let text = ChatBranchTreeLayout.splitText(node: row.node)
-        let nodeX = BranchTreeGeometry.columnX(row.depth)
-        let leading = nodeX + BranchTreeGeometry.contentInset
+        let nodeX = BranchTreeGeometry.laneX(row.lane)
+        let isCurrent = row.node.isCurrent
 
         return ZStack(alignment: .topLeading) {
-            HStack(alignment: .top, spacing: 4) {
-                Button {
-                    selectRow(row)
-                } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            Text(text.title)
-                                .limeFont(14, weight: row.node.isActive ? .semibold : .medium)
-                                .foregroundStyle(
-                                    row.node.isActive ? LimeTheme.ink : LimeTheme.ink2
-                                )
-                                .lineLimit(row.isCollapsed ? 1 : (text.preview == nil ? 2 : 1))
-                                .multilineTextAlignment(.leading)
-                            if row.isCollapsed {
-                                Text("· \(row.hiddenCount)")
-                                    .limeFont(12)
-                                    .foregroundStyle(LimeTheme.ink3)
-                            }
-                            Spacer(minLength: 4)
-                            if let createdAt = row.node.createdAt {
-                                Text(RelativeTime.format(createdAt))
-                                    .limeFont(11)
-                                    .foregroundStyle(LimeTheme.ink3)
-                            }
-                            if row.node.isCurrent {
-                                Text("当前")
-                                    .limeFont(10, weight: .semibold)
-                                    .foregroundStyle(LimeTheme.accentForeground)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2)
-                                    .background(LimeTheme.accent, in: Capsule())
-                            }
-                        }
-                        .frame(minHeight: 20, alignment: .center)
+            HStack(alignment: .top, spacing: 0) {
+                Color.clear
+                    .frame(width: gutter)
 
-                        if !row.isCollapsed, let preview = text.preview {
-                            Text(preview)
-                                .limeFont(12.5)
-                                .foregroundStyle(
-                                    row.node.isActive ? LimeTheme.ink2 : LimeTheme.ink3
-                                )
-                                .multilineTextAlignment(.leading)
-                                .lineSpacing(2)
-                                .lineLimit(2)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(actionBusy)
-                .accessibilityLabel(accessibilityLabel(row, text: text))
-                .accessibilityValue(
-                    row.node.isCurrent
-                        ? "当前节点"
-                        : (row.node.isActive ? "活动分支节点" : "其他分支节点")
-                )
-                .accessibilityHint(
-                    row.node.kind == .userMessage
-                        ? "切换并编辑这条用户消息"
-                        : "切换到该分支"
-                )
-                .accessibilityIdentifier("branch-node-\(row.entryId)")
+                HStack(alignment: .top, spacing: 4) {
+                    chevronView(row)
 
-                if row.node.kind == .userMessage {
                     Button {
-                        guard !actionBusy else { return }
-                        branchAction = .fork(entryId: row.entryId)
+                        selectRow(row)
                     } label: {
-                        Image(systemName: "arrow.triangle.branch")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(
-                                row.node.isActive ? LimeTheme.ink2 : LimeTheme.ink3
-                            )
-                            .frame(width: 30, height: 30)
-                            .contentShape(Rectangle())
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(text.title)
+                                    .limeFont(
+                                        14,
+                                        weight: row.node.isActive ? .semibold : .medium
+                                    )
+                                    .foregroundStyle(
+                                        row.node.isActive ? LimeTheme.ink : LimeTheme.ink2
+                                    )
+                                    .lineLimit(
+                                        row.isCollapsed
+                                            ? 1
+                                            : (text.preview == nil ? 2 : 1)
+                                    )
+                                    .multilineTextAlignment(.leading)
+                                if row.isCollapsed {
+                                    Text("· \(row.hiddenCount)")
+                                        .limeFont(12)
+                                        .foregroundStyle(LimeTheme.ink3)
+                                }
+                                Spacer(minLength: 4)
+                                if let createdAt = row.node.createdAt {
+                                    Text(RelativeTime.format(createdAt))
+                                        .limeFont(11)
+                                        .foregroundStyle(LimeTheme.ink3)
+                                }
+                                if isCurrent {
+                                    Text("当前")
+                                        .limeFont(10, weight: .semibold)
+                                        .foregroundStyle(LimeTheme.accentForeground)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(LimeTheme.accent, in: Capsule())
+                                }
+                            }
+                            .frame(minHeight: 20, alignment: .center)
+
+                            if !row.isCollapsed, let preview = text.preview {
+                                Text(preview)
+                                    .limeFont(12.5)
+                                    .foregroundStyle(
+                                        row.node.isActive ? LimeTheme.ink2 : LimeTheme.ink3
+                                    )
+                                    .multilineTextAlignment(.leading)
+                                    .lineSpacing(2)
+                                    .lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .disabled(actionBusy)
-                    .padding(.top, -5)
-                    .padding(.trailing, -4)
-                    .accessibilityLabel("切出新会话")
-                    .accessibilityIdentifier("branch-fork-\(row.entryId)")
-                }
-            }
-            .padding(.leading, leading)
-            .padding(.trailing, 12)
-            .padding(.top, 6)
-            .padding(.bottom, row.isCollapsed ? 10 : 8)
-
-            ChatBranchNodeMarker(
-                row: row,
-                nodeCenterY: BranchTreeGeometry.nodeCenterY,
-                diameter: BranchTreeGeometry.nodeSize
-            )
-            .offset(
-                x: nodeX - BranchTreeGeometry.nodeSize / 2,
-                y: BranchTreeGeometry.nodeCenterY - BranchTreeGeometry.nodeSize / 2
-            )
-
-            if row.isBranchHead {
-                Button {
-                    toggleCollapse(row)
-                } label: {
-                    Image(systemName: row.isCollapsed ? "chevron.right" : "chevron.down")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(LimeTheme.ink2)
-                        .frame(width: 16, height: 26)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(actionBusy)
-                .offset(x: nodeX + 10, y: BranchTreeGeometry.nodeCenterY - 13)
-                .accessibilityLabel(row.isCollapsed ? "展开分支" : "折叠分支")
-                .accessibilityValue(row.isCollapsed ? "已折叠" : "已展开")
-                .accessibilityIdentifier("branch-collapse-\(row.entryId)")
-            }
-        }
-        .background {
-            GeometryReader { geometry in
-                ZStack(alignment: .topLeading) {
-                    if row.node.isCurrent {
-                        let gutter = min(nodeX + 12, geometry.size.width)
-                        LimeTheme.chipBackground
-                            .frame(
-                                width: max(geometry.size.width - gutter, 0),
-                                height: geometry.size.height
-                            )
-                            .offset(x: gutter)
-                    }
-                    ChatBranchTreeRowLines(
-                        row: row,
-                        nodeCenterY: BranchTreeGeometry.nodeCenterY,
-                        inactiveLineColor: inactiveLineColor,
-                        activeLineColor: activeLineColor
+                    .accessibilityLabel(accessibilityLabel(row, text: text))
+                    .accessibilityValue(
+                        isCurrent
+                            ? "当前节点"
+                            : (row.node.isActive ? "活动分支节点" : "其他分支节点")
                     )
-                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .accessibilityHint(
+                        row.node.kind == .userMessage
+                            ? "切换并编辑这条用户消息"
+                            : "切换到该分支"
+                    )
+                    .accessibilityIdentifier("branch-node-\(row.entryId)")
+
+                    if row.node.kind == .userMessage {
+                        Button {
+                            guard !actionBusy else { return }
+                            branchAction = .fork(entryId: row.entryId)
+                        } label: {
+                            Image(systemName: "arrow.triangle.branch")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(
+                                    row.node.isActive ? LimeTheme.ink2 : LimeTheme.ink3
+                                )
+                                .frame(width: 30, height: 30)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(actionBusy)
+                        .padding(.top, -5)
+                        .padding(.trailing, -4)
+                        .accessibilityLabel("切出新会话")
+                        .accessibilityIdentifier("branch-fork-\(row.entryId)")
+                    }
+                }
+                .padding(.top, 6)
+                .padding(.bottom, 8)
+                .padding(.trailing, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(isCurrent ? LimeTheme.chipBackground : Color.clear)
+                .overlay(alignment: .leading) {
+                    if isCurrent {
+                        Rectangle()
+                            .fill(LimeTheme.accent)
+                            .frame(width: 2)
+                    }
                 }
             }
-        }
-        .overlay(alignment: .leading) {
-            if row.node.isCurrent {
-                Rectangle()
-                    .fill(LimeTheme.accent)
-                    .frame(width: 2)
-            }
+
+            ChatBranchNodeMarker(row: row)
+                .frame(
+                    width: BranchTreeGeometry.nodeSize,
+                    height: BranchTreeGeometry.nodeSize
+                )
+                .offset(
+                    x: nodeX - BranchTreeGeometry.nodeSize / 2,
+                    y: BranchTreeGeometry.nodeCenterY - BranchTreeGeometry.nodeSize / 2
+                )
         }
     }
 
-    private var activeLineColor: Color {
-        colorScheme == .dark ? LimeTheme.ink : LimeTheme.ink
+    @ViewBuilder
+    private func chevronView(_ row: ChatBranchTreeRow) -> some View {
+        if row.isBranchHead {
+            Button {
+                toggleCollapse(row)
+            } label: {
+                Image(systemName: row.isCollapsed ? "chevron.right" : "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(LimeTheme.ink2)
+                    .frame(width: 16, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(actionBusy)
+            .accessibilityLabel(row.isCollapsed ? "展开分支" : "折叠分支")
+            .accessibilityValue(row.isCollapsed ? "已折叠" : "已展开")
+            .accessibilityIdentifier("branch-collapse-\(row.entryId)")
+        } else {
+            Color.clear
+                .frame(width: 16, height: 20)
+        }
     }
 
     private func accessibilityLabel(
@@ -343,7 +388,9 @@ struct ChatBranchTreeView: View {
         text: ChatBranchNodeText
     ) -> String {
         let label = nodeLabel(row)
-        let branch = row.node.isCurrent ? "当前节点" : (row.node.isActive ? "活动分支" : "其他分支")
+        let branch = row.node.isCurrent
+            ? "当前节点"
+            : (row.node.isActive ? "活动分支" : "其他分支")
         return "\(label)，\(text.title)，\(branch)"
     }
 
@@ -487,54 +534,47 @@ struct ChatBranchTreeView: View {
     }
 }
 
-private struct ChatBranchTreeRowLines: View {
-    let row: ChatBranchTreeRow
-    let nodeCenterY: CGFloat
-    let inactiveLineColor: Color
-    let activeLineColor: Color
+private struct BranchTreeEdgesCanvas: View {
+    let edges: [ChatBranchTreeEdge]
+    let rowFrames: [String: CGRect]
+    let activeColor: Color
+    let inactiveColor: (Int) -> Color
 
     var body: some View {
-        Canvas { context, size in
-            for line in row.topLines {
-                let x = ChatBranchGeometry.columnX(line.column)
-                var path = Path()
-                path.move(to: CGPoint(x: x, y: 0))
-                path.addLine(to: CGPoint(x: x, y: nodeCenterY))
-                context.stroke(
-                    path,
-                    with: .color(line.active ? activeLineColor : inactiveLineColor),
-                    style: StrokeStyle(
-                        lineWidth: line.active ? 1.5 : 1,
-                        lineCap: .butt
-                    )
+        Canvas { context, _ in
+            for edge in edges {
+                guard
+                    let fromFrame = rowFrames[edge.fromRowId],
+                    let toFrame = rowFrames[edge.toRowId]
+                else { continue }
+                let from = CGPoint(
+                    x: BranchTreeGeometry.laneX(edge.fromLane),
+                    y: fromFrame.minY + BranchTreeGeometry.nodeCenterY
                 )
-            }
-            for line in row.bottomLines {
-                let x = ChatBranchGeometry.columnX(line.column)
-                var path = Path()
-                path.move(to: CGPoint(x: x, y: nodeCenterY))
-                path.addLine(to: CGPoint(x: x, y: size.height))
-                context.stroke(
-                    path,
-                    with: .color(line.active ? activeLineColor : inactiveLineColor),
-                    style: StrokeStyle(
-                        lineWidth: line.active ? 1.5 : 1,
-                        lineCap: .butt
-                    )
+                let to = CGPoint(
+                    x: BranchTreeGeometry.laneX(edge.toLane),
+                    y: toFrame.minY + BranchTreeGeometry.nodeCenterY
                 )
-            }
-            if let elbow = row.elbow {
-                let from = ChatBranchGeometry.columnX(elbow.fromColumn)
-                let to = ChatBranchGeometry.columnX(elbow.toColumn)
                 var path = Path()
-                path.move(to: CGPoint(x: from, y: nodeCenterY))
-                path.addLine(to: CGPoint(x: to, y: nodeCenterY))
+                path.move(to: from)
+                if abs(from.x - to.x) < 0.5 {
+                    path.addLine(to: to)
+                } else {
+                    let gap = min(max(to.y - from.y, 12), 26)
+                    path.addCurve(
+                        to: CGPoint(x: to.x, y: from.y + gap),
+                        control1: CGPoint(x: from.x, y: from.y + gap * 0.55),
+                        control2: CGPoint(x: to.x, y: from.y + gap * 0.45)
+                    )
+                    path.addLine(to: to)
+                }
                 context.stroke(
                     path,
-                    with: .color(elbow.active ? activeLineColor : inactiveLineColor),
+                    with: .color(edge.active ? activeColor : inactiveColor(edge.toLane)),
                     style: StrokeStyle(
-                        lineWidth: elbow.active ? 1.5 : 1,
-                        lineCap: .butt
+                        lineWidth: edge.active ? 2 : 1.5,
+                        lineCap: .round,
+                        lineJoin: .round
                     )
                 )
             }
@@ -543,66 +583,55 @@ private struct ChatBranchTreeRowLines: View {
     }
 }
 
-private typealias ChatBranchGeometry = BranchTreeGeometry
-
 private struct ChatBranchNodeMarker: View {
     let row: ChatBranchTreeRow
-    let nodeCenterY: CGFloat
-    let diameter: CGFloat
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .fill(background)
-            if !row.node.isActive || !isUser {
-                Circle()
-                    .stroke(borderColor, lineWidth: 1)
-            }
-            Image(systemName: symbolName)
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(symbolColor)
-        }
-        .frame(width: diameter, height: diameter)
-        .allowsHitTesting(false)
-    }
 
     private var isUser: Bool {
         row.node.kind == .userMessage
     }
 
-    private var background: Color {
-        if isUser {
-            return row.node.isActive ? LimeTheme.accent : LimeTheme.ink3.opacity(0.38)
-        }
-        if row.node.isActive {
-            return LimeTheme.readingCard
-        }
-        return LimeTheme.chipBackground
+    private var isProcessLike: Bool {
+        row.node.kind == .process ||
+            row.node.kind == .branchSummary ||
+            row.node.kind == .compaction
     }
 
-    private var borderColor: Color {
-        row.node.isActive ? LimeTheme.accent : LimeTheme.ink3.opacity(0.35)
-    }
-
-    private var symbolColor: Color {
-        if isUser {
-            return row.node.isActive ? LimeTheme.accentForeground : Color.white
-        }
-        return row.node.isActive ? LimeTheme.ink : LimeTheme.ink3
-    }
-
-    private var symbolName: String {
-        switch row.node.kind {
-        case .userMessage:
-            return "person.fill"
-        case .assistantMessage:
-            return "sparkles"
-        case .process:
-            return "gearshape.fill"
-        case .branchSummary:
-            return "arrow.triangle.branch"
-        case .compaction:
-            return "rectangle.compress.vertical"
+    var body: some View {
+        Group {
+            if isProcessLike {
+                Rectangle()
+                    .fill(
+                        row.node.isActive
+                            ? LimeTheme.accent
+                            : LimeTheme.ink3.opacity(0.4)
+                    )
+                    .frame(width: 6, height: 6)
+                    .rotationEffect(.degrees(45))
+            } else if isUser {
+                Circle()
+                    .fill(
+                        row.node.isActive
+                            ? LimeTheme.accent
+                            : LimeTheme.ink3.opacity(0.38)
+                    )
+            } else {
+                ZStack {
+                    Circle()
+                        .fill(LimeTheme.readingCard)
+                    Circle()
+                        .stroke(
+                            row.node.isActive
+                                ? LimeTheme.accent
+                                : LimeTheme.ink3.opacity(0.42),
+                            lineWidth: 1.5
+                        )
+                    if row.node.isActive {
+                        Circle()
+                            .fill(LimeTheme.accent)
+                            .frame(width: 4, height: 4)
+                    }
+                }
+            }
         }
     }
 }
