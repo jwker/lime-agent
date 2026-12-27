@@ -3419,14 +3419,19 @@ describe("会话分支界面", () => {
       (wrapper.find(".chat-composer textarea").element as HTMLTextAreaElement)
         .value,
     ).toBe("回到这条用户消息");
-    expect(treeRequests.at(-1)).toBe(
-      "/api/agents/demo/chat/sessions/s1/tree?process=1",
-    );
+    expect(wrapper.find("[data-branch-tree]").exists()).toBe(false);
+    expect(treeRequests).toHaveLength(2);
     expect(countCalls(
       fetchMock,
       "/api/agents/demo/chat/sessions/s1/messages",
     )).toBe(2);
 
+    await wrapper.find("[data-branch-tree-toggle]").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-branch-tree]").exists()).toBe(true);
+    expect(treeRequests.at(-1)).toBe(
+      "/api/agents/demo/chat/sessions/s1/tree?process=1",
+    );
     await wrapper.find('[data-branch-node="u1"]').trigger("click");
     await nextTick();
     await wrapper.find("[data-branch-summary-checkbox]").setValue(true);

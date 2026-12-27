@@ -449,10 +449,8 @@ async function runBranchAction(
         action.entryId,
         summarize,
       );
+      branchTreeOpen.value = false;
       await loadHistory(agentId.value, sid);
-      if (branchTreeOpen.value) {
-        await loadBranchTree();
-      }
       if (result.editorText !== undefined) {
         prefillComposer(result.editorText);
       }

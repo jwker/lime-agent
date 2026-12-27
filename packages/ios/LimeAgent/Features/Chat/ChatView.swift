@@ -284,8 +284,8 @@ struct ChatView: View {
     }
 
     private func handleTreeNavigated(_ editorText: String?) {
+        isBranchTreePresented = false
         model.load()
-        branchTreeRefreshToken += 1
         if let editorText, !editorText.isEmpty {
             composerDraft = editorText
         }
