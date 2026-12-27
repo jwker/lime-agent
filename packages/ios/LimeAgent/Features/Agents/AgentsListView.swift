@@ -81,7 +81,7 @@ struct AgentsListView: View {
                 .listRowSeparator(.hidden)
             }
         }
-        .listStyle(.plain)
+        .listStyle(.insetGrouped)
         .environment(\.defaultMinListRowHeight, 36)
         .scrollContentBackground(.hidden)
         .contentMargins(.top, 0, for: .scrollContent)
