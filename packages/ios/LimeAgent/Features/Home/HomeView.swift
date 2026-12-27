@@ -183,7 +183,7 @@ struct HomeView: View {
         }
         .tint(LimeTheme.ink)
         .tabViewStyle(.tabBarOnly)
-        .tabBarMinimizeBehavior(.automatic)
+        .tabBarMinimizeBehavior(.onScrollDown)
         .sheet(isPresented: $model.isSettingsPresented) {
             SettingsView(model: model.settings, home: model)
         }
