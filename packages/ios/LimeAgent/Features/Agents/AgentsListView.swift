@@ -82,6 +82,7 @@ struct AgentsListView: View {
             }
         }
         .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 36)
         .scrollContentBackground(.hidden)
         .contentMargins(.top, 0, for: .scrollContent)
         .refreshable { await model.refresh() }

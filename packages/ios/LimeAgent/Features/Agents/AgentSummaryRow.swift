@@ -24,8 +24,8 @@ struct AgentSummaryRow: View {
                     }
                 }
             }
-            .padding(.vertical, 3)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.vertical, 1)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
