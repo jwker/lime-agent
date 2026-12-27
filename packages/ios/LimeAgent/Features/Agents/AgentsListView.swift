@@ -80,7 +80,7 @@ struct AgentsListView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .contentMargins(.top, 0, for: .scrollContent)
         .refreshable { await model.refresh() }
