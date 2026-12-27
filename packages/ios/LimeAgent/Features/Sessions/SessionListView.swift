@@ -156,6 +156,7 @@ struct SessionListView: View {
                             }
                             .tint(LimeTheme.accent)
                         }
+                        .listRowSeparator(.hidden)
                     }
                 } header: {
                     if let title = group.title {
@@ -204,7 +205,7 @@ private struct SessionRow: View {
                     }
                 }
             }
-            .padding(.vertical, 2)
+            .padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }

@@ -78,6 +78,7 @@ struct AgentsListView: View {
                 AgentSummaryRow(agent: agent) {
                     home.openAgentDetail(agent)
                 }
+                .listRowSeparator(.hidden)
             }
         }
         .listStyle(.plain)
