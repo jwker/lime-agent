@@ -203,8 +203,16 @@ struct HomeView: View {
                 ConnectionErrorView(model: model, message: message)
             }
         }
-        .navigationTitle(title)
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Text(title)
+                    .limeFont(17, weight: .semibold)
+                    .foregroundStyle(LimeTheme.ink)
+                    .accessibilityAddTraits(.isHeader)
+            }
+        }
         .toolbarBackground(.hidden, for: .navigationBar)
     }
 }
