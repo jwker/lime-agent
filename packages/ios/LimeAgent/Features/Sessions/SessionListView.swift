@@ -143,11 +143,12 @@ struct SessionListView: View {
                         }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             if !session.running, !session.id.isEmpty {
-                                Button(role: .destructive) {
+                                Button {
                                     deleteTarget = session
                                 } label: {
-                                    Label("删除", systemImage: "trash")
+                                    Image(systemName: "trash")
                                 }
+                                .tint(LimeTheme.danger)
                                 .accessibilityLabel("删除会话")
                             }
                             SessionRenameCommand(session: session) {
@@ -272,7 +273,7 @@ struct SessionRenameCommand: View {
 
     var body: some View {
         Button(action: action) {
-            Label("重命名", systemImage: "pencil")
+            Image(systemName: "pencil")
         }
         .accessibilityLabel("重命名会话：\(session.name)")
         .accessibilityHint("打开重命名弹窗")
@@ -285,7 +286,7 @@ struct SessionDeleteCommand: View {
 
     var body: some View {
         Button(role: .destructive, action: action) {
-            Label("删除会话", systemImage: "trash")
+            Image(systemName: "trash")
         }
         .disabled(session.running || session.id.isEmpty)
         .accessibilityLabel(

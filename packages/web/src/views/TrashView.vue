@@ -151,7 +151,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="trash-page" data-trash-page>
+  <div class="detail-page trash-page" data-trash-page>
     <header class="trash-head">
       <RouterLink class="btn btn-ghost" to="/" data-trash-back>
         返回会话列表
