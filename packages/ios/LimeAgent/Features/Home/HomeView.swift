@@ -5,7 +5,7 @@ struct HomeView: View {
 
     var body: some View {
         TabView(selection: $model.selectedTab) {
-            Tab("会话", systemImage: "bubble.left.and.bubble.right", value: HomeModel.Tab.sessions) {
+            Tab(value: HomeModel.Tab.sessions) {
                 NavigationStack(path: $model.sessionsPath) {
                     tabContent {
                         SessionListView(model: model.sessionList, home: model)
@@ -114,8 +114,11 @@ struct HomeView: View {
                         .toolbar(.hidden, for: .tabBar)
                     }
                 }
+            } label: {
+                Image(systemName: "bubble.left.and.bubble.right")
+                    .accessibilityLabel("会话")
             }
-            Tab("Agents", systemImage: "square.grid.2x2", value: HomeModel.Tab.agents) {
+            Tab(value: HomeModel.Tab.agents) {
                 NavigationStack(path: $model.agentsPath) {
                     tabContent(title: "Agents") {
                         AgentsListView(model: model.agentsList, home: model)
@@ -173,6 +176,9 @@ struct HomeView: View {
                         .toolbar(.hidden, for: .tabBar)
                     }
                 }
+            } label: {
+                Image(systemName: "square.grid.2x2")
+                    .accessibilityLabel("Agents")
             }
         }
         .tint(LimeTheme.ink)
