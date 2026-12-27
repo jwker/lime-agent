@@ -36,14 +36,18 @@ final class SessionListModel {
 
     private(set) var state: SessionListState = .loading
     private(set) var renameError: LoadFailure?
+    private(set) var deleteError: LoadFailure?
 
     private let connection: ConnectionModel
     private let agentId: String?
     private let fallbackAgent: AgentTarget?
     private let onSessionRenamed: (@MainActor (ChatSessionSummary) -> Void)?
+    private let onSessionDeleted: (@MainActor (ChatSessionSummary) -> Void)?
     private var didAutoLoad = false
     private var renameRevision = 0
     private var nameOverrides: [SessionIdentity: NameOverride] = [:]
+    private var deleteRevision = 0
+    private var deleteOverrides: [SessionIdentity: Int] = [:]
 
     private struct SessionIdentity: Hashable {
         let agentId: String
@@ -60,12 +64,14 @@ final class SessionListModel {
         connection: ConnectionModel,
         agentId: String? = nil,
         fallbackAgent: AgentTarget? = nil,
-        onSessionRenamed: (@MainActor (ChatSessionSummary) -> Void)? = nil
+        onSessionRenamed: (@MainActor (ChatSessionSummary) -> Void)? = nil,
+        onSessionDeleted: (@MainActor (ChatSessionSummary) -> Void)? = nil
     ) {
         self.connection = connection
         self.agentId = agentId
         self.fallbackAgent = fallbackAgent
         self.onSessionRenamed = onSessionRenamed
+        self.onSessionDeleted = onSessionDeleted
     }
 
     var groups: [SessionGroup] {
@@ -186,6 +192,93 @@ final class SessionListModel {
         state = .loaded(next)
     }
 
+    // MARK: - Delete
+
+    func clearDeleteError() {
+        deleteError = nil
+    }
+
+    @discardableResult
+    func deleteSession(_ session: ChatSessionSummary) async -> Bool {
+        deleteError = nil
+        if session.running {
+            setDeleteFailure(LoadFailure(
+                message: "当前会话正在运行，请先停止后再删除。",
+                hint: "等待当前回合结束或先停止当前回复后重试。"
+            ))
+            return false
+        }
+        if session.id.isEmpty {
+            setDeleteFailure(LoadFailure(
+                message: "会话尚未保存，无法删除。",
+                hint: nil
+            ))
+            return false
+        }
+
+        do {
+            guard let client = connection.makeClient() else {
+                setDeleteFailure(LoadFailure(.network))
+                return false
+            }
+            try await client.deleteChatSession(
+                agentId: session.agent.id,
+                sessionId: session.id
+            )
+            guard !Task.isCancelled else { return false }
+            applyDeletedSession(session)
+            onSessionDeleted?(session)
+            LimeAccessibility.announce("已删除会话：\(session.name)")
+            return true
+        } catch is CancellationError {
+            return false
+        } catch let error as LimeError {
+            if error.isUnauthorized || Task.isCancelled { return false }
+            setDeleteFailure(LoadFailure(error))
+            return false
+        } catch {
+            guard !Task.isCancelled else { return false }
+            setDeleteFailure(LoadFailure(.network))
+            return false
+        }
+    }
+
+    func applyDeletedSession(_ session: ChatSessionSummary) {
+        let identity = Self.identity(of: session)
+        deleteRevision += 1
+        deleteOverrides[identity] = deleteRevision
+        nameOverrides.removeValue(forKey: identity)
+        guard case .loaded(let sessions) = state else { return }
+        state = .loaded(sessions.filter {
+            !($0.id == session.id && $0.agent.id == session.agent.id)
+        })
+    }
+
+    private func applyingDeletedOverrides(
+        to sessions: [ChatSessionSummary],
+        requestRevision: Int
+    ) -> [ChatSessionSummary] {
+        sessions.filter { session in
+            let key = Self.identity(of: session)
+            guard let revision = deleteOverrides[key] else { return true }
+            if revision > requestRevision {
+                return false
+            }
+            deleteOverrides.removeValue(forKey: key)
+            return true
+        }
+    }
+
+    private func setDeleteFailure(_ failure: LoadFailure) {
+        deleteError = failure
+        let hint = failure.hint ?? ""
+        LimeAccessibility.announce(
+            hint.isEmpty
+                ? "删除会话失败：\(failure.message)"
+                : "删除会话失败：\(failure.message)，\(hint)"
+        )
+    }
+
     private static func identity(of session: ChatSessionSummary) -> SessionIdentity {
         SessionIdentity(agentId: session.agent.id, sessionId: session.id)
     }
@@ -217,6 +310,7 @@ final class SessionListModel {
 
     private func fetch(showsLoading: Bool) async {
         let requestRevision = renameRevision
+        let requestDeleteRevision = deleteRevision
         if showsLoading {
             state = .loading
         }
@@ -236,8 +330,12 @@ final class SessionListModel {
                 sessions = try await client.fetchChatSessions()
             }
             guard !Task.isCancelled else { return }
+            let visible = applyingDeletedOverrides(
+                to: sessions,
+                requestRevision: requestDeleteRevision
+            )
             state = .loaded(
-                applyingNameOverrides(to: sessions, requestRevision: requestRevision)
+                applyingNameOverrides(to: visible, requestRevision: requestRevision)
             )
         } catch is CancellationError {
             return

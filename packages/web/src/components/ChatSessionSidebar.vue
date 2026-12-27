@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from "vue";
+import { RouterLink } from "vue-router";
 import type {
   ChatLoadStatus,
   ChatSessionSummary,
@@ -8,6 +9,7 @@ import { describeError, type ErrorDescription } from "../api/errors.js";
 import { agentFilesPath } from "../lib/agent-paths.js";
 import AgentAvatar from "./AgentAvatar.vue";
 import AppMoreMenu from "./AppMoreMenu.vue";
+import DangerConfirmDialog from "./DangerConfirmDialog.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -22,6 +24,7 @@ const props = withDefaults(
       session: ChatSessionSummary,
       name: string | null,
     ) => Promise<ChatSessionSummary>;
+    deleteSession: (session: ChatSessionSummary) => Promise<void>;
   }>(),
   {
     pickingAgent: false,
@@ -29,11 +32,12 @@ const props = withDefaults(
   },
 );
 
-defineEmits<{
+const emit = defineEmits<{
   "new-session": [];
   select: [session: ChatSessionSummary];
   retry: [];
   cloneCurrent: [];
+  deleted: [session: ChatSessionSummary];
 }>();
 
 const SESSION_NAME_MAX_LENGTH = 80;
@@ -51,6 +55,39 @@ const draftName = ref("");
 const saveError = ref<string | null>(null);
 const saving = ref(false);
 const rootRef = ref<HTMLElement | null>(null);
+
+const deleteTarget = ref<ChatSessionSummary | null>(null);
+const deleteError = ref<ErrorDescription | null>(null);
+const deleting = ref(false);
+
+function requestDelete(session: ChatSessionSummary): void {
+  if (session.running || deleting.value || saving.value) return;
+  deleteTarget.value = session;
+  deleteError.value = null;
+}
+
+function closeDeleteDialog(): void {
+  if (deleting.value) return;
+  deleteTarget.value = null;
+  deleteError.value = null;
+}
+
+async function confirmDelete(): Promise<void> {
+  const session = deleteTarget.value;
+  if (session === null || deleting.value) return;
+  deleting.value = true;
+  deleteError.value = null;
+  try {
+    await props.deleteSession(session);
+    deleteTarget.value = null;
+    deleteError.value = null;
+    emit("deleted", session);
+  } catch (caught) {
+    deleteError.value = describeError(caught, "删除会话失败。");
+  } finally {
+    deleting.value = false;
+  }
+}
 
 function sessionKey(session: ChatSessionSummary): string {
   return `${session.agent.id}:${session.id}`;
@@ -415,11 +452,57 @@ function handleInputKeydown(event: KeyboardEvent): void {
                     <path d="M9 4l3 3" />
                   </svg>
                 </button>
+                <button
+                  v-if="session.id.length > 0"
+                  class="chat-session-delete"
+                  type="button"
+                  aria-label="删除会话"
+                  :title="session.running ? '运行中不可删除' : '删除会话'"
+                  :disabled="session.running || saving || deleting"
+                  data-delete-session
+                  @click.stop="requestDelete(session)"
+                >
+                  <svg
+                    viewBox="0 0 16 16"
+                    width="14"
+                    height="14"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linecap="square"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 4.5h10" />
+                    <path d="M6 4.5V3h4v1.5" />
+                    <path d="M4.5 4.5l.5 8.5h6l.5-8.5" />
+                    <path d="M6.5 7v3.5M9.5 7v3.5" />
+                  </svg>
+                </button>
               </div>
             </template>
           </li>
         </ul>
       </template>
     </div>
+
+    <div class="chat-sidebar-footer">
+      <RouterLink class="chat-sidebar-trash-link" to="/trash" data-trash-link>
+        回收站
+      </RouterLink>
+    </div>
+
+    <DangerConfirmDialog
+      v-if="deleteTarget"
+      title="删除会话？"
+      :message="`删除会话「${deleteTarget.name}」？`"
+      warning="会话将移到回收站，可在回收站中恢复。"
+      confirm-label="删除"
+      busy-label="正在删除…"
+      :busy="deleting"
+      :error="deleteError"
+      confirm-data="delete-session"
+      @close="closeDeleteDialog"
+      @confirm="confirmDelete"
+    />
   </div>
 </template>

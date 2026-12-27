@@ -306,6 +306,39 @@ struct LimeClient: Sendable {
         _ = try await perform(request)
     }
 
+    func deleteChatSession(agentId: String, sessionId: String) async throws {
+        _ = try await sendData(
+            method: "DELETE",
+            path: "api/agents/\(Self.encodeURIComponent(agentId))/chat/sessions/\(Self.encodeURIComponent(sessionId))"
+        )
+    }
+
+    func fetchChatTrash() async throws -> [ChatTrashItem] {
+        let data = try await getData(path: "api/chat/trash")
+        do {
+            return try JSONDecoder().decode(ChatTrashResponse.self, from: data).items
+        } catch {
+            throw LimeError.invalidResponse
+        }
+    }
+
+    func restoreChatSession(agentId: String, sessionId: String) async throws {
+        _ = try await postData(
+            path: "api/chat/trash/\(Self.encodeURIComponent(agentId))/\(Self.encodeURIComponent(sessionId))/restore"
+        )
+    }
+
+    func deleteTrashItem(agentId: String, sessionId: String) async throws {
+        _ = try await sendData(
+            method: "DELETE",
+            path: "api/chat/trash/\(Self.encodeURIComponent(agentId))/\(Self.encodeURIComponent(sessionId))"
+        )
+    }
+
+    func clearChatTrash() async throws {
+        _ = try await sendData(method: "DELETE", path: "api/chat/trash")
+    }
+
     private static func decodeAgentDetail(from data: Data) throws -> AgentDetail {
         do {
             return try JSONDecoder().decode(AgentDetailResponse.self, from: data).agent

@@ -15,6 +15,17 @@ export interface ChatSessionsResponse {
   sessions: ChatSessionSummary[];
 }
 
+export interface ChatTrashItem {
+  agent: AgentTarget;
+  sessionId: string;
+  name: string;
+  deletedAt: string;
+}
+
+export interface ChatTrashResponse {
+  items: ChatTrashItem[];
+}
+
 export interface RenameChatSessionResponse {
   session: {
     id: string;

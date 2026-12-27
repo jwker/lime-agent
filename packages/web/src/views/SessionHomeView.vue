@@ -15,6 +15,7 @@ const {
   sessionsError,
   loadSessions,
   renameSession,
+  deleteSession,
   dispose,
 } = useChat();
 
@@ -64,6 +65,7 @@ onUnmounted(() => {
           :error="sessionsError"
           :picking-agent="pickerOpen"
           :rename-session="renameSession"
+          :delete-session="deleteSession"
           @new-session="toggleAgentPicker"
           @select="openSession"
           @retry="loadSessions"

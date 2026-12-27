@@ -6,6 +6,7 @@ struct SessionListView: View {
 
     @State private var renameTarget: ChatSessionSummary?
     @State private var renameDraft = ""
+    @State private var deleteTarget: ChatSessionSummary?
 
     var body: some View {
         content
@@ -15,6 +16,52 @@ struct SessionListView: View {
                 target: $renameTarget,
                 draft: $renameDraft
             )
+            .confirmationDialog(
+                "删除会话？",
+                isPresented: Binding(
+                    get: { deleteTarget != nil },
+                    set: { visible in
+                        if !visible { deleteTarget = nil }
+                    }
+                ),
+                titleVisibility: .visible,
+                presenting: deleteTarget
+            ) { session in
+                Button("删除", role: .destructive) {
+                    performDelete(session)
+                }
+                .accessibilityLabel("确认删除会话")
+                Button("取消", role: .cancel) {
+                    deleteTarget = nil
+                }
+            } message: { session in
+                Text("删除会话「\(session.name)」？会话将移到回收站，可在回收站中恢复。")
+            }
+            .alert(
+                "删除会话失败",
+                isPresented: Binding(
+                    get: { model.deleteError != nil },
+                    set: { visible in
+                        if !visible { model.clearDeleteError() }
+                    }
+                ),
+                presenting: model.deleteError
+            ) { _ in
+                Button("好", role: .cancel) {
+                    model.clearDeleteError()
+                }
+            } message: { failure in
+                Text(failure.displayText)
+            }
+    }
+
+    private func performDelete(_ session: ChatSessionSummary) {
+        deleteTarget = nil
+        home.launch {
+            // 等待系统确认弹窗完成收起后再展示错误弹窗，避免被正在关闭的弹窗吞掉。
+            try? await Task.sleep(for: .milliseconds(300))
+            _ = await model.deleteSession(session)
+        }
     }
 
     private func beginRename(_ session: ChatSessionSummary) {
@@ -90,8 +137,19 @@ struct SessionListView: View {
                             SessionRenameCommand(session: session) {
                                 beginRename(session)
                             }
+                            SessionDeleteCommand(session: session) {
+                                deleteTarget = session
+                            }
                         }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            if !session.running, !session.id.isEmpty {
+                                Button(role: .destructive) {
+                                    deleteTarget = session
+                                } label: {
+                                    Label("删除", systemImage: "trash")
+                                }
+                                .accessibilityLabel("删除会话")
+                            }
                             SessionRenameCommand(session: session) {
                                 beginRename(session)
                             }
@@ -218,6 +276,24 @@ struct SessionRenameCommand: View {
         }
         .accessibilityLabel("重命名会话：\(session.name)")
         .accessibilityHint("打开重命名弹窗")
+    }
+}
+
+struct SessionDeleteCommand: View {
+    let session: ChatSessionSummary
+    let action: () -> Void
+
+    var body: some View {
+        Button(role: .destructive, action: action) {
+            Label("删除会话", systemImage: "trash")
+        }
+        .disabled(session.running || session.id.isEmpty)
+        .accessibilityLabel(
+            session.running
+                ? "删除会话不可用：运行中不可删除"
+                : "删除会话：\(session.name)"
+        )
+        .accessibilityHint(session.running ? "运行中不可删除" : "打开删除确认弹窗")
     }
 }
 

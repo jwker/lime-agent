@@ -340,6 +340,19 @@ export function useChat() {
     };
   }
 
+  async function deleteSession(session: ChatSessionSummary): Promise<void> {
+    await apiRequest(
+      `/api/agents/${encodeURIComponent(session.agent.id)}/chat/sessions/${encodeURIComponent(session.id)}`,
+      { method: "DELETE" },
+    );
+    sessionNameOverrides.delete(sessionIdentity(session.agent.id, session.id));
+    renameRevision += 1;
+    sessions.value = sessions.value.filter(
+      (entry) =>
+        !(entry.agent.id === session.agent.id && entry.id === session.id),
+    );
+  }
+
   async function fetchChatTree(
     agentId: string,
     sessionId: string,
@@ -859,6 +872,7 @@ export function useChat() {
     retryableErrorIds,
     loadSessions,
     renameSession,
+    deleteSession,
     loadHistory,
     fetchChatTree,
     navigateChatTree,

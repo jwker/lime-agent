@@ -108,6 +108,7 @@ const {
   retryableErrorIds,
   loadSessions,
   renameSession,
+  deleteSession,
   loadHistory,
   fetchChatTree,
   navigateChatTree,
@@ -256,6 +257,18 @@ async function openSession(session: ChatSessionSummary): Promise<void> {
 function startNewSession(): void {
   pendingFork.value = null;
   togglePicker();
+}
+
+async function handleSessionDeleted(
+  session: ChatSessionSummary,
+): Promise<void> {
+  if (session.agent.id === agentId.value && session.id === sessionId.value) {
+    branchTreeOpen.value = false;
+    pendingFork.value = null;
+    await router.replace(
+      `/agents/${encodeURIComponent(session.agent.id)}/chat`,
+    );
+  }
 }
 
 async function pickAgent(agent: AgentSummary): Promise<void> {
@@ -668,10 +681,12 @@ onUnmounted(() => {
           :hide-files="isDirectModel"
           :picking-agent="pickerOpen"
           :rename-session="renameSession"
+          :delete-session="deleteSession"
           @new-session="startNewSession"
           @select="openSession"
           @retry="loadSessions()"
           @clone-current="requestClone"
+          @deleted="handleSessionDeleted"
         >
           <template #agent-picker>
             <NewSessionAgentPicker

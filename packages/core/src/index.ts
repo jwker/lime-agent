@@ -19,6 +19,7 @@ export * from "./chat/pi-sdk-driver.js";
 export * from "./chat/sanitize.js";
 export * from "./chat/sdk-options.js";
 export * from "./chat/service.js";
+export * from "./chat/trash.js";
 export * from "./chat/types.js";
 export * from "./runtime/launch-config.js";
 export * from "./runtime/pi-cli.js";

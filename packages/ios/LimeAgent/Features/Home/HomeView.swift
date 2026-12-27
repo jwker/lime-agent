@@ -13,6 +13,14 @@ struct HomeView: View {
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             Button {
+                                model.isTrashPresented = true
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .accessibilityLabel("回收站")
+                        }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button {
                                 model.openAgentPicker()
                             } label: {
                                 Image(systemName: "plus")
@@ -178,6 +186,9 @@ struct HomeView: View {
         }
         .task(id: ObjectIdentifier(model)) {
             await model.sessionList.loadIfNeeded()
+        }
+        .sheet(isPresented: $model.isTrashPresented) {
+            TrashView(home: model)
         }
     }
 

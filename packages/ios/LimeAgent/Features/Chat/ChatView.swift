@@ -87,6 +87,9 @@ struct ChatView: View {
             ),
             onSessionRenamed: { updated in
                 sessionList?.applyRenamedSession(updated)
+            },
+            onSessionDeleted: { deleted in
+                sessionList?.applyDeletedSession(deleted)
             }
         ))
     }
@@ -165,7 +168,12 @@ struct ChatView: View {
                 currentSessionId: model.sessionId,
                 onNewSession: { selectSession(nil) },
                 onSelectSession: { selectSession($0) },
-                onCloneSession: { _ in requestClone() }
+                onCloneSession: { _ in requestClone() },
+                onSessionDeleted: { deleted in
+                    if deleted.id == model.sessionId {
+                        selectSession(nil)
+                    }
+                }
             )
         }
         .sheet(isPresented: $isBranchTreePresented) {

@@ -40,6 +40,14 @@ import {
 } from "../sessions.js";
 import { branchSessionName } from "./branching.js";
 import {
+  archiveChatSession as archiveChatSessionFile,
+  clearChatTrash as clearChatTrashFiles,
+  listChatTrash as listChatTrashItems,
+  permanentDeleteChatSession as permanentDeleteChatSessionFile,
+  restoreChatSession as restoreChatSessionFile,
+  type ChatTrashItem,
+} from "./trash.js";
+import {
   findChatSession,
   loadChatScope,
   normalizeSessionName,
@@ -137,6 +145,59 @@ export class ChatService {
   isRunning(agentId: string, sessionId: string): boolean {
     const key = runKey(agentId, sessionId);
     return this.activeRuns.has(key) || this.reservedKeys.has(key);
+  }
+
+  async deleteChatSession(agentId: string, sessionId: string): Promise<void> {
+    validateSessionId(sessionId);
+    if (this.isRunning(agentId, sessionId)) {
+      throw chatSessionRunningError();
+    }
+    const key = runKey(agentId, sessionId);
+    this.reserveKey(key, agentId, sessionId);
+    try {
+      await archiveChatSessionFile({
+        ctx: this.ctx,
+        agentId,
+        sessionId,
+        now: this.now(),
+      });
+    } finally {
+      this.releaseKey(key, agentId, sessionId);
+    }
+  }
+
+  async restoreChatSession(agentId: string, sessionId: string): Promise<void> {
+    validateSessionId(sessionId);
+    if (this.isRunning(agentId, sessionId)) {
+      throw chatSessionRunningError();
+    }
+    const key = runKey(agentId, sessionId);
+    this.reserveKey(key, agentId, sessionId);
+    try {
+      await restoreChatSessionFile({ ctx: this.ctx, agentId, sessionId });
+    } finally {
+      this.releaseKey(key, agentId, sessionId);
+    }
+  }
+
+  async listChatTrash(): Promise<ChatTrashItem[]> {
+    return listChatTrashItems(this.ctx);
+  }
+
+  async permanentDeleteChatSession(
+    agentId: string,
+    sessionId: string,
+  ): Promise<void> {
+    validateSessionId(sessionId);
+    await permanentDeleteChatSessionFile({
+      ctx: this.ctx,
+      agentId,
+      sessionId,
+    });
+  }
+
+  async clearChatTrash(): Promise<void> {
+    await clearChatTrashFiles(this.ctx);
   }
 
   async cancelTurn(agentId: string, sessionId: string): Promise<boolean> {
@@ -490,18 +551,8 @@ export class ChatService {
     const releaseReservation = (): void => {
       if (!ownsReservation || released) return;
       released = true;
-      if (key !== undefined) {
-        this.reservedKeys.delete(key);
-        this.notifyReservationWaiters(key);
-      }
-      if (sessionId !== undefined) {
-        const ids = this.reservedIdsByAgent.get(input.agentId);
-        if (ids !== undefined) {
-          ids.delete(sessionId);
-          if (ids.size === 0) {
-            this.reservedIdsByAgent.delete(input.agentId);
-          }
-        }
+      if (key !== undefined && sessionId !== undefined) {
+        this.releaseKey(key, input.agentId, sessionId);
       }
     };
 
@@ -689,18 +740,8 @@ export class ChatService {
     const releaseReservation = (): void => {
       if (!ownsReservation || released) return;
       released = true;
-      if (key !== undefined) {
-        this.reservedKeys.delete(key);
-        this.notifyReservationWaiters(key);
-      }
-      if (sessionId !== undefined) {
-        const ids = this.reservedIdsByAgent.get(input.agentId);
-        if (ids !== undefined) {
-          ids.delete(sessionId);
-          if (ids.size === 0) {
-            this.reservedIdsByAgent.delete(input.agentId);
-          }
-        }
+      if (key !== undefined && sessionId !== undefined) {
+        this.releaseKey(key, input.agentId, sessionId);
       }
     };
 
@@ -914,6 +955,18 @@ export class ChatService {
     this.reservationWaiters.delete(key);
     for (const resolve of waiters) {
       resolve();
+    }
+  }
+
+  private releaseKey(key: string, agentId: string, sessionId: string): void {
+    this.reservedKeys.delete(key);
+    this.notifyReservationWaiters(key);
+    const ids = this.reservedIdsByAgent.get(agentId);
+    if (ids !== undefined) {
+      ids.delete(sessionId);
+      if (ids.size === 0) {
+        this.reservedIdsByAgent.delete(agentId);
+      }
     }
   }
 }
@@ -1144,6 +1197,13 @@ function sessionBusyError(): LimeError {
   return new LimeError("当前会话已有运行中的回合。", {
     code: "SESSION_BUSY",
     hint: "等待当前回合结束或先停止当前回合。",
+  });
+}
+
+function chatSessionRunningError(): LimeError {
+  return new LimeError("当前会话正在运行，请先停止后再操作。", {
+    code: "CHAT_SESSION_RUNNING",
+    hint: "等待当前回合结束或先停止当前回复后重试。",
   });
 }
 

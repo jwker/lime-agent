@@ -359,3 +359,18 @@ struct AgentUpdateInput: Encodable, Equatable, Sendable {
 struct ChatSessionsResponse: Decodable, Sendable {
     let sessions: [ChatSessionSummary]
 }
+
+struct ChatTrashItem: Decodable, Equatable, Identifiable, Sendable {
+    let agent: AgentTarget
+    let sessionId: String
+    let name: String
+    let deletedAt: String
+
+    var id: String {
+        "\(agent.id):\(sessionId)"
+    }
+}
+
+struct ChatTrashResponse: Decodable, Sendable {
+    let items: [ChatTrashItem]
+}

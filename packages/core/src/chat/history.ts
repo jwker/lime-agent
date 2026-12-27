@@ -340,7 +340,7 @@ export async function readChatHistory(input: {
   };
 }
 
-async function resolveChatWorkspace(
+export async function resolveChatWorkspace(
   ctx: CoreContext,
   agentId: string,
 ): Promise<{ workspace: string; sessionDir: string }> {

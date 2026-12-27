@@ -57,6 +57,32 @@ export function registerChatRoutes(
     return c.json({ sessions });
   });
 
+  app.get("/api/chat/trash", async (c) => {
+    const items = await service.listChatTrash();
+    return c.json({ items });
+  });
+
+  app.delete("/api/chat/trash", async (c) => {
+    await service.clearChatTrash();
+    return c.json({ ok: true });
+  });
+
+  app.post("/api/chat/trash/:agentId/:sessionId/restore", async (c) => {
+    await service.restoreChatSession(
+      c.req.param("agentId"),
+      c.req.param("sessionId"),
+    );
+    return c.json({ ok: true });
+  });
+
+  app.delete("/api/chat/trash/:agentId/:sessionId", async (c) => {
+    await service.permanentDeleteChatSession(
+      c.req.param("agentId"),
+      c.req.param("sessionId"),
+    );
+    return c.json({ ok: true });
+  });
+
   app.get("/api/agents/direct-model/chat/defaults", async (c) => {
     const defaults = await service.getDirectModelDefaults();
     return c.json(defaults);
@@ -159,6 +185,14 @@ export function registerChatRoutes(
       isRunning,
     });
     return c.json({ session });
+  });
+
+  app.delete("/api/agents/:id/chat/sessions/:sessionId", async (c) => {
+    await service.deleteChatSession(
+      c.req.param("id"),
+      c.req.param("sessionId"),
+    );
+    return c.json({ ok: true });
   });
 
   app.post(

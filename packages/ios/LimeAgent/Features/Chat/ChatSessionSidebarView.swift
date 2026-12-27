@@ -6,9 +6,27 @@ struct ChatSessionSidebarView: View {
     let onNewSession: () -> Void
     let onSelectSession: (String) -> Void
     let onCloneSession: (String) -> Void
+    let onSessionDeleted: (ChatSessionSummary) -> Void
 
     @State private var renameTarget: ChatSessionSummary?
     @State private var renameDraft = ""
+    @State private var deleteTarget: ChatSessionSummary?
+
+    init(
+        model: SessionListModel,
+        currentSessionId: String?,
+        onNewSession: @escaping () -> Void,
+        onSelectSession: @escaping (String) -> Void,
+        onCloneSession: @escaping (String) -> Void,
+        onSessionDeleted: @escaping (ChatSessionSummary) -> Void = { _ in }
+    ) {
+        self.model = model
+        self.currentSessionId = currentSessionId
+        self.onNewSession = onNewSession
+        self.onSelectSession = onSelectSession
+        self.onCloneSession = onCloneSession
+        self.onSessionDeleted = onSessionDeleted
+    }
 
     var body: some View {
         NavigationStack {
@@ -36,6 +54,55 @@ struct ChatSessionSidebarView: View {
             target: $renameTarget,
             draft: $renameDraft
         )
+        .confirmationDialog(
+            "删除会话？",
+            isPresented: Binding(
+                get: { deleteTarget != nil },
+                set: { visible in
+                    if !visible { deleteTarget = nil }
+                }
+            ),
+            titleVisibility: .visible,
+            presenting: deleteTarget
+        ) { session in
+            Button("删除", role: .destructive) {
+                performDelete(session)
+            }
+            .accessibilityLabel("确认删除会话")
+            Button("取消", role: .cancel) {
+                deleteTarget = nil
+            }
+        } message: { session in
+            Text("删除会话「\(session.name)」？会话将移到回收站，可在回收站中恢复。")
+        }
+        .alert(
+            "删除会话失败",
+            isPresented: Binding(
+                get: { model.deleteError != nil },
+                set: { visible in
+                    if !visible { model.clearDeleteError() }
+                }
+            ),
+            presenting: model.deleteError
+        ) { _ in
+            Button("好", role: .cancel) {
+                model.clearDeleteError()
+            }
+        } message: { failure in
+            Text(failure.displayText)
+        }
+    }
+
+    private func performDelete(_ session: ChatSessionSummary) {
+        deleteTarget = nil
+        Task { @MainActor in
+            // 等待系统确认弹窗完成收起后再展示错误弹窗，避免被正在关闭的弹窗吞掉。
+            try? await Task.sleep(for: .milliseconds(300))
+            let succeeded = await model.deleteSession(session)
+            if succeeded {
+                onSessionDeleted(session)
+            }
+        }
     }
 
     private func beginRename(_ session: ChatSessionSummary) {
@@ -130,6 +197,9 @@ struct ChatSessionSidebarView: View {
                     }
                     SessionRenameCommand(session: session) {
                         beginRename(session)
+                    }
+                    SessionDeleteCommand(session: session) {
+                        deleteTarget = session
                     }
                 }
             }

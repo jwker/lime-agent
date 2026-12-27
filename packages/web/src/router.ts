@@ -8,6 +8,7 @@ import AgentManagementView from "./views/AgentManagementView.vue";
 import ChatView from "./views/ChatView.vue";
 import LoginView from "./views/LoginView.vue";
 import SessionHomeView from "./views/SessionHomeView.vue";
+import TrashView from "./views/TrashView.vue";
 import WorkspaceFilesView from "./views/WorkspaceFilesView.vue";
 
 export const routes: RouteRecordRaw[] = [
@@ -21,6 +22,11 @@ export const routes: RouteRecordRaw[] = [
     path: "/",
     name: "chat-home",
     component: SessionHomeView,
+  },
+  {
+    path: "/trash",
+    name: "trash",
+    component: TrashView,
   },
   {
     path: "/agents/direct-model",

@@ -21,6 +21,7 @@ final class HomeModel {
     private(set) var agentDetailRefreshToken = 0
     var isSettingsPresented = false
     var isAgentPickerPresented = false
+    var isTrashPresented = false
 
     let connection: ConnectionModel
     let settings: SettingsModel
@@ -302,6 +303,13 @@ final class HomeModel {
                 self?.returnToAgentsAfterArchive()
             }
         )
+    }
+
+    func makeTrashModel() -> TrashModel {
+        TrashModel(connection: connection) { [weak self] in
+            guard let self else { return }
+            self.launch { await self.sessionList.refresh() }
+        }
     }
 
     func makeAgentFormModel(mode: AgentFormMode) -> AgentFormModel {
