@@ -86,6 +86,9 @@ onUnmounted(() => {
       <RouterLink role="menuitem" to="/agents" data-nav-agents @click="close">
         Agent 管理
       </RouterLink>
+      <RouterLink role="menuitem" to="/trash" data-trash-link @click="close">
+        回收站
+      </RouterLink>
       <button
         type="button"
         role="menuitem"

@@ -8738,25 +8738,6 @@ kbd {
   }
 }
 
-.chat-sidebar-footer {
-  margin-top: auto;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-}
-
-.chat-sidebar-trash-link {
-  display: inline-flex;
-  align-items: center;
-  padding: 6px 10px;
-  color: var(--ink-3);
-  font-size: 12.5px;
-  text-decoration: none;
-}
-
-.chat-sidebar-trash-link:hover {
-  color: var(--ink);
-}
-
 .trash-page {
   max-width: 760px;
   margin: 0 auto;

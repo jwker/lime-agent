@@ -163,15 +163,18 @@ afterEach(() => {
 });
 
 describe("删除会话（Web）", () => {
-  it("侧栏提供回收站入口与删除按钮，运行中会话删除按钮禁用并提示", async () => {
+  it("更多菜单提供回收站入口，侧栏提供删除按钮且运行中会话禁用", async () => {
     mockFetch({
       "GET /api/chat/sessions": () =>
         jsonResponse({ sessions: sessionsFixture() }),
     });
     const { wrapper } = await mountApp("/");
 
-    expect(wrapper.find("[data-trash-link]").text()).toBe("回收站");
-    expect(wrapper.find("[data-trash-link]").attributes("href")).toBe("/trash");
+    expect(wrapper.find("[data-trash-link]").exists()).toBe(false);
+    await wrapper.find("[data-agent-menu]").trigger("click");
+    const trashLink = wrapper.find(".app-more-menu [data-trash-link]");
+    expect(trashLink.text()).toBe("回收站");
+    expect(trashLink.attributes("href")).toBe("/trash");
 
     const deleteButtons = wrapper.findAll("[data-delete-session]");
     expect(deleteButtons).toHaveLength(2);

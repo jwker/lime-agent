@@ -285,7 +285,7 @@ describe("会话首页", () => {
     expect(menu.exists()).toBe(true);
     expect(
       menu.findAll('[role="menuitem"]').map((item) => item.text()),
-    ).toEqual(["会话", "Agent 管理", "背景", "退出登录"]);
+    ).toEqual(["会话", "Agent 管理", "回收站", "背景", "退出登录"]);
     expect(menu.find("[data-nav-chat]").attributes("href")).toBe("/");
     expect(menu.find("[data-nav-agents]").attributes("href")).toBe("/agents");
 

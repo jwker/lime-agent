@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from "vue";
-import { RouterLink } from "vue-router";
 import type {
   ChatLoadStatus,
   ChatSessionSummary,
@@ -483,12 +482,6 @@ function handleInputKeydown(event: KeyboardEvent): void {
           </li>
         </ul>
       </template>
-    </div>
-
-    <div class="chat-sidebar-footer">
-      <RouterLink class="chat-sidebar-trash-link" to="/trash" data-trash-link>
-        回收站
-      </RouterLink>
     </div>
 
     <DangerConfirmDialog
