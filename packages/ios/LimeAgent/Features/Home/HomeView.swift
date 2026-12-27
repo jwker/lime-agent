@@ -208,10 +208,11 @@ struct HomeView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Text(title)
-                    .limeFont(17, weight: .semibold)
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(LimeTheme.ink)
                     .accessibilityAddTraits(.isHeader)
             }
+            .sharedBackgroundVisibility(.hidden)
         }
         .toolbarBackground(.hidden, for: .navigationBar)
     }
