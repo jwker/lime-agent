@@ -24,7 +24,7 @@ struct AgentSummaryRow: View {
                     }
                 }
             }
-            .padding(.vertical, 6)
+            .padding(.vertical, 3)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
