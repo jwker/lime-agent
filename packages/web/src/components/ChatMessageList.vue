@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from "vue";
+import { computed, nextTick, onUnmounted, reactive, ref, watch } from "vue";
 import type { ChatLoadStatus, DisplayItem } from "../api/chat-types.js";
 import type { ErrorDescription } from "../api/errors.js";
 import {
   deriveChatRows,
   type ProcessGroup,
 } from "../lib/process-groups.js";
+import { copyPlainText } from "../lib/markdown-interactions.js";
 import ChatMarkdown from "./ChatMarkdown.vue";
 import ChatProcessGroup from "./ChatProcessGroup.vue";
 
@@ -34,6 +35,83 @@ const props = withDefaults(
 const rows = computed(() => deriveChatRows(props.items, props.running));
 
 const groupOverrides = reactive<Record<string, boolean>>({});
+const rawAnswerIds = reactive(new Set<string>());
+const copiedAnswerIds = reactive(new Set<string>());
+const copyTimers = new Map<string, number>();
+const liveAnnouncement = ref("");
+
+const lastStreamingAssistantId = computed<string | null>(() => {
+  if (!props.running) return null;
+  for (let index = props.items.length - 1; index >= 0; index -= 1) {
+    const item = props.items[index]!;
+    if (item.type === "assistant_message") {
+      return item.id;
+    }
+  }
+  return null;
+});
+
+function showAnswerActions(
+  item: Extract<DisplayItem, { type: "assistant_message" }>,
+): boolean {
+  return (
+    item.text.trim().length > 0 && item.id !== lastStreamingAssistantId.value
+  );
+}
+
+function isAnswerRaw(itemId: string): boolean {
+  return rawAnswerIds.has(itemId);
+}
+
+function isAnswerCopied(itemId: string): boolean {
+  return copiedAnswerIds.has(itemId);
+}
+
+function toggleAnswerRaw(itemId: string): void {
+  if (rawAnswerIds.has(itemId)) {
+    rawAnswerIds.delete(itemId);
+  } else {
+    rawAnswerIds.add(itemId);
+  }
+}
+
+function announceAnswerCopied(): void {
+  liveAnnouncement.value = "";
+  void nextTick(() => {
+    liveAnnouncement.value = "已复制回答";
+  });
+}
+
+async function copyAnswer(
+  item: Extract<DisplayItem, { type: "assistant_message" }>,
+): Promise<void> {
+  const copied = await copyPlainText(item.text);
+  if (!copied) return;
+  copiedAnswerIds.add(item.id);
+  announceAnswerCopied();
+  const existing = copyTimers.get(item.id);
+  if (existing !== undefined) {
+    window.clearTimeout(existing);
+  }
+  const timer = window.setTimeout(() => {
+    copiedAnswerIds.delete(item.id);
+    copyTimers.delete(item.id);
+  }, 1500);
+  copyTimers.set(item.id, timer);
+}
+
+function clearAnswerActionState(): void {
+  rawAnswerIds.clear();
+  copiedAnswerIds.clear();
+  for (const timer of copyTimers.values()) {
+    window.clearTimeout(timer);
+  }
+  copyTimers.clear();
+}
+
+onUnmounted(() => {
+  clearAnswerActionState();
+});
 
 function isGroupExpanded(group: ProcessGroup): boolean {
   for (const id of group.itemIds) {
@@ -57,11 +135,25 @@ watch(
       for (const id of Object.keys(groupOverrides)) {
         delete groupOverrides[id];
       }
+      clearAnswerActionState();
       return;
     }
     const present = new Set(items.map((item) => item.id));
     for (const id of Object.keys(groupOverrides)) {
       if (!present.has(id)) delete groupOverrides[id];
+    }
+    for (const id of [...rawAnswerIds]) {
+      if (!present.has(id)) rawAnswerIds.delete(id);
+    }
+    for (const id of [...copiedAnswerIds]) {
+      if (!present.has(id)) {
+        copiedAnswerIds.delete(id);
+        const timer = copyTimers.get(id);
+        if (timer !== undefined) {
+          window.clearTimeout(timer);
+          copyTimers.delete(id);
+        }
+      }
     }
   },
   { immediate: true },
@@ -320,7 +412,106 @@ function handleScroll(): void {
           data-item-type="assistant_message"
         >
           <div class="chat-bubble chat-bubble-assistant">
-            <ChatMarkdown :text="row.item.text" />
+            <pre
+              v-if="isAnswerRaw(row.item.id)"
+              class="chat-markdown-raw"
+              data-answer-raw
+            >{{ row.item.text }}</pre>
+            <ChatMarkdown v-else :text="row.item.text" />
+            <div
+              v-if="showAnswerActions(row.item)"
+              class="chat-answer-actions"
+              role="group"
+              aria-label="回答操作"
+            >
+              <button
+                class="chat-answer-action"
+                type="button"
+                :class="{ 'is-copied': isAnswerCopied(row.item.id) }"
+                :aria-label="
+                  isAnswerCopied(row.item.id) ? '已复制回答' : '复制回答'
+                "
+                :title="isAnswerCopied(row.item.id) ? '已复制回答' : '复制回答'"
+                data-copy-answer
+                @click="copyAnswer(row.item)"
+              >
+                <svg
+                  v-if="!isAnswerCopied(row.item.id)"
+                  viewBox="0 0 16 16"
+                  width="14"
+                  height="14"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="square"
+                  aria-hidden="true"
+                >
+                  <rect x="5" y="5" width="8" height="8" />
+                  <path d="M3 11V3h8" />
+                </svg>
+                <svg
+                  v-else
+                  viewBox="0 0 16 16"
+                  width="14"
+                  height="14"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="square"
+                  aria-hidden="true"
+                >
+                  <path d="M3 8.5l3.2 3L13 4.5" />
+                </svg>
+              </button>
+              <button
+                class="chat-answer-action"
+                type="button"
+                :class="{ 'is-active': isAnswerRaw(row.item.id) }"
+                :aria-label="
+                  isAnswerRaw(row.item.id)
+                    ? '显示渲染内容'
+                    : '显示 Markdown 原文'
+                "
+                :aria-pressed="isAnswerRaw(row.item.id)"
+                :title="
+                  isAnswerRaw(row.item.id)
+                    ? '显示渲染内容'
+                    : '显示 Markdown 原文'
+                "
+                data-toggle-answer-raw
+                @click="toggleAnswerRaw(row.item.id)"
+              >
+                <svg
+                  v-if="!isAnswerRaw(row.item.id)"
+                  viewBox="0 0 16 16"
+                  width="14"
+                  height="14"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="square"
+                  aria-hidden="true"
+                >
+                  <path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5" />
+                </svg>
+                <svg
+                  v-else
+                  viewBox="0 0 16 16"
+                  width="14"
+                  height="14"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="square"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M1.5 8s2.4-4 6.5-4 6.5 4 6.5 4-2.4 4-6.5 4-6.5-4-6.5-4z"
+                  />
+                  <circle cx="8" cy="8" r="1.8" />
+                </svg>
+              </button>
+            </div>
           </div>
         </div>
         <div
@@ -397,6 +588,9 @@ function handleScroll(): void {
           </div>
         </div>
       </template>
+    </div>
+    <div class="visually-hidden" aria-live="polite" data-answer-live-region>
+      {{ liveAnnouncement }}
     </div>
   </div>
 </template>

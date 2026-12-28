@@ -78,6 +78,19 @@ enum ProcessGroupDerivation {
         }
     }
 
+    static func streamingAssistantMessageId(
+        in items: [DisplayItem],
+        running: Bool
+    ) -> String? {
+        guard running else { return nil }
+        for item in items.reversed() {
+            if case .assistantMessage(let message) = item {
+                return message.id
+            }
+        }
+        return nil
+    }
+
     static func anchorTarget(
         containing itemId: String,
         in rows: [ChatDisplayRow],

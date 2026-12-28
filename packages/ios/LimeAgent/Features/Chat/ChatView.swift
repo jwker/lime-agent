@@ -40,6 +40,9 @@ struct ChatView: View {
     @State private var branchErrorMessage: String?
     @State private var pendingCloneConfirm = false
     @State private var pendingCloneAfterSidebar = false
+    @State private var rawAnswerIds: Set<String> = []
+    @State private var copiedAnswerIds: Set<String> = []
+    @State private var copyFeedbackTasks: [String: Task<Void, Never>] = [:]
 
     init(
         agentId: String,
@@ -225,6 +228,7 @@ struct ChatView: View {
         .onChange(of: model.sessionId) { _, _ in
             resetScrollTracking()
             groupExpansion.reset()
+            resetAnswerActionState()
         }
         .onChange(of: isSessionSidebarPresented) { _, presented in
             if !presented, pendingCloneAfterSidebar {
@@ -246,9 +250,42 @@ struct ChatView: View {
             if state == .loading {
                 resetScrollTracking()
                 groupExpansion.reset()
+                resetAnswerActionState()
             }
         }
         .onDisappear { model.cancel() }
+    }
+
+    private func copyAssistantAnswer(_ item: DisplayItem) {
+        guard case .assistantMessage(let message) = item else { return }
+        UIPasteboard.general.string = message.text
+        copiedAnswerIds.insert(message.id)
+        copyFeedbackTasks[message.id]?.cancel()
+        copyFeedbackTasks[message.id] = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard !Task.isCancelled else { return }
+            copiedAnswerIds.remove(message.id)
+            copyFeedbackTasks.removeValue(forKey: message.id)
+        }
+        LimeAccessibility.announce("已复制回答")
+    }
+
+    private func toggleAssistantAnswerRaw(_ item: DisplayItem) {
+        guard case .assistantMessage(let message) = item else { return }
+        if rawAnswerIds.contains(message.id) {
+            rawAnswerIds.remove(message.id)
+        } else {
+            rawAnswerIds.insert(message.id)
+        }
+    }
+
+    private func resetAnswerActionState() {
+        rawAnswerIds.removeAll()
+        copiedAnswerIds.removeAll()
+        for task in copyFeedbackTasks.values {
+            task.cancel()
+        }
+        copyFeedbackTasks.removeAll()
     }
 
     private func selectSession(_ targetSessionId: String?) {
@@ -475,17 +512,26 @@ struct ChatView: View {
         switch row {
         case .item(let item):
             let forkEntryId = model.isDirectModel ? nil : userMessageEntryId(for: item)
+            let streamingAssistantId = ProcessGroupDerivation.streamingAssistantMessageId(
+                in: model.items,
+                running: model.isRunning
+            )
             ChatItemRow(
                 item: item,
                 canRetry: model.canRetry(errorId: item.id),
                 remoteImageLoader: remoteImageLoader,
                 canFork: forkEntryId != nil,
+                isStreamingAssistant: item.id == streamingAssistantId,
+                isAnswerRaw: rawAnswerIds.contains(item.id),
+                isAnswerCopied: copiedAnswerIds.contains(item.id),
                 onRetry: { model.retry(errorId: item.id) },
                 onFork: {
                     if let forkEntryId {
                         requestFork(forkEntryId)
                     }
-                }
+                },
+                onCopyAnswer: { copyAssistantAnswer(item) },
+                onToggleAnswerRaw: { toggleAssistantAnswerRaw(item) }
             )
         case .processGroup(let group):
             ChatProcessGroupRow(
@@ -768,8 +814,13 @@ private struct ChatItemRow: View {
     let canRetry: Bool
     let remoteImageLoader: RemoteImageLoader
     let canFork: Bool
+    let isStreamingAssistant: Bool
+    let isAnswerRaw: Bool
+    let isAnswerCopied: Bool
     let onRetry: () -> Void
     let onFork: () -> Void
+    let onCopyAnswer: () -> Void
+    let onToggleAnswerRaw: () -> Void
 
     private var markdownOptions: MarkdownRenderOptions {
         ChatView.markdownOptions(imageLoader: remoteImageLoader)
@@ -814,12 +865,33 @@ private struct ChatItemRow: View {
                     }
                 }
             case .assistantMessage(let message):
-                MarkdownView(
-                    text: message.text,
-                    surface: ChatView.assistantMessageMarkdownSurface,
-                    options: markdownOptions
-                )
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 8) {
+                    if isAnswerRaw {
+                        Text(message.text)
+                            .limeFont(13.5, design: .monospaced)
+                            .foregroundStyle(LimeTheme.ink2)
+                            .lineSpacing(3)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        MarkdownView(
+                            text: message.text,
+                            surface: ChatView.assistantMessageMarkdownSurface,
+                            options: markdownOptions
+                        )
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if showsAnswerActions(message) {
+                        AssistantAnswerActionsRow(
+                            messageId: message.id,
+                            isCopied: isAnswerCopied,
+                            isRaw: isAnswerRaw,
+                            onCopy: onCopyAnswer,
+                            onToggleRaw: onToggleAnswerRaw
+                        )
+                    }
+                }
             case .thinking, .toolCall:
                 EmptyView()
             case .error(let errorItem):
@@ -836,6 +908,48 @@ private struct ChatItemRow: View {
         case .userMessage, .assistantMessage, .error:
             return 13
         }
+    }
+
+    private func showsAnswerActions(_ message: ChatAssistantMessage) -> Bool {
+        !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !isStreamingAssistant
+    }
+}
+
+private struct AssistantAnswerActionsRow: View {
+    let messageId: String
+    let isCopied: Bool
+    let isRaw: Bool
+    let onCopy: () -> Void
+    let onToggleRaw: () -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button(action: onCopy) {
+                Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(isCopied ? LimeTheme.ok : LimeTheme.ink3)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isCopied ? "已复制回答" : "复制回答")
+            .accessibilityIdentifier("copy-assistant-answer-\(messageId)")
+
+            Button(action: onToggleRaw) {
+                Image(systemName: isRaw ? "eye" : "chevron.left.forwardslash.chevron.right")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(isRaw ? LimeTheme.accent : LimeTheme.ink3)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isRaw ? "显示渲染内容" : "显示 Markdown 原文")
+            .accessibilityValue(isRaw ? "原文视图已显示" : "")
+            .accessibilityIdentifier("toggle-assistant-answer-raw-\(messageId)")
+        }
+        .padding(.leading, -6)
+        .accessibilityElement(children: .contain)
     }
 }
 

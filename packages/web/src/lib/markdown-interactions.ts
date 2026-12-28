@@ -46,6 +46,10 @@ async function copyText(text: string): Promise<boolean> {
   return copyWithExecCommand(text);
 }
 
+export function copyPlainText(text: string): Promise<boolean> {
+  return copyText(text);
+}
+
 function showCopiedFeedback(button: HTMLButtonElement): void {
   const existingTimer = feedbackTimers.get(button);
   if (existingTimer !== undefined) {
